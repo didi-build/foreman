@@ -177,7 +177,7 @@ function usableReason(reason: unknown): string | null {
  * `MAX_VIEW_CHARS`, cut without splitting a character and ended with `CUT_MARK` on its own line,
  * within the bound. Null when there is no text.
  */
-export function viewText(text: string): string | null {
+function viewText(text: string): string | null {
   const view = text.trim();
   if (view === "") return null;
   if (view.length <= MAX_VIEW_CHARS) return view;
