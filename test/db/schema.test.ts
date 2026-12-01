@@ -1118,6 +1118,30 @@ describe.skipIf(!adminUrl)(
         expectRejected(insertResult(2, "", "'skipped', 'cap_reached'"), /unique/);
       });
 
+      it("takes a rejection only on a rejected discussion's row, as a fixed code (migration 0034, D-494)", () => {
+        expectRejected(
+          insertResult(3, ", rejection", "'unusable', 'answer_rejected', 'chair_view'"),
+          /model_eval_results_rejection_reason/,
+        );
+        expectRejected(
+          insertResult(
+            3,
+            ", rejection",
+            "'unusable', 'discussion_rejected', 'Chair view'",
+          ),
+          /model_eval_results_rejection_check/,
+        );
+        const rejected = insertResult(
+          3,
+          ", rejection",
+          "'unusable', 'discussion_rejected', 'unusable_view'",
+        );
+        expect(rejected.ok, rejected.err).toBe(true);
+        // A row from a test image before D-494 gives none.
+        const none = insertResult(4, "", "'unusable', 'discussion_rejected'");
+        expect(none.ok, none.err).toBe(true);
+      });
+
       it("gives the state API's and the receiver's roles no access", () => {
         for (const role of ["factory_api", "factory_ingest"]) {
           for (const table of ["model_eval_jobs", "model_eval_results"]) {

@@ -26,7 +26,9 @@
 //   discussion's record beside it. A discussion that ends with a view outside the view schema, or
 //   with more refused pull-ins than its record holds, is the model's failure to hold the
 //   discussion, so it scores `discussion_rejected` (unusable) with no facts; a chair's answer
-//   that is not JSON scores `answer_not_json`, as a run's final text does.
+//   that is not JSON scores `answer_not_json`, as a run's final text does. Every
+//   `discussion_rejected` run records why, as a fixed code (D-494): the rule of the runner's check
+//   the record broke, `unusable_view` or `too_many_refused_pull_ins`.
 // - **Errors.** A provider error, or any other end of the loop that is not an answer, ends that
 //   run as `error` with a fixed reason, and the next run starts. A successful run's final text is
 //   scored (`scoreAnswer`).
@@ -48,7 +50,11 @@
 import type { BotFiles } from "../../adapters/contracts-file/bot-files.ts";
 import type { EvalCase } from "../../eval/cases.ts";
 import type { CaseRun } from "../../eval/inputs.ts";
-import { scoreAnswer, type Score } from "../../eval/scoring.ts";
+import {
+  scoreAnswer,
+  type DiscussionRejection,
+  type Score,
+} from "../../eval/scoring.ts";
 import { DISCUSSION_ERRORS, runDiscussion } from "../claude-api/discussion.ts";
 import { qaReviewFrame, structuredFrame } from "../claude-api/image.ts";
 import { createWorkspace } from "../claude-api/files.ts";
@@ -170,6 +176,12 @@ const LOOP_REASONS: Record<string, EvalReason> = {
   [LOOP_ERRORS.unknownStop]: "unknown_stop",
 };
 
+/** How a discussion ended early, by its fixed error text, as its rejection (D-494). */
+const EARLY_ENDS: Readonly<Record<string, DiscussionRejection>> = {
+  [DISCUSSION_ERRORS.badView]: "unusable_view",
+  [DISCUSSION_ERRORS.tooManyRefused]: "too_many_refused_pull_ins",
+};
+
 /**
  * How a Council discussion that ended without the chair's answer scores, when the model, not the
  * run, ended it: a view outside the view schema, or too many refused pull-ins. Null otherwise.
@@ -183,17 +195,14 @@ function discussionEnd(result: AgentResult): Score | null {
       detail: "the answer is not JSON",
     };
   }
-  if (
-    result.errorText === DISCUSSION_ERRORS.badView ||
-    result.errorText === DISCUSSION_ERRORS.tooManyRefused
-  ) {
-    return {
-      outcome: "unusable",
-      code: "discussion_rejected",
-      detail: `the discussion ended early: ${result.errorText}`,
-    };
-  }
-  return null;
+  const rejection = EARLY_ENDS[result.errorText ?? ""];
+  if (rejection === undefined) return null;
+  return {
+    outcome: "unusable",
+    code: "discussion_rejected",
+    detail: `the discussion ended early: ${result.errorText}`,
+    rejection,
+  };
 }
 
 /** Why a run that ended without an answer ended. `late`: its deadline has passed. */
@@ -309,6 +318,7 @@ async function runOne(
       reason: score.code,
       ...spent,
       ...(score.facts ? { facts: boundFacts(score.facts) } : {}),
+      ...(score.rejection ? { rejection: score.rejection } : {}),
     };
   }
   const reason = endReason(result, maxUsd < limits.maxUsd, deadline.aborted);

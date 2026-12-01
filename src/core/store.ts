@@ -449,6 +449,8 @@ export interface ModelEvalResult {
   minutes: number;
   providerError: Json | null;
   facts: Json | null;
+  /** Only for `discussion_rejected`: why, as a fixed code (D-494). Null before migration 0034. */
+  rejection: string | null;
   recordedBy: string;
   recordedAt: Date;
 }

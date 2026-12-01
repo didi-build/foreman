@@ -317,5 +317,34 @@ describe("the result against its Job, and its rows (unit: D-430, O-156)", () => 
     expect(rows[1]?.facts).toEqual({ itemCount: 2 });
     expect(rows[2]?.providerError).toEqual({ status: 503, type: "overloaded_error" });
     expect(rows[3]?.facts).toBeNull();
+    expect(rows.map((r) => r.rejection)).toEqual([null, null, null, null]);
+  });
+
+  it("keeps a rejected discussion's rule as its row's rejection, and none from an image before D-494", () => {
+    const result = validResult() as unknown as { runs: Record<string, unknown>[] };
+    const council = result.runs[2] as Record<string, unknown>;
+    Object.assign(council, {
+      outcome: "unusable",
+      reason: "discussion_rejected",
+      rejection: "unusable_view",
+    });
+    delete council.providerError;
+    const read = readEvalJobResult(result);
+    expect(read.runs[2]?.rejection).toBe("unusable_view");
+    const rows = resultRows(
+      { id: JOB },
+      read,
+      entries,
+      { next: () => "id" },
+      new Date("2026-11-23T07:17:00Z"),
+      "runner:weekly-model-test",
+    );
+    expect(rows[2]).toMatchObject({
+      reason: "discussion_rejected",
+      rejection: "unusable_view",
+      facts: null,
+    });
+    delete council.rejection;
+    expect(readEvalJobResult(result).runs[2]).not.toHaveProperty("rejection");
   });
 });

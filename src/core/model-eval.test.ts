@@ -114,6 +114,7 @@ const result = (
   minutes: 1,
   providerError: null,
   facts: { verdict: "pass", findingPaths: [] },
+  rejection: null,
   recordedBy: "runner",
   recordedAt: SUNDAY,
   ...overrides,

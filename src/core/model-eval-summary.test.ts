@@ -73,6 +73,7 @@ function row(
     minutes: 1,
     providerError: null,
     facts: null,
+    rejection: null,
     recordedBy: "runner",
     recordedAt: new Date(0),
     ...overrides,

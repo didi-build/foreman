@@ -4,7 +4,8 @@
 // numbers as numbers and the week as a plain date whatever the session's time zone; one open Job
 // at a time; and the weekly flow's pass over two days on this store with a fake Job port, its rows
 // and end written in one transaction. A Council run's facts with its discussion's cast and
-// pull-ins, and a refused discussion's code, fit the table's checks (ADR 0119 slice 6e).
+// pull-ins, and a refused discussion's code, fit the table's checks (ADR 0119 slice 6e), with
+// the rule it broke as its rejection (migration 0034, D-494).
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -72,6 +73,7 @@ const result = (
   minutes: 1.25,
   providerError: null,
   facts: { verdict: "pass", findingPaths: ["src/truncate.ts"] },
+  rejection: null,
   recordedBy: "runner:weekly-model-test",
   recordedAt: new Date("2026-11-23T07:17:00Z"),
   ...overrides,
@@ -160,7 +162,7 @@ describe.skipIf(!adminUrl)(
       expect(await store.listModelEvalResults([])).toEqual([]);
     });
 
-    it("stores a Council run's facts with its discussion's cast and pull-ins, and a refused discussion with no facts (ADR 0119 slice 6e)", async () => {
+    it("stores a Council run's facts with its discussion's cast and pull-ins, and a refused discussion with no facts and its rejection (ADR 0119 slice 6e, D-494)", async () => {
       const council = {
         caseId: "council-answer-in-plan",
         role: "council" as const,
@@ -183,11 +185,15 @@ describe.skipIf(!adminUrl)(
         outcome: "unusable",
         reason: "discussion_rejected",
         facts: null,
+        rejection: "view_pulled_in_by",
       });
+      // A test image from before D-494 gives no rejection.
+      const before = { ...refused, id: ID(995), seq: 5, rejection: null };
       await store.insertModelEvalResult(discussed);
       await store.insertModelEvalResult(refused);
+      await store.insertModelEvalResult(before);
       const rows = await store.listModelEvalResults([ID(2)]);
-      expect(rows.filter((r) => r.seq >= 3)).toEqual([discussed, refused]);
+      expect(rows.filter((r) => r.seq >= 3)).toEqual([discussed, refused, before]);
     });
 
     it("runs the weekly pass on this store: a Job recorded, then its rows and end written together", async () => {

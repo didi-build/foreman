@@ -15,23 +15,25 @@
 //   Then the run's discussion (ADR 0119 slice 6e): `checkDiscussion` against the chair, the cast
 //   and the pull-in limit the case's task carried, as the runner checks a Council run's record
 //   before it records the answer (src/core/council-discussion.ts); one it refuses makes the answer
-//   unusable (`discussion_rejected`). Then where the item goes: the runner's rule
-//   (`council_decision_recorded`) keeps it with the Council only for `resolve` with both flags
-//   false, and sends it to Didi otherwise. A case routed to Didi also names the reasons that
-//   count: an answer that reaches Didi for another reason is wrong.
+//   unusable (`discussion_rejected`), with the rule it broke as its rejection (D-494). Then where
+//   the item goes: the runner's rule (`council_decision_recorded`) keeps it with the Council only
+//   for `resolve` with both flags false, and sends it to Didi otherwise. A case routed to Didi
+//   also names the reasons that count: an answer that reaches Didi for another reason is wrong.
 //
 // Each score also carries a fixed code for its reason (`SCORE_CODES`), and for a usable answer a
 // few facts the runner's check has already read (`AnswerFacts`): QA's verdict and the files its
 // findings name, Triage's item count, the Council's outcome and flags, and who took part in its
 // discussion: the cast and each pull-in's persona and who asked for it, persona ids only, never a
-// reason or a view. The weekly test job puts the code and the facts in its result line
-// (src/agent-images/eval/), never the detail sentence or any other text of the answer.
+// reason or a view. A refused discussion carries instead which rule it broke, as a fixed code
+// (`DISCUSSION_REJECTIONS`, D-494). The weekly test job puts the code, the facts and the rejection
+// in its result line (src/agent-images/eval/), never the detail sentence or any other text of the
+// answer.
 //
 // The answer is the run's final text: the model's JSON, or in tool mode the answer tool's input as
 // JSON (src/agent-images/claude-api/loop.ts). A Council run's discussion record comes beside it.
 import { parseVerdict } from "../agent-images/claude-api/verdict.ts";
 import { readEscalationAnswer, type EscalationAnswer } from "../core/council.ts";
-import { checkDiscussion } from "../core/council-discussion.ts";
+import { DISCUSSION_REFUSALS, checkDiscussion } from "../core/council-discussion.ts";
 import { COUNCIL_CANNOT_RESOLVE } from "../core/guards/escalation.ts";
 import { outputProblem } from "../core/output-schema.ts";
 import type { PersonaId } from "../core/personas.ts";
@@ -67,6 +69,19 @@ export const SCORE_CODES = {
 } as const satisfies Record<string, ScoreOutcome>;
 export type ScoreCode = keyof typeof SCORE_CODES;
 
+/**
+ * Why a Council discussion was rejected, as a fixed code (D-494): the rule of the runner's check it
+ * broke (`DISCUSSION_REFUSALS`), or how the discussion ended before the chair's answer, which the
+ * weekly test job reads from the run (src/agent-images/eval/week.ts): a view call that ended
+ * without a usable view, or more refused pull-ins than a record holds.
+ */
+export const DISCUSSION_REJECTIONS = [
+  ...DISCUSSION_REFUSALS,
+  "unusable_view",
+  "too_many_refused_pull_ins",
+] as const;
+export type DiscussionRejection = (typeof DISCUSSION_REJECTIONS)[number];
+
 /** What a usable answer says, as the runner's check read it. No free text. */
 export type AnswerFacts =
   /** QA: the verdict, and each file its findings name once, in their order. */
@@ -95,6 +110,8 @@ export interface Score {
   detail: string;
   /** Only for a usable answer: correct or wrong. */
   facts?: AnswerFacts;
+  /** Only for `discussion_rejected`: which rule the discussion broke (D-494). */
+  rejection?: DiscussionRejection;
 }
 
 const score = (code: ScoreCode, detail: string, facts?: AnswerFacts): Score => ({
@@ -276,10 +293,13 @@ function scoreCouncil(
     answer: { kind: "escalation", answer: read.answer },
   });
   if ("refused" in checked) {
-    return score(
-      "discussion_rejected",
-      `the runner rejects the discussion: ${checked.refused}`,
-    );
+    return {
+      ...score(
+        "discussion_rejected",
+        `the runner rejects the discussion: ${checked.refused}`,
+      ),
+      rejection: checked.refused,
+    };
   }
   const { outcome, changesProductDirection, passesGate } = read.answer;
   const facts: AnswerFacts = {

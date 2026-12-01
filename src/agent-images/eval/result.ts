@@ -16,14 +16,21 @@
 // QA's verdict and the files its findings name (at most `MAX_FINDING_PATHS`, each a plain path),
 // Triage's item count, the Council's outcome and its two flags, and its discussion's cast and
 // pull-ins as persona ids (at most `MAX_CAST` and `MAX_PULL_IN_FACTS`, ADR 0119 slice 6e; both or
-// neither, since a test image from before slice 6e gives neither). No text the model wrote is in
-// it, and no provider error message: a provider error gives only its status and its type.
+// neither, since a test image from before slice 6e gives neither). A rejected Council discussion
+// gives which rule it broke as a fixed code (`DISCUSSION_REJECTIONS`, D-494; a test image from
+// before D-494 gives none). No text the model wrote is in it, and no provider error message: a
+// provider error gives only its status and its type.
 import { MAX_PULL_INS } from "../../core/discussion-record.ts";
 import { PERSONAS } from "../../core/personas.ts";
 import type { RunTokens } from "../../core/runs.ts";
 import type { ServedTier, ServiceTier } from "../../core/store.ts";
 import { CASE_ID, type EvalRole } from "../../eval/cases.ts";
-import { SCORE_CODES, type AnswerFacts } from "../../eval/scoring.ts";
+import {
+  DISCUSSION_REJECTIONS,
+  SCORE_CODES,
+  type AnswerFacts,
+  type DiscussionRejection,
+} from "../../eval/scoring.ts";
 import { MODEL_ID, RUN_ID } from "../shared/settings.ts";
 
 export const OUTCOMES = ["correct", "wrong", "unusable", "error", "skipped"] as const;
@@ -101,6 +108,11 @@ export interface EvalRunRecord {
   providerError?: { status: number | null; type: string };
   /** Only for a usable answer: `correct` or `wrong`. */
   facts?: AnswerFacts;
+  /**
+   * Only for `discussion_rejected`: which rule the discussion broke (D-494). The job always gives
+   * it there; a test image from before D-494 gives none, and both checks still take that.
+   */
+  rejection?: DiscussionRejection;
 }
 
 export interface EvalModelTotal {
@@ -326,7 +338,7 @@ function checkRecord(value: unknown, at: string): EvalRunRecord {
       "serviceTierServed",
       "minutes",
     ],
-    ["providerError", "facts"],
+    ["providerError", "facts", "rejection"],
   );
   const role = oneOf(r.role, `${at}.role`, ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, OUTCOMES);
@@ -378,6 +390,12 @@ function checkRecord(value: unknown, at: string): EvalRunRecord {
     fail(`${at}.facts`, "is given for a usable answer only, and always for one");
   }
   if (r.facts !== undefined) record.facts = checkFacts(r.facts, `${at}.facts`, role);
+  if (r.rejection !== undefined) {
+    if (reason !== "discussion_rejected") {
+      fail(`${at}.rejection`, "is given for a rejected discussion only");
+    }
+    record.rejection = oneOf(r.rejection, `${at}.rejection`, DISCUSSION_REJECTIONS);
+  }
   return record;
 }
 

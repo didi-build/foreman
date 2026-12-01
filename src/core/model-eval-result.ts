@@ -5,9 +5,11 @@
 // The contract is the test job's (src/agent-images/eval/result.ts, `checkEvalResult`). The core
 // cannot import the image's code (ADR 0101: the core imports nothing outside itself), and that
 // code reads the case files, so this is the same check written again: exact fields, every bound,
-// each reason of its outcome, facts only for a usable answer and the totals' counts.
+// each reason of its outcome, facts only for a usable answer, a rejection only for a rejected
+// discussion (D-494) and the totals' counts.
 // test/model-eval-contract.test.ts holds the two checks to the same answers, field lists, codes
 // and bounds, so neither can drift. Errors name the field, never a value.
+import { DISCUSSION_REFUSALS } from "./council-discussion.ts";
 import { MAX_PULL_INS } from "./discussion-record.ts";
 import type { EvalPlanEntry, EvalRole } from "./model-eval.ts";
 import { PERSONAS, type PersonaId } from "./personas.ts";
@@ -56,6 +58,17 @@ export const EVAL_REASONS: Readonly<Record<string, EvalOutcome>> = {
   run_error: "error",
   cap_reached: "skipped",
 };
+
+/**
+ * Why a Council discussion was rejected (D-494): the rule of the runner's check it broke, or how
+ * it ended before the chair's answer (the test job's `DISCUSSION_REJECTIONS`).
+ */
+export const EVAL_REJECTIONS = [
+  ...DISCUSSION_REFUSALS,
+  "unusable_view",
+  "too_many_refused_pull_ins",
+] as const;
+export type EvalRejection = (typeof EVAL_REJECTIONS)[number];
 
 /** The bounds of the result (the test job's own). */
 export const EVAL_RESULT_BOUNDS = {
@@ -125,6 +138,8 @@ export interface EvalRunRecord {
   minutes: number;
   providerError?: { status: number | null; type: string };
   facts?: EvalFacts;
+  /** Only for `discussion_rejected`; a test image from before D-494 gives none. */
+  rejection?: EvalRejection;
 }
 
 export interface EvalJobResult {
@@ -283,7 +298,7 @@ const RECORD_FIELDS = [
 ] as const;
 
 function readRecord(value: unknown, at: string): EvalRunRecord {
-  const r = object(value, at, RECORD_FIELDS, ["providerError", "facts"]);
+  const r = object(value, at, RECORD_FIELDS, ["providerError", "facts", "rejection"]);
   const role = oneOf(r.role, `${at}.role`, ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, EVAL_OUTCOMES);
   const reason = matching(r.reason, `${at}.reason`, /^[a-z_]{1,40}$/);
@@ -334,6 +349,12 @@ function readRecord(value: unknown, at: string): EvalRunRecord {
     fail(`${at}.facts`, "is given for a usable answer only, and always for one");
   }
   if (r.facts !== undefined) record.facts = readFacts(r.facts, `${at}.facts`, role);
+  if (r.rejection !== undefined) {
+    if (reason !== "discussion_rejected") {
+      fail(`${at}.rejection`, "is given for a rejected discussion only");
+    }
+    record.rejection = oneOf(r.rejection, `${at}.rejection`, EVAL_REJECTIONS);
+  }
   return record;
 }
 
@@ -456,6 +477,7 @@ export function resultRows(
     minutes: r.minutes,
     providerError: r.providerError ? { ...r.providerError } : null,
     facts: r.facts ? factsJson(r.facts) : null,
+    rejection: r.rejection ?? null,
     recordedBy,
     recordedAt,
   }));

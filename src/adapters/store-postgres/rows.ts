@@ -276,6 +276,7 @@ export const toModelEvalResult = (r: Row): ModelEvalResult => ({
   minutes: Number(r.minutes),
   providerError: r.provider_error as Json | null,
   facts: r.facts as Json | null,
+  rejection: r.rejection as string | null,
   recordedBy: r.recorded_by as string,
   recordedAt: r.recorded_at as Date,
 });
