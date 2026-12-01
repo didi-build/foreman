@@ -18,6 +18,7 @@ import {
 } from "../../src/core/builder-runs.ts";
 import { createFailures, type FailureCount } from "../../src/core/failures.ts";
 import { createRunReports, type ReportedMove } from "../../src/core/run-reports.ts";
+import { createSpecRecords, type SpecRecordStep } from "../../src/core/spec-record.ts";
 import type { AgentRole } from "../../src/core/store.ts";
 import { PUSHING_ROLES } from "../../src/core/task-input.ts";
 import type { FlowDeps } from "./compose.ts";
@@ -89,8 +90,33 @@ export async function startBuilderRuns(
 
 /** What follows a run's recorded end: its reported move, and the fix round that move calls for. */
 export interface AfterReport {
+  /**
+   * For a Designer run that wrote the spec: the runner's record of it, made before the move is
+   * asked for (D-503), or `failed` when reading GitHub threw.
+   */
+  spec?: SpecRecordStep | "failed";
   move: ReportedMove;
   builderRuns: BuilderRunStart[];
+}
+
+/**
+ * The runner's record of the spec a Designer run left (D-503, src/core/spec-record.ts), before its
+ * report asks for the move the record's guards decide. Only a Designer run in a state that needs
+ * it records anything. A GitHub read that throws records nothing and is reported as `failed`; the
+ * report is then refused on its guards as with no record, and counted, as before D-503.
+ */
+async function recordSpec(
+  deps: FlowDeps,
+  runId: string,
+): Promise<SpecRecordStep | "failed" | undefined> {
+  try {
+    const step = await createSpecRecords(deps).record(runId);
+    return step.step === "not_designer_success" || step.step === "not_writing_spec"
+      ? undefined
+      : step;
+  } catch {
+    return "failed";
+  }
 }
 
 /**
@@ -105,6 +131,7 @@ export async function reportedMoveAndFixRound(
   deps: FlowDeps,
   runId: string,
 ): Promise<AfterReport> {
+  const spec = await recordSpec(deps, runId);
   const move = await createRunReports(deps).requestReportedMove(runId);
   const run = await deps.store.getRun(runId);
   const nodeId = run?.nodeId;
@@ -118,6 +145,7 @@ export async function reportedMoveAndFixRound(
     move.reason === "not_success" &&
     PUSHING_ROLES.includes(run?.bot as AgentRole);
   return {
+    ...(spec ? { spec } : {}),
     move,
     builderRuns:
       (applied || refused || unsuccessful) && nodeId

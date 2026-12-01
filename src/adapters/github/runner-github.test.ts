@@ -547,6 +547,117 @@ describe("the runner's GitHub client: listings and their bounds (unit with fakes
   });
 });
 
+describe("the runner's GitHub client: the commits that changed a spec (unit with fakes, D-503)", () => {
+  const SPEC = "design/gallery/how-it-works/spec.md";
+  const MOCKUP = "design/gallery/how-it-works/mockups/a.png";
+  const sha = (c: string) => c.repeat(40);
+  /** The pull request's commits, then each path's history, as GitHub answers them. */
+  function answers(
+    commits: unknown[],
+    history: Record<string, unknown[]>,
+  ): (path: string) => Answer {
+    return (path) => {
+      if (path.startsWith(`/repos/${REPO}/pulls/7/commits`)) {
+        return { status: 200, body: commits };
+      }
+      const asked =
+        new URL(`https://api.github.test${path}`).searchParams.get("path") ?? "";
+      return { status: 200, body: history[asked] ?? [] };
+    };
+  }
+  const commitOf = (c: string, email: unknown) => ({
+    sha: sha(c),
+    commit: { author: { name: BODY_TEXT, email }, message: BODY_TEXT },
+    author: null,
+  });
+
+  it("returns the pull request's commits that changed any asked path, in its order, with their git emails", async () => {
+    const f = fakes(
+      answers(
+        [
+          commitOf("1", "designer@foreman.invalid"),
+          commitOf("2", "diadem@example.test"),
+          commitOf("3", "developer@foreman.invalid"),
+          commitOf("4", null),
+        ],
+        {
+          // Older history from main is in a path's listing too, and is not the pull request's.
+          [SPEC]: [{ sha: sha("3") }, { sha: sha("1") }, { sha: sha("9") }],
+          [MOCKUP]: [{ sha: sha("4") }, { sha: sha("1") }],
+        },
+      ),
+    );
+    expect(await f.github.listPathCommits(REPO, 7, HEAD, [SPEC, MOCKUP, SPEC])).toEqual(
+      [
+        { sha: sha("1"), authorEmail: "designer@foreman.invalid" },
+        { sha: sha("3"), authorEmail: "developer@foreman.invalid" },
+        { sha: sha("4"), authorEmail: null },
+      ],
+    );
+    expect(f.minted).toEqual([
+      { repository: REPO, permission: "pull_requests" },
+      { repository: REPO, permission: "contents" },
+      { repository: REPO, permission: "contents" },
+    ]);
+    expect(f.gets.map((g) => g.path)).toEqual([
+      `/repos/${REPO}/pulls/7/commits?per_page=100&page=1`,
+      `/repos/${REPO}/commits?sha=${HEAD}&path=${encodeURIComponent(SPEC)}&per_page=100&page=1`,
+      `/repos/${REPO}/commits?sha=${HEAD}&path=${encodeURIComponent(MOCKUP)}&per_page=100&page=1`,
+    ]);
+  });
+
+  it("refuses a pull request GitHub may have cut at 250 commits, and asks nothing more", async () => {
+    const many = Array.from({ length: 100 }, (_, i) =>
+      commitOf(((i % 9) + 1).toString(), "designer@foreman.invalid"),
+    );
+    const f = fakes((path) =>
+      path.includes("page=3")
+        ? { status: 200, body: many.slice(0, 50) }
+        : { status: 200, body: many },
+    );
+    expect(
+      await failure(() => f.github.listPathCommits(REPO, 7, HEAD, [SPEC])),
+    ).toEqual(
+      new GitHubReadError(
+        "the pull request has 250 or more commits, more than GitHub lists, so none are used",
+      ),
+    );
+    expect(f.minted).toEqual([{ repository: REPO, permission: "pull_requests" }]);
+  });
+
+  it.each([
+    [[], "no paths"],
+    [["/abs/spec.md"], "an absolute path"],
+    [Array.from({ length: 51 }, (_, i) => `design/a/b/f${i}.md`), "more than 50 paths"],
+  ])("refuses %j (%s) before any token is minted", async (paths) => {
+    const f = fakes();
+    expect(await failure(() => f.github.listPathCommits(REPO, 7, HEAD, paths))).toEqual(
+      new GitHubReadError("not paths the runner reads"),
+    );
+    expect(f.minted).toEqual([]);
+  });
+
+  it.each([
+    [{ sha: "short", commit: { author: { email: "x@y" } } }],
+    [{ sha: sha("1"), commit: { author: { email: 7 } } }],
+    [{ sha: sha("1"), commit: { author: { email: "" } } }],
+  ])("refuses a commit it cannot read, naming no body (%j)", async (raw) => {
+    const f = fakes(answers([raw], {}));
+    expect(
+      await failure(() => f.github.listPathCommits(REPO, 7, HEAD, [SPEC])),
+    ).toEqual(new GitHubReadError("the pull request commits answer is malformed"));
+  });
+
+  it("refuses a path's history it cannot read", async () => {
+    const f = fakes(
+      answers([commitOf("1", "designer@foreman.invalid")], { [SPEC]: [{}] }),
+    );
+    expect(
+      await failure(() => f.github.listPathCommits(REPO, 7, HEAD, [SPEC])),
+    ).toEqual(new GitHubReadError("the commits answer is malformed"));
+  });
+});
+
 describe("the runner's GitHub client: the squash merge (unit with fakes, D-381, D-365)", () => {
   it("merges with exactly squash and the expected head, with the merge token for the one repository", async () => {
     const f = fakes(undefined, () => ({

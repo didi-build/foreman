@@ -23,6 +23,7 @@ export function createGitHubClient(options: { webhookSecret: string }): GitHubAd
     getPullRequest: refuse,
     listChangedPaths: refuse,
     readChange: refuse,
+    listPathCommits: refuse,
     listCheckRuns: refuse,
     listOpenPullRequests: refuse,
     // CI's preview check (D-354, O-111): read with the runner App's `actions: read` token, which
