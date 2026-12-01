@@ -9,10 +9,12 @@
 // text is the discussion's frame and the task's instructions (./prompts.ts); the first message's
 // first block is the fenced input, with the images of a visual call, and its own cache
 // breakpoint. The second block is the call's turn (./discussion-turns.ts), which quotes the views
-// so far as data. A view call answers with the view schema and the chair's call with the task's,
-// each the way the route's provider takes an answer: structured outputs, or the answer tool
-// (O-152). One budget holds for the whole run (D-490): every loop counts into the same spend, so
-// the turn, dollar and minute limits and the Flex capacity retries are the run's, not a call's.
+// so far as data. A view call answers in plain text (D-495): its view is the call's final text,
+// trimmed, and a view longer than `MAX_VIEW_CHARS` is cut to fit with a mark at its end, never
+// refused, so no answer shape can fail a view. The chair's call answers in the task's schema, the
+// way the route's provider takes an answer: structured outputs, or the answer tool (O-152). One
+// budget holds for the whole run (D-490): every loop counts into the same spend, so the turn,
+// dollar and minute limits and the Flex capacity retries are the run's, not a call's.
 //
 // Any speaker, the chair too, may call `pull_in` for a persona not yet in the discussion, with a
 // one-line reason. The image then runs that persona's view call on the same prefix and returns
@@ -20,8 +22,15 @@
 // discussion, with a bad reason, or over the task's limit is refused with a fixed text and
 // recorded (D-484). Once one over the limit is refused, the question goes to Didi: the chair's
 // turn says so, and when the refusal came inside a pull-in the chair itself asked for, after its
-// turn was sent, the view it gets back says so too. A view that does not follow the view schema
-// ends the run `error`, which the runner treats as any failed run: one re-run, then Didi (D-228).
+// turn was sent, the view it gets back says so too. A view call that gives no text at all ends the
+// run `error`, which the runner treats as any failed run: one re-run, then Didi (D-228).
+//
+// The chair answers twice at most (D-496). When its answer is not JSON, or does not fit the task's
+// schema (../../core/output-schema.ts, the runner's own check), the chair's turn is sent again
+// with the views as they are and one sentence on what was wrong: a fixed phrase, or the schema
+// check's problem, which names a field and never a value. It does not see its first answer. A
+// second answer that is not JSON ends the run `error`; one outside the schema is handed back as
+// before, for the runner's check to refuse.
 //
 // The result is the chair's answer as `structured`, as before, and the discussion's record as
 // `discussion` (../../core/discussion-record.ts): each view and reason with every secret value
@@ -39,10 +48,14 @@ import {
   type PullIn,
   type PullInRefusal,
 } from "../../core/discussion-record.ts";
+import { outputProblem } from "../../core/output-schema.ts";
 import { PERSONAS, isPersonaId, type PersonaId } from "../../core/personas.ts";
+import { cutStorable } from "../../core/storable-text.ts";
 import { errorResult, redact, type AgentResult } from "../shared/result.ts";
 import type { AgentTaskFile } from "../shared/task.ts";
 import {
+  CUT_MARK,
+  NOT_JSON_PROBLEM,
   chairTurn,
   overLimitSentence,
   quoteView,
@@ -90,23 +103,6 @@ export function pullInTool(maxPullIns: number): Anthropic.Tool {
   };
 }
 
-/**
- * What a view call answers with. The bound is in the description, since structured outputs take
- * no length limits; the image checks it.
- */
-export const VIEW_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  additionalProperties: false,
-  required: ["view"],
-  properties: {
-    view: {
-      type: "string",
-      description:
-        "Your view as the persona named in the request: what you would decide, why, and the risks you see. At most 2,000 characters, with no secret or personal data.",
-    },
-  },
-};
-
 const LIMIT_REFUSAL: readonly string[] = [
   "Not pulled in: this discussion pulls in no personas.",
   "Not pulled in: this discussion already pulled in one persona.",
@@ -131,7 +127,7 @@ export const DISCUSSION_TOOL_ERRORS = {
 /** The fixed error texts a discussion ends a run with (D-385 keeps each whole). */
 export const DISCUSSION_ERRORS = {
   task: "a discussion task needs its discussion and its answer schema",
-  badView: "a view did not follow the view schema",
+  badView: "a view call gave no view",
   tooManyRefused: "the discussion refused more pull-ins than its record holds",
   notJson: "the answer is not JSON",
 } as const;
@@ -176,18 +172,32 @@ function usableReason(reason: unknown): string | null {
     : null;
 }
 
-/** The view a call's answer gives, trimmed, or null when it does not follow the view schema. */
-function viewOf(answer: string): string | null {
-  let value: unknown;
+/**
+ * A view call's text as the discussion keeps it (D-495): trimmed, and when longer than
+ * `MAX_VIEW_CHARS`, cut without splitting a character and ended with `CUT_MARK` on its own line,
+ * within the bound. Null when there is no text.
+ */
+export function viewText(text: string): string | null {
+  const view = text.trim();
+  if (view === "") return null;
+  if (view.length <= MAX_VIEW_CHARS) return view;
+  const room = MAX_VIEW_CHARS - CUT_MARK.length - 1;
+  return `${cutStorable(view, room).trimEnd()}\n${CUT_MARK}`;
+}
+
+/** The chair's answer: its JSON when it is JSON, and the first problem the image can see. */
+function readChairAnswer(
+  text: string,
+  schema: Record<string, unknown>,
+): { structured?: unknown; problem?: string } {
+  let structured: unknown;
   try {
-    value = JSON.parse(answer);
+    structured = JSON.parse(text) as unknown;
   } catch {
-    return null;
+    return { problem: NOT_JSON_PROBLEM };
   }
-  if (!isObject(value) || Object.keys(value).length !== 1) return null;
-  if (typeof value.view !== "string") return null;
-  const view = value.view.trim();
-  return view.length >= 1 && view.length <= MAX_VIEW_CHARS ? view : null;
+  const problem = outputProblem(schema, structured);
+  return problem === null ? { structured } : { structured, problem };
 }
 
 /**
@@ -296,12 +306,11 @@ export async function runDiscussion(
   async function speak(persona: PersonaId, pulledIn?: PullIn): Promise<DiscussionView> {
     const { result } = await runLoop({
       ...shared,
-      outputSchema: VIEW_SCHEMA,
       turn: viewTurn(state(), persona, pulledIn),
       runTool: pullInFor(persona),
     });
     if (result.status !== "success") throw new DiscussionEnd(result);
-    const text = viewOf(result.finalText);
+    const text = viewText(clean(result.finalText));
     if (text === null) {
       throw new DiscussionEnd({
         ...result,
@@ -312,28 +321,37 @@ export async function runDiscussion(
     const view: DiscussionView = {
       persona,
       ...(pulledIn ? { pulledInBy: pulledIn.by } : {}),
-      text: clean(text).slice(0, MAX_VIEW_CHARS),
+      text,
     };
     record.views.push(view);
     return view;
   }
 
-  try {
-    for (const persona of record.cast) await speak(persona);
+  /** The chair's call, its first or, with what was wrong with the first, its second. */
+  async function decide(problem?: string): Promise<AgentResult> {
     const { result } = await runLoop({
       ...shared,
       outputSchema,
-      turn: chairTurn(state(), maxPullIns, overLimit()),
+      turn: chairTurn(state(), maxPullIns, overLimit(), problem),
       runTool: pullInFor(record.chair),
     });
+    return result;
+  }
+
+  try {
+    for (const persona of record.cast) await speak(persona);
+    let result = await decide();
     if (result.status !== "success") return result;
-    let structured: unknown;
-    try {
-      structured = JSON.parse(result.finalText) as unknown;
-    } catch {
+    let answer = readChairAnswer(result.finalText, outputSchema);
+    if (answer.problem !== undefined) {
+      result = await decide(answer.problem);
+      if (result.status !== "success") return result;
+      answer = readChairAnswer(result.finalText, outputSchema);
+    }
+    if (!("structured" in answer)) {
       return { ...result, status: "error", errorText: DISCUSSION_ERRORS.notJson };
     }
-    return { ...result, structured, discussion: record };
+    return { ...result, structured: answer.structured, discussion: record };
   } catch (error) {
     if (error instanceof DiscussionEnd) return error.result;
     throw error;

@@ -23,10 +23,11 @@
 //   API image's own `runDiscussion`, on the cast its task carries (src/eval/inputs.ts), exactly as
 //   a real Council run does: one model call per persona of the cast, then Product's answer, every
 //   call on the run's one budget of turns, minutes and dollars. The answer is scored with the
-//   discussion's record beside it. A discussion that ends with a view outside the view schema, or
+//   discussion's record beside it. A discussion that ends with a view call that gave no view, or
 //   with more refused pull-ins than its record holds, is the model's failure to hold the
 //   discussion, so it scores `discussion_rejected` (unusable) with no facts; a chair's answer
-//   that is not JSON scores `answer_not_json`, as a run's final text does. Every
+//   that is still not JSON after its one second try (D-496) scores `answer_not_json`, as a run's
+//   final text does. Every
 //   `discussion_rejected` run records why, as a fixed code (D-494): the rule of the runner's check
 //   the record broke, `unusable_view` or `too_many_refused_pull_ins`.
 // - **Errors.** A provider error, or any other end of the loop that is not an answer, ends that
@@ -184,7 +185,7 @@ const EARLY_ENDS: Readonly<Record<string, DiscussionRejection>> = {
 
 /**
  * How a Council discussion that ended without the chair's answer scores, when the model, not the
- * run, ended it: a view outside the view schema, or too many refused pull-ins. Null otherwise.
+ * run, ended it: a view call that gave no view, or too many refused pull-ins. Null otherwise.
  */
 function discussionEnd(result: AgentResult): Score | null {
   if (result.status !== "error") return null;

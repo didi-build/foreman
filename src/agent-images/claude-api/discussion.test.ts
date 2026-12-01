@@ -9,7 +9,6 @@ import {
   DISCUSSION_ERRORS,
   DISCUSSION_TOOL_ERRORS,
   PULL_IN_REFUSALS,
-  VIEW_SCHEMA,
   pullInTool,
   runDiscussion,
   type DiscussionLoopOptions,
@@ -52,9 +51,9 @@ const text = (value: string) =>
 const toolUse = (name: string, input: unknown, id: string) =>
   ({ type: "tool_use", id, name, input }) as Anthropic.ContentBlock;
 
-/** Replies in schema mode: a view or an answer as JSON text, or a pull-in. */
+/** Replies in schema mode: a view as plain text (D-495), an answer as JSON text, or a pull-in. */
 const say = {
-  view: (view: string) => message([text(JSON.stringify({ view }))], "end_turn"),
+  view: (view: string) => message([text(view)], "end_turn"),
   answer: (outcome = "resolve") =>
     message([text(JSON.stringify({ outcome }))], "end_turn"),
   pullIn: (persona: string, reason: unknown, id: string) =>
@@ -62,10 +61,9 @@ const say = {
   call: (name: string, input: unknown, id: string) =>
     message([toolUse(name, input, id)], "tool_use"),
 };
-/** Replies in tool mode: the answer tool's call. */
+/** Replies in tool mode: a view in plain text, as in schema mode (D-495), or the answer tool's call. */
 const byTool = {
-  view: (view: unknown, id: string) =>
-    message([toolUse("answer", { view }, id)], "tool_use"),
+  view: (view: string) => say.view(view),
   answer: (id: string) =>
     message([toolUse("answer", { outcome: "cannot_resolve" }, id)], "tool_use"),
 };
@@ -192,7 +190,7 @@ describe("the order of calls (unit: one view per cast member, then the chair, D-
       };
       cast.forEach((persona, i) => {
         expect(turnOf(requests[i])).toContain(
-          `Now give ${names[persona as keyof typeof names]} view, once`,
+          `Now give ${names[persona as keyof typeof names]} view as plain text, at most 2,000 characters`,
         );
       });
       expect(turnOf(requests.at(-1))).toContain(DECIDE(2));
@@ -214,7 +212,7 @@ describe("the order of calls (unit: one view per cast member, then the chair, D-
       [
         "Product chairs this discussion. The cast: the Developer and Quality.",
         NO_VIEWS,
-        "Now give the Developer's view, once, through the Developer's persona. Pull-ins left: 2.",
+        "Now give the Developer's view as plain text, at most 2,000 characters and with no secret or personal data, once, through the Developer's persona. Pull-ins left: 2.",
       ].join("\n"),
     );
     expect(turnOf(requests[1])).toBe(
@@ -222,7 +220,7 @@ describe("the order of calls (unit: one view per cast member, then the chair, D-
         "Product chairs this discussion. The cast: the Developer and Quality.",
         VIEWS_FOLLOW,
         '<view persona="developer">\nShip it behind a flag.\n</view>',
-        "Now give Quality's view, once, through Quality's persona. Pull-ins left: 2.",
+        "Now give Quality's view as plain text, at most 2,000 characters and with no secret or personal data, once, through Quality's persona. Pull-ins left: 2.",
       ].join("\n"),
     );
     expect(turnOf(requests[2])).toBe(
@@ -250,7 +248,7 @@ describe("the order of calls (unit: one view per cast member, then the chair, D-
 });
 
 describe("one cached prefix (unit: the same tools, system text and input in every call)", () => {
-  it("answers by structured outputs in schema mode: the view schema for a view, the task's for the chair", async () => {
+  it("answers by structured outputs in schema mode for the chair only: a view call asks for plain text (D-495)", async () => {
     const { client, requests } = fakeClient([
       say.view("A."),
       say.view("B."),
@@ -293,15 +291,15 @@ describe("one cached prefix (unit: the same tools, system text and input in ever
     expect(blocks(first)[1]).not.toHaveProperty("cache_control");
     const formats = requests.map((request) => request.output_config?.format);
     expect(formats).toEqual([
-      { type: "json_schema", schema: VIEW_SCHEMA },
-      { type: "json_schema", schema: VIEW_SCHEMA },
+      undefined,
+      undefined,
       { type: "json_schema", schema: SCHEMA },
     ]);
   });
 
-  it("answers by the answer tool in tool mode, after pull_in, with a tool call every turn", async () => {
+  it("answers by the answer tool in tool mode for the chair only, after pull_in, with a tool call every chair turn; a view is plain text (D-495)", async () => {
     const { client, requests } = fakeClient([
-      byTool.view("A.", "toolu_1"),
+      byTool.view("A."),
       byTool.answer("toolu_2"),
     ]);
     const result = await runDiscussion(
@@ -316,15 +314,16 @@ describe("one cached prefix (unit: the same tools, system text and input in ever
       discussion: { views: [{ persona: "quality", text: "A." }] },
     });
     const tools = requests.map((request) => request.tools as Anthropic.Tool[]);
+    // A view call has no answer tool, so it is not made to call a tool: it ends with its text.
     expect(tools.map((list) => list.map((tool) => tool.name))).toEqual([
-      ["pull_in", "answer"],
+      ["pull_in"],
       ["pull_in", "answer"],
     ]);
     expect(tools[0]?.[0]).toEqual(tools[1]?.[0]);
-    expect(tools[0]?.[1]?.input_schema).toEqual(VIEW_SCHEMA);
     expect(tools[1]?.[1]?.input_schema).toEqual(SCHEMA);
+    expect(requests[0]).not.toHaveProperty("tool_choice");
+    expect(requests[1]?.tool_choice).toEqual({ type: "any" });
     for (const request of requests) {
-      expect(request.tool_choice).toEqual({ type: "any" });
       expect(request.output_config).toEqual({ effort: "high" });
       expect((request as unknown as Record<string, unknown>).prompt_cache_key).toBe(
         RUN_ID,
@@ -417,7 +416,7 @@ describe("pull-ins (unit: a persona brought into the discussion, D-484)", () => 
         "<reason>It adds a screen.</reason>",
         "Product chairs this discussion. The cast: the Developer.",
         NO_VIEWS,
-        "Now give the Designer's view, once, through the Designer's persona. Pull-ins left: 1.",
+        "Now give the Designer's view as plain text, at most 2,000 characters and with no secret or personal data, once, through the Designer's persona. Pull-ins left: 1.",
       ].join("\n"),
     );
     // The developer goes on with the designer's view as its tool result.
@@ -720,19 +719,10 @@ describe("the run's one budget (unit: limits across every call, D-490)", () => {
   });
 });
 
-describe("views (unit: the view schema, escaping and secret values)", () => {
+describe("views (unit: plain text, the cut, escaping and secret values, D-495)", () => {
   it.each([
-    ["not JSON", message([text("I think so.")], "end_turn")],
     ["an empty view", say.view("   ")],
-    ["a view over 2,000 characters", say.view("x".repeat(2001))],
-    [
-      "another field",
-      message([text(JSON.stringify({ view: "A.", extra: 1 }))], "end_turn"),
-    ],
-    [
-      "a view that is not text",
-      message([text(JSON.stringify({ view: 3 }))], "end_turn"),
-    ],
+    ["a reply with no text", message([], "end_turn")],
   ])("ends the run error on %s", async (_, reply) => {
     const { client, requests } = fakeClient([reply]);
     const result = await runDiscussion(
@@ -749,18 +739,10 @@ describe("views (unit: the view schema, escaping and secret values)", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("ends the run error on a bad view through the answer tool, and on a pulled-in persona's", async () => {
-    const tool = fakeClient([byTool.view(5, "toolu_1")]);
-    expect(
-      await runDiscussion(
-        loop(tool.client, { answerVia: "tool" }),
-        taskWith(discussionOf(["developer"])),
-        [],
-      ),
-    ).toMatchObject({ status: "error", errorText: DISCUSSION_ERRORS.badView });
+  it("ends the run error on a pulled-in persona's empty view", async () => {
     const nested = fakeClient([
       say.pullIn("designer", "A screen?", "toolu_1"),
-      message([text("no JSON")], "end_turn"),
+      message([text("")], "end_turn"),
     ]);
     const result = await runDiscussion(
       loop(nested.client),
@@ -773,6 +755,92 @@ describe("views (unit: the view schema, escaping and secret values)", () => {
       turns: 2,
     });
     expect(nested.requests).toHaveLength(2);
+  });
+
+  it("takes any text as the view, trimmed, whatever its shape: no answer shape can fail it", async () => {
+    const shapes = [
+      "  I think so.  ",
+      JSON.stringify({ view: "A.", extra: 1 }),
+      JSON.stringify({ outcome: "cannot_resolve", changesProductDirection: true }),
+    ];
+    const { client } = fakeClient([
+      ...shapes.map((shape) => say.view(shape)),
+      say.answer(),
+    ]);
+    const result = await runDiscussion(
+      loop(client),
+      taskWith(discussionOf(["developer", "designer", "quality"])),
+      [],
+    );
+    expect(result.status).toBe("success");
+    expect(result.discussion?.views.map((view) => view.text)).toEqual(
+      shapes.map((shape) => shape.trim()),
+    );
+  });
+
+  it("answers a view call's call of the answer tool, which it does not have, with a fixed text, and takes the view that follows", async () => {
+    const { client, requests } = fakeClient([
+      message([toolUse("answer", { view: "A." }, "toolu_1")], "tool_use"),
+      say.view("A."),
+      byTool.answer("toolu_2"),
+    ]);
+    const result = await runDiscussion(
+      loop(client, { answerVia: "tool" }),
+      taskWith(discussionOf(["developer"])),
+      [],
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      discussion: { views: [{ persona: "developer", text: "A." }], refusedPullIns: [] },
+    });
+    expect(toolResults(requests[1])).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_1",
+        content: DISCUSSION_TOOL_ERRORS.noSuchTool,
+        is_error: true,
+      },
+    ]);
+  });
+
+  it("cuts a view over 2,000 characters to fit, never splitting a character, and ends it with the cut mark on its own line", async () => {
+    const mark = "[This view was cut at 2,000 characters.]";
+    const long = `${"x".repeat(1957)}  ${"\u{1F600}".repeat(30)}`;
+    const { client, requests } = fakeClient([
+      say.view("x".repeat(2001)),
+      say.view(long),
+      say.answer(),
+    ]);
+    const result = await runDiscussion(
+      loop(client),
+      taskWith(discussionOf(["developer", "quality"])),
+      [],
+    );
+    const [first, second] = (result.discussion?.views ?? []).map((view) => view.text);
+    expect(first).toBe(`${"x".repeat(2000 - mark.length - 1)}\n${mark}`);
+    expect(first).toHaveLength(2000);
+    // The cut falls inside the spaces, which go, so no emoji is split.
+    expect(second).toBe(`${"x".repeat(1957)}\n${mark}`);
+    expect(second?.length).toBeLessThanOrEqual(2000);
+    // The chair reads the cut views with their marks.
+    expect(turnOf(requests[2])).toContain(`${"x".repeat(10)}\n${mark}\n</view>`);
+  });
+
+  it("cuts within an emoji run without leaving half a character", async () => {
+    const { client } = fakeClient([say.view("\u{1F600}".repeat(1500)), say.answer()]);
+    const result = await runDiscussion(
+      loop(client),
+      taskWith(discussionOf(["developer"])),
+      [],
+    );
+    const text = result.discussion?.views[0]?.text ?? "";
+    expect(text.length).toBeLessThanOrEqual(2000);
+    expect(text.endsWith("\n[This view was cut at 2,000 characters.]")).toBe(true);
+    expect(
+      /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(
+        text,
+      ),
+    ).toBe(false);
   });
 
   it("takes a view of exactly 2,000 characters", async () => {
@@ -840,17 +908,117 @@ describe("views (unit: the view schema, escaping and secret values)", () => {
   });
 });
 
-describe("the chair's answer and the task (unit)", () => {
-  it("is an error when the chair's answer is not JSON", async () => {
-    const { client } = fakeClient([message([text("resolve")], "end_turn")]);
+describe("the chair's second try (unit: one retry with what was wrong, D-496)", () => {
+  const RETRY = (problem: string) =>
+    `Your last answer could not be used: ${problem}. Answer again, following the schema.`;
+
+  it("asks again once when the chair's answer is not JSON, with the views kept and without its first answer", async () => {
+    const { client, requests } = fakeClient([
+      say.view("Ship it."),
+      message([text("resolve")], "end_turn"),
+      say.answer("cannot_resolve"),
+    ]);
+    const result = await runDiscussion(
+      loop(client),
+      taskWith(discussionOf(["developer"])),
+      [],
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      structured: { outcome: "cannot_resolve" },
+      turns: 3,
+      discussion: { views: [{ persona: "developer", text: "Ship it." }] },
+    });
+    expect(requests).toHaveLength(3);
+    const first = turnOf(requests[1]);
+    expect(turnOf(requests[2])).toBe(`${first}\n${RETRY("it was not JSON")}`);
+    expect(first).toContain('<view persona="developer">\nShip it.\n</view>');
+    // A fresh call on the same prefix: one message, never the first answer.
+    expect(requests[2]?.messages).toHaveLength(1);
+    expect(JSON.stringify(requests[2]?.messages)).not.toContain('"resolve"');
+    expect(JSON.stringify(requests[2]?.system)).toBe(
+      JSON.stringify(requests[1]?.system),
+    );
+  });
+
+  it("asks again once when the answer does not fit the schema, naming the field and never the value", async () => {
+    const { client, requests } = fakeClient([
+      message([text(JSON.stringify({ outcome: "maybe later" }))], "end_turn"),
+      say.answer(),
+    ]);
+    const result = await runDiscussion(loop(client), taskWith(discussionOf([])), []);
+    expect(result).toMatchObject({
+      status: "success",
+      structured: { outcome: "resolve" },
+    });
+    const retry = turnOf(requests[1]).split("\n").at(-1);
+    expect(retry).toBe(RETRY("outcome must be one of the schema's values"));
+    expect(retry).not.toContain("maybe later");
+  });
+
+  it("asks again when the chair answers in prose instead of through the answer tool", async () => {
+    const { client, requests } = fakeClient([
+      message([text("I would resolve it.")], "end_turn"),
+      byTool.answer("toolu_1"),
+    ]);
+    const result = await runDiscussion(
+      loop(client, { answerVia: "tool" }),
+      taskWith(discussionOf([])),
+      [],
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      structured: { outcome: "cannot_resolve" },
+    });
+    expect(turnOf(requests[1]).endsWith(RETRY("it was not JSON"))).toBe(true);
+  });
+
+  it("ends the run error on a second answer that is not JSON, after two chair calls and no third", async () => {
+    const { client, requests } = fakeClient([
+      message([text("resolve")], "end_turn"),
+      message([text("resolve, I said")], "end_turn"),
+    ]);
     const result = await runDiscussion(loop(client), taskWith(discussionOf([])), []);
     expect(result).toMatchObject({
       status: "error",
       errorText: "the answer is not JSON",
+      turns: 2,
     });
     expect(result).not.toHaveProperty("discussion");
+    expect(requests).toHaveLength(2);
   });
 
+  it("hands a second answer outside the schema back as before, for the runner's check to refuse", async () => {
+    const bad = JSON.stringify({ outcome: "maybe" });
+    const { client, requests } = fakeClient([
+      message([text(bad)], "end_turn"),
+      message([text(bad)], "end_turn"),
+    ]);
+    const result = await runDiscussion(loop(client), taskWith(discussionOf([])), []);
+    expect(result).toMatchObject({
+      status: "success",
+      structured: { outcome: "maybe" },
+      discussion: { views: [] },
+    });
+    expect(requests).toHaveLength(2);
+  });
+
+  it("asks nothing again for an answer that fits, and stops at the run's turn limit on a second try", async () => {
+    const fits = fakeClient([say.answer()]);
+    await runDiscussion(loop(fits.client), taskWith(discussionOf([])), []);
+    expect(fits.requests).toHaveLength(1);
+    const limited = fakeClient([message([text("resolve")], "end_turn")]);
+    const result = await runDiscussion(
+      loop(limited.client, { maxTurns: 1 }),
+      taskWith(discussionOf([])),
+      [],
+    );
+    expect(result).toMatchObject({ status: "max_turns" });
+    expect(limited.requests).toHaveLength(1);
+  });
+});
+
+describe("the task (unit)", () => {
   it("refuses a task with no discussion or no answer schema before any request", async () => {
     const { client, requests } = fakeClient([]);
     for (const task of [

@@ -61,6 +61,10 @@ COPY src/core/site-requests.ts ./src/core/site-requests.ts
 # discussion both read, and the personas it names. Two files, the first importing only the second.
 COPY src/core/discussion-record.ts ./src/core/discussion-record.ts
 COPY src/core/personas.ts ./src/core/personas.ts
+# The runner's own schema check, which the chair's second try reads (D-496), and the cut that
+# keeps a view within its bound without splitting a character (D-495). Each has no runtime import.
+COPY src/core/output-schema.ts ./src/core/output-schema.ts
+COPY src/core/storable-text.ts ./src/core/storable-text.ts
 # The browser host's site (ADR 0119 slice 5b): the runner's own zip reader with its path check,
 # and CI's static server for the built site, reused as they are.
 COPY src/adapters/screenshots/zip.ts ./src/adapters/screenshots/zip.ts
