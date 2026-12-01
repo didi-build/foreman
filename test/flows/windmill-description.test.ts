@@ -30,6 +30,8 @@ import {
 import { VALUE_ARGUMENT } from "../../src/core/set-project-secret.ts";
 import { PLATFORM_SECRETS } from "../../infra/kubernetes/platform.ts";
 import { HOLD_RELEASE_REQUEST_FLOW_PATH } from "../../flows/lib/held-items.ts";
+import { ANSWER_REQUEST_FLOW_PATH } from "../../flows/lib/answer-request.ts";
+import { SMALL_TWEAK_LABELS } from "../../flows/lib/approval.ts";
 import { SCAN_FLOW_PATH } from "../../flows/lib/scan.ts";
 import { WEEKLY_MODEL_TEST_FLOW_PATH } from "../../flows/lib/model-eval.ts";
 import { PLANNING_TOKEN_SHA256_PATH } from "../../src/api/auth.ts";
@@ -389,6 +391,14 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         ["answers", "{ question: string; answer: string }[]", true],
         ["ideaId", "string", true],
       ],
+      // D-501: the approval page's own fields; its two choices are written out as unions.
+      [ANSWER_REQUEST_FLOW_PATH]: [
+        ["gateRequestId", "string", false],
+        ["decision", '"Approve" | "Request changes" | "Reject"', false],
+        ["options", "string[]", true],
+        ["feedback", "string", true],
+        ["smallTweak", '"" | "Yes, a small tweak" | "No, not a small tweak"', true],
+      ],
     };
   const mainOf = (file: string) => {
     const source = ts.createSourceFile(
@@ -444,7 +454,7 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
     },
   );
 
-  it("names Didi's five forms, each a called entry no service or schedule starts (D-376, D-383, O-163)", () => {
+  it("names Didi's six forms, each a called entry no service or schedule starts (D-376, D-383, O-163, D-501)", () => {
     const started: string[] = [
       PLAN_APPROVAL_FLOW_PATH,
       ...RECEIVER_FLOW_PATHS,
@@ -779,6 +789,48 @@ describe("Didi's Set project secret form (unit: repo guard, D-440, O-163)", () =
     expect(readFileSync("flows/set-project-secret.ts", "utf8")).toMatch(
       /export async function main\(\n {2}project: string,\n {2}name: string,\n {2}value: string,\n\): Promise<SetProjectSecretResult>/,
     );
+  });
+});
+
+describe("Didi's Answer a request form (unit: repo guard, D-501)", () => {
+  it("is a called flow, never on a schedule, that no service's Windmill token can start", () => {
+    const flow = description.flows.find((f) => f.name === "answer_request");
+    expect(flow?.path).toBe(ANSWER_REQUEST_FLOW_PATH);
+    expect(flow?.trigger).toBe("called");
+    expect(flow?.entry).toBe("flows/answer-request.ts");
+    expect(flow?.schedule).toBeUndefined();
+    expect(flow?.job_token_scopes).toEqual([READ_VARIABLES_SCOPE]);
+    expect([
+      PLAN_APPROVAL_FLOW_PATH,
+      ...RECEIVER_FLOW_PATHS,
+      ...RUN_WATCHER_FLOW_PATHS,
+    ]).not.toContain(flow?.path);
+  });
+
+  it("offers exactly the approval page's decision and size labels, the ones the core reads", () => {
+    const file = "flows/answer-request.ts";
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(file, "utf8"),
+      ts.ScriptTarget.ES2022,
+      true,
+    );
+    const main = source.statements.find(
+      (s): s is ts.FunctionDeclaration =>
+        ts.isFunctionDeclaration(s) && s.name?.text === "main",
+    );
+    const choices = (name: string): string[] => {
+      const type = main?.parameters.find(
+        (p) => ts.isIdentifier(p.name) && p.name.text === name,
+      )?.type;
+      if (!type || !ts.isUnionTypeNode(type)) return [];
+      return type.types.map((t) =>
+        ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal) ? t.literal.text : "?",
+      );
+    };
+    expect(choices("decision")).toEqual(Object.keys(APPROVAL_CHOICE_LABELS));
+    // Empty is skipping the size call, as on the page (D-278).
+    expect(choices("smallTweak")).toEqual(["", ...Object.keys(SMALL_TWEAK_LABELS)]);
   });
 });
 

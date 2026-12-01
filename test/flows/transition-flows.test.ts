@@ -127,10 +127,14 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
     return { f, node, gateRequestId, answer };
   }
 
-  it("records Approve as Didi's approval, verbatim with the page link, and the guard then allows the move", async () => {
+  it("records Approve as Didi's approval, verbatim with the page link, and takes the move it allows (D-501)", async () => {
     const { f, node, gateRequestId, answer } = await waiting();
     const result = await resume(f.deps, answer("Approve"));
-    expect(result).toMatchObject({ outcome: "recorded", heldBy: null });
+    expect(result).toMatchObject({
+      outcome: "recorded",
+      heldBy: null,
+      visual: { step: { step: "approved", move: { outcome: "applied" } } },
+    });
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",
@@ -150,24 +154,29 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
       status: "answered",
       decisionId: decision?.id,
     });
-
-    const moved = await requestTransition(f.deps, {
-      nodeId: node.id,
-      toState: "writing_spec",
-      trigger: { kind: "human", ref: `gate:${gateRequestId}` },
-      actor: { kind: "operator", id: "didi" },
-    });
-    expect(moved.outcome).toBe("applied");
+    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+    expect(await f.transitions(node.id)).toMatchObject([
+      {
+        mode: "applied",
+        toState: "writing_spec",
+        triggerKind: "event",
+        triggerRef: `visual_answer:${decision?.id}`,
+      },
+    ]);
   });
 
   it.each([
     ["Reject", "rejected"],
     ["Changes requested", "changes_requested"],
   ])(
-    "records %s as Didi's answer with outcome %s, which sends the item back",
+    "records %s as Didi's answer with outcome %s, which sends the item back (D-501)",
     async (label, outcome) => {
       const { f, node, answer } = await waiting();
-      await resume(f.deps, answer(label, "Make the header smaller."));
+      expect(
+        await resume(f.deps, answer(label, "Make the header smaller.")),
+      ).toMatchObject({
+        visual: { step: { step: "returned", move: { outcome: "applied" } } },
+      });
       expect(await f.store.listDecisionsForNode(node.id)).toMatchObject([
         {
           kind: "answer",
@@ -177,13 +186,7 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
         },
       ]);
       // changes_requested_recorded reads scope.outcome (docs/guards.md).
-      const back = await requestTransition(f.deps, {
-        nodeId: node.id,
-        toState: "in_design_exploration",
-        trigger: { kind: "human", ref: `answer:${label}` },
-        actor: { kind: "operator", id: "didi" },
-      });
-      expect(back.outcome).toBe("applied");
+      expect((await f.store.getNode(node.id))?.state).toBe("in_design_exploration");
     },
   );
 
@@ -264,7 +267,7 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
     }
 
     it("Approve with one option and no feedback records it as the approved option, and the move follows", async () => {
-      const { f, node, gate, form } = await withOptions();
+      const { f, node, form } = await withOptions();
       expect(
         await resume(f.deps, form({ decision: "Approve", options: ["b"] })),
       ).toMatchObject({ outcome: "recorded" });
@@ -275,13 +278,7 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
           scope: { option: "b", outcome: "approved" },
         },
       ]);
-      const moved = await requestTransition(f.deps, {
-        nodeId: node.id,
-        toState: "writing_spec",
-        trigger: { kind: "human", ref: `gate:${gate.id}` },
-        actor: { kind: "operator", id: "didi" },
-      });
-      expect(moved.outcome).toBe("applied");
+      expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
     });
 
     it("Request changes naming two options records a combine request with Didi's feedback", async () => {

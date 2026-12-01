@@ -7,12 +7,16 @@
 // words. A request opened before D-254 shows the older form, `answer` (Approve, Reject or Changes
 // requested), `reply` and, on a visual approval, an `option` field; that shape is still read.
 // This reads the shape and nothing more; whether the answer keeps the form's rules is
-// `approvalAnswerProblem` in the core, and what an answer records is `approvalDecision`.
+// `approvalAnswerProblem` in the core, and what an answer records is `approvalDecision`. Didi's
+// Answer a request form sends the same fields (D-501, flows/answer-request.ts), and both record
+// through `recordAnswer`.
 import {
   APPROVAL_CHOICE_LABELS,
   OLDER_FORM_CHOICE_LABELS,
   approvalAnswerProblem,
+  approvalDecision,
   type ApprovalPageAnswer,
+  type ApprovalVia,
 } from "../../src/core/approvals.ts";
 import {
   REVERSAL_PREFIX,
@@ -36,7 +40,7 @@ import {
   createCancels,
   type CancelStep,
 } from "../../src/core/cancel.ts";
-import { createLibrary } from "../../src/core/library.ts";
+import { createLibrary, LibraryError } from "../../src/core/library.ts";
 import {
   createMerges,
   privilegedPathTopic,
@@ -53,8 +57,13 @@ import {
   type PlanApprovalStep,
 } from "../../src/core/plans.ts";
 import type { GateRequest, Json } from "../../src/core/store.ts";
+import { visualApprovalTopic } from "../../src/core/guards/design.ts";
+import {
+  createVisualAnswers,
+  type VisualAnswerStep,
+} from "../../src/core/visual-answers.ts";
 import type { FlowDeps } from "./compose.ts";
-import type { BuilderRunStart } from "./builder-runs.ts";
+import { startBuilderRuns, type BuilderRunStart } from "./builder-runs.ts";
 import {
   afterEscalationReturned,
   councilPass,
@@ -260,6 +269,14 @@ export interface AfterAnswer {
    * it was cut short.
    */
   docsSite?: DocsSiteAdd;
+  /**
+   * For a design item's visual-approval request (D-501): the item's move on Didi's answer, into
+   * Writing spec on Approve or back to In design exploration on Request changes or Reject, and
+   * after a move back the Designer's fix round, only when no switch holds the runner. The
+   * reconcile flow's visual answer pass takes the move if this step is held or cut short, and the
+   * builder runs pass the fix round.
+   */
+  visual?: { step: VisualAnswerStep; builderRuns: BuilderRunStart[] };
 }
 
 /**
@@ -278,7 +295,10 @@ export interface AfterAnswer {
  * path, then runs the merged-change check, when no switch holds the runner (N-82, D-334). For a
  * run's documentation site request (a `new_credentials` request on a `docs-site:` topic), Didi's
  * Approve adds that one host to the trusted list, once, when no switch holds the runner
- * (src/core/docs-sites.ts, ADR 0119 slice 4c). Any other gate kind asks for nothing of its own.
+ * (src/core/docs-sites.ts, ADR 0119 slice 4c). For a design item's visual-approval request
+ * (D-501), the item takes the move Didi's answer calls for (src/core/visual-answers.ts), and after
+ * a move back to exploration the Designer's fix round starts when no switch holds the runner. Any
+ * other gate kind asks for nothing of its own.
  * Last, when no switch holds the runner, the request's item gets its first run if the answer left
  * it ready (D-329, ./ready-runs.ts): the check decides, so an item still held, blocked, gated or
  * running gets nothing. An escalation Didi's answer returned to a building state starts the
@@ -320,6 +340,12 @@ export async function afterAnswer(
   const docsSite = gate.topicKey.startsWith(DOCS_SITE_PREFIX)
     ? await createDocsSites(deps).afterAnswer(gate)
     : undefined;
+  const visualStep =
+    gate.kind === "visual_approval" &&
+    gate.nodeId &&
+    gate.topicKey === visualApprovalTopic(gate.nodeId)
+      ? await createVisualAnswers(deps).step(gate.nodeId)
+      : undefined;
   let plan: AfterAnswer["plan"];
   if (gate.nodeId && gate.topicKey === `${PLAN_APPROVAL_PREFIX}${gate.nodeId}`) {
     const step = await createPlanApprovals(deps).step(gate.nodeId);
@@ -337,6 +363,15 @@ export async function afterAnswer(
       : undefined;
   const privilegedMerge =
     held === null ? await mergeOnPrivilegedApproval(deps, gate) : undefined;
+  const visual = visualStep && {
+    step: visualStep,
+    builderRuns:
+      visualStep.step === "returned" &&
+      visualStep.move.outcome === "applied" &&
+      held === null
+        ? await startBuilderRuns(deps, [visualStep.nodeId])
+        : [],
+  };
   const firstRuns =
     gate.nodeId && held === null ? await startReadyRuns(deps, [gate.nodeId]) : [];
   // A cluster-target item the merge moved to Done at merge frees its items now (D-449, O-166).
@@ -357,7 +392,37 @@ export async function afterAnswer(
     ...(firstRuns.length > 0 ? { firstRuns } : {}),
     ...(privilegedMerge ? { privilegedMerge } : {}),
     ...(docsSite ? { docsSite } : {}),
+    ...(visual ? { visual } : {}),
   };
+}
+
+/** What recording an answer did: recorded, or closed already by another answer. */
+export type RecordedAnswer =
+  | { outcome: "already_closed" }
+  | ({ outcome: "recorded"; decisionId: string } & AfterAnswer);
+
+/**
+ * Records an answer that keeps the form's rules on its open request, once, through the library,
+ * then takes what follows it (`afterAnswer`). The approval resume step and Didi's Answer a request
+ * form both record through here (D-501), so an answer is recorded and acted on the same way
+ * whichever sent it; `via` says which.
+ */
+export async function recordAnswer(
+  deps: FlowDeps,
+  gate: GateRequest,
+  answer: ApprovalPageAnswer,
+  via: ApprovalVia,
+): Promise<RecordedAnswer> {
+  let decisionId: string;
+  try {
+    const decision = approvalDecision(gate, answer, via);
+    decisionId = (await createLibrary(deps).answerGateRequest(gate.id, decision)).id;
+  } catch (error) {
+    // Another answer closed it between the read and the write; the store kept one answer.
+    if (error instanceof LibraryError) return { outcome: "already_closed" };
+    throw error;
+  }
+  return { outcome: "recorded", decisionId, ...(await afterAnswer(deps, gate)) };
 }
 
 /**

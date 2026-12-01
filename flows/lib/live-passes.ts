@@ -49,7 +49,11 @@
 //    src/core/docs-sites.ts).
 // 14. The option capture pass captures each design item's exploration options once CI has
 //    rendered them at its PR head, opens Didi's visual-approval request and asks again for the
-//    Designer report's move into Waiting for Didi (O-88, ./option-capture.ts).
+//    Designer report's move into Waiting for Didi (O-88, ./option-capture.ts). Then the visual
+//    answer pass takes each design item's move on Didi's answer to its visual approval, when the
+//    answer step could not (a switch held it, or it was cut short; D-501,
+//    src/core/visual-answers.ts): into Writing spec on Approve, or back to In design exploration
+//    on Request changes or Reject, whose fix round the builder runs pass then starts.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, resumes a builder run
 //    queued after `usage_exhausted` (O-41, O-43), and starts again a builder run that ended
@@ -104,6 +108,10 @@ import {
   type ReleaseStep,
 } from "./reconcile-steps.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
+import {
+  createVisualAnswers,
+  type VisualAnswerStep,
+} from "../../src/core/visual-answers.ts";
 import { triagePass, type TriagePassStep } from "./triage-runs.ts";
 import { createPlanApprovals, type PlanApprovalStep } from "../../src/core/plans.ts";
 import type { FlowDeps } from "./compose.ts";
@@ -171,6 +179,11 @@ export interface LivePasses {
   docsSites: DocsSiteAdd[] | null;
   /** What the option capture pass did for each design item in exploration (O-88). */
   optionCaptures: OptionCapturePassStep[] | null;
+  /**
+   * What the visual answer pass did for each design item in a state with a move on Didi's visual
+   * answer (D-501).
+   */
+  visualAnswers: VisualAnswerStep[] | null;
   /** The builder runs due with no move, and what their dispatch did. */
   builderRuns: BuilderRunStart[] | null;
   /**
@@ -193,6 +206,18 @@ export async function docsSitePass(deps: FlowDeps): Promise<DocsSiteAdd[]> {
   const added: DocsSiteAdd[] = [];
   for (const request of await sites.pending()) added.push(await sites.add(request));
   return added;
+}
+
+/**
+ * The visual answer pass (D-501): each design item in a state with a move on Didi's visual answer
+ * takes the move the answer calls for, once. An answer recorded while a switch was on, or whose
+ * step was cut short, is acted on here once both are off. Items with no answer yet only wait.
+ */
+export async function visualAnswerPass(deps: FlowDeps): Promise<VisualAnswerStep[]> {
+  const answers = createVisualAnswers(deps);
+  const steps: VisualAnswerStep[] = [];
+  for (const nodeId of await answers.pending()) steps.push(await answers.step(nodeId));
+  return steps;
 }
 
 /** Step 16, unless the kill switch stopped the pass; a list it cannot read is a problem. */
@@ -242,6 +267,7 @@ export async function runLivePasses(
       holdReleases: null,
       docsSites: null,
       optionCaptures: null,
+      visualAnswers: null,
       builderRuns: null,
       ...access,
     };
@@ -294,6 +320,7 @@ export async function runLivePasses(
   );
   const docsSites = await docsSitePass(deps);
   const optionCaptures = await optionCapturePass(deps);
+  const visualAnswers = await visualAnswerPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
   return {
@@ -317,6 +344,7 @@ export async function runLivePasses(
     holdReleases,
     docsSites,
     optionCaptures,
+    visualAnswers,
     builderRuns,
     bootstrapAccess: access.bootstrapAccess,
     problems: [...(problem ? [problem] : []), ...access.problems],

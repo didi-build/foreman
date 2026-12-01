@@ -5,14 +5,12 @@
 // with a note saying why. Answers are recorded even under a switch, as the link closes after one
 // answer (D-201); nothing acts on one until both are off. A timeout records nothing (M4.1). Then
 // the escalation and reversal steps follow (./lib/approval.ts, D-234), with a fix round (O-104).
-import { approvalDecision } from "../src/core/approvals.ts";
-import { createLibrary, LibraryError } from "../src/core/library.ts";
 import {
-  afterAnswer,
   readApprovalReply,
+  recordAnswer,
   reopenIfAnswerBreaksRules,
-  type AfterAnswer,
   type ApprovalReply,
+  type RecordedAnswer,
   type ReopenedRequest,
 } from "./lib/approval.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";
@@ -30,7 +28,7 @@ export type ApprovalResumeResult =
   | { outcome: "no_gate_request" | "already_closed" }
   | { outcome: "not_answered"; reply: ApprovalReply }
   | ({ outcome: "reopened" } & ReopenedRequest)
-  | ({ outcome: "recorded"; decisionId: string } & AfterAnswer);
+  | RecordedAnswer;
 
 export async function run(
   deps: FlowDeps,
@@ -43,16 +41,7 @@ export async function run(
   if (!reply.answered) return { outcome: "not_answered", reply };
   const reopened = await reopenIfAnswerBreaksRules(deps, gate, reply);
   if (reopened) return { outcome: "reopened", ...reopened };
-  let decisionId: string;
-  try {
-    const answer = approvalDecision(gate, reply);
-    decisionId = (await createLibrary(deps).answerGateRequest(gate.id, answer)).id;
-  } catch (error) {
-    // Another resume closed it between the read and the write; the store kept one answer.
-    if (error instanceof LibraryError) return { outcome: "already_closed" };
-    throw error;
-  }
-  return { outcome: "recorded", decisionId, ...(await afterAnswer(deps, gate)) };
+  return recordAnswer(deps, gate, reply, "approval_page");
 }
 
 export async function main(input: ApprovalResumeInput): Promise<ApprovalResumeResult> {

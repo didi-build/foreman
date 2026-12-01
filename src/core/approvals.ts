@@ -31,6 +31,11 @@
 //
 // The answer is recorded even while the kill switch or dry run is on (D-201): recording a fact is
 // not acting on it, and the transition flows refuse or write dry-run rows until both are off.
+//
+// Until the approval pages are built (M4.2), Didi answers with the Answer a request form
+// (D-501, flows/answer-request.ts): the same three fields and the size call, read and checked by
+// the same code here, recorded the same way. Its decision says so (`scope.via`
+// `answer_form`) and carries no page link, since there is none.
 import type { Decision, GateRequest, Json } from "./store.ts";
 
 export type ApprovalChoice = "approve" | "reject" | "changes_requested";
@@ -188,18 +193,22 @@ function guardScope(gate: GateRequest): { [key: string]: Json } {
   };
 }
 
-/** The decision an approval page answer records on its gate request. */
+/** Where Didi's answer came from: an approval page, or the Answer a request form (D-501). */
+export type ApprovalVia = "approval_page" | "answer_form";
+
+/** The decision an approval page's, or the Answer a request form's, answer records on its gate request. */
 export function approvalDecision(
   gate: GateRequest,
   answer: ApprovalPageAnswer,
+  via: ApprovalVia = "approval_page",
 ): ApprovalDecision {
   const scope: { [key: string]: Json } = {
     topicKey: gate.topicKey,
     gateRequestId: gate.id,
     gateKind: gate.kind,
     outcome: OUTCOME[answer.choice],
-    via: "approval_page",
-    pageUrl: gate.approvalUrl,
+    via,
+    ...(via === "approval_page" ? { pageUrl: gate.approvalUrl } : {}),
     approvers: [...answer.approvers],
     ...guardScope(gate),
     ...optionScope(gate, answer),

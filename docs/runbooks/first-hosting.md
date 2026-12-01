@@ -666,6 +666,25 @@ To verify at its first real run, and record each result with the date in O-129:
 - That an empty `ideaId` box records a new idea (confirmed 2026-11-13, O-129).
 - That the run's result shows no text from the plan, and its log shows nothing.
 
+### Answering a request by hand (D-501)
+
+Until the approval pages are built (M4.1, M4.2), nothing sends Didi a request's page. Didi answers each request waiting for Didi with the form `f/foreman/answer_request` instead.
+
+1. Open the daily check's latest run. Under "Questions waiting for Didi", each row names the request (`request <id>`) and its question. On a design pick, the question ends with the link to the CI run whose `foreman-screenshots-options` artifact holds the options' screenshots: sign in to GitHub and download it.
+2. Open `f/foreman/answer_request` from its page in the Windmill workspace, signed in (never a public or signed-token link), and fill in its boxes:
+   - `gateRequestId`: the request's id from the daily check.
+   - `decision`: `Approve`, `Request changes` or `Reject`.
+   - `options`: on a design pick, the option names your answer names, exactly as the request lists them (for example `option2`). Approve names exactly one; Request changes may name several to combine. Leave it empty on a request with no options.
+   - `feedback`: your words, kept exactly as typed. Request changes and Reject need it.
+   - `smallTweak`: on a design pick, optionally, whether the change was a small tweak (D-278). Leave it empty to skip.
+3. Run it, once per answer.
+
+The result:
+
+- `outcome: recorded`, with what followed. On a design pick, `visual` shows the item's move: `approved` into Writing spec, or `returned` to exploration with the Designer's fix round in `builderRuns`. With the kill switch or dry run on, the answer is still recorded and the move waits for both to be off; the reconcile pass then takes it.
+- `outcome: not_recorded`, with the rule your answer broke and the request's `options`. Nothing was recorded and the request is still open: fix the boxes and run it again.
+- `outcome: no_gate_request`, `already_closed` or `not_didis_request`: no open request of yours has that id. Nothing was recorded.
+
 ### A project's staging name and route
 
 Each project's DNS record and Workers route (D-357, O-112) are built and tested with fixture plans, without a real Cloudflare zone or token. To verify at the first project's plan and apply, with no real personal data, and record each result with the date in O-112:
