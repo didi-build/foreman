@@ -50,7 +50,7 @@ export const FIXED_RUN_ERRORS: readonly RegExp[] = [
   /^a visual comparison task needs its answer schema$/,
   // A Council discussion's (ADR 0119 slice 6).
   /^a discussion task needs its discussion and its answer schema$/,
-  /^a view did not follow the view schema$/,
+  /^a view call gave no view$/,
   /^the discussion refused more pull-ins than its record holds$/,
   /^the run failed( before (Claude Code|OpenCode) started)?$/,
   /^Claude Code exited with (a signal|code \d{1,3}) and printed no result$/,

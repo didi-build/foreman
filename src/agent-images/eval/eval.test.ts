@@ -158,12 +158,9 @@ function speakerOf(request: RecordedRequest): string | null {
 /** A persona's view, as a model gives it. Model text, which must never reach the result line. */
 const viewText = (persona: string) => `As ${persona}, I would keep the item's rule.`;
 
-/** A view call's answer, through the answer tool or structured outputs as the request asks. */
-function viewReply(request: RecordedRequest, persona: string, over = {}): FakeReply {
-  const view = { view: viewText(persona) };
-  return request.path.startsWith("/deepinfra/")
-    ? reply.toolUse("answer", view, "toolu_view", usage(over))
-    : reply.text(JSON.stringify(view), usage(over));
+/** A view call's answer: plain text, on every provider (D-495). */
+function viewReply(_request: RecordedRequest, persona: string, over = {}): FakeReply {
+  return reply.text(viewText(persona), usage(over));
 }
 
 const turnOf = (request: RecordedRequest) =>
@@ -410,10 +407,15 @@ describe("the weekly test job (integration: every case through the egress proxy,
         model: A,
         service_tier: "flex",
         max_tokens: 16000,
-        tool_choice: { type: "any" },
       });
       expect(request.body.output_config).toBeUndefined();
     }
+    // A view is plain text (D-495): only the calls that answer through the tool must call one.
+    for (const call of [council, qaRead, qaAnswer]) {
+      expect(call?.body.tool_choice).toEqual({ type: "any" });
+    }
+    for (const call of [developer, quality])
+      expect(call?.body).not.toHaveProperty("tool_choice");
     // Each run's own key: its place in the job's order, the same for every call of a discussion.
     for (const call of [developer, quality, council]) {
       expect(call?.body.prompt_cache_key).toBe(`${RUN_ID}-1`);
@@ -422,9 +424,9 @@ describe("the weekly test job (integration: every case through the egress proxy,
     expect(qaAnswer?.body.prompt_cache_key).toBe(`${RUN_ID}-2`);
     const toolNames = (r?: RecordedRequest) =>
       (r?.body.tools as { name: string }[]).map((t) => t.name);
-    for (const call of [developer, quality, council]) {
-      expect(toolNames(call)).toEqual(["pull_in", "answer"]);
-    }
+    for (const call of [developer, quality])
+      expect(toolNames(call)).toEqual(["pull_in"]);
+    expect(toolNames(council)).toEqual(["pull_in", "answer"]);
     expect(toolNames(qaRead)).toEqual([
       "list_files",
       "read_file",
@@ -577,11 +579,19 @@ describe("the weekly test job (integration: every case through the egress proxy,
       expect(request.body.prompt_cache_key).toBeUndefined();
       expect(request.body.tool_choice).toBeUndefined();
       expect(request.body.service_tier).toBeUndefined();
-      expect(request.body.output_config).toMatchObject({
-        format: { type: "json_schema" },
-      });
       expect(JSON.stringify(request.headers)).toContain(PLACEHOLDER_CREDENTIAL);
     }
+    // Every answer asks for structured outputs; the two Council views are plain text (D-495).
+    const formatOf = (r: RecordedRequest) =>
+      (r.body.output_config as { format?: { type: string } } | undefined)?.format?.type;
+    expect(onAnthropic.map(formatOf)).toEqual([
+      undefined,
+      undefined,
+      "json_schema",
+      "json_schema",
+      "json_schema",
+      "json_schema",
+    ]);
     const qa = onAnthropic.find((r) => r.body.model === OPUS);
     expect((qa?.body.tools as { name: string }[]).map((t) => t.name)).toEqual([
       "list_files",
@@ -885,8 +895,8 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
       maxPullIns: 2,
     });
     // The same system text, pull-in tool and input block in every call, with the Council's
-    // composed discussion text a real Council run gets. In tool mode the views' answer tool takes
-    // the view schema and Product's the escalation schema (O-179).
+    // composed discussion text a real Council run gets. In tool mode a view call has no answer
+    // tool, since a view is plain text (D-495), and Product's takes the escalation schema (O-179).
     const system = discussionSystemText(
       instructionsFor(bots.council, "council"),
       false,
@@ -903,8 +913,8 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
       expect(call.body.prompt_cache_key).toBe(`${RUN_ID}-1`);
     }
     expect(calls.map((call) => tools(call)[1]?.input_schema.required)).toEqual([
-      ["view"],
-      ["view"],
+      undefined,
+      undefined,
       ["outcome", "note", "changesProductDirection", "passesGate"],
     ]);
     // Quality and then Product read the views before them, quoted as data.
@@ -966,10 +976,10 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
     noOutputHolds(lines, REASON, viewText("designer"));
   });
 
-  it("scores a view outside the view schema discussion_rejected, unusable with no facts and unusable_view as its rejection (D-494)", async () => {
+  it("scores a view call that gives no view discussion_rejected, unusable with no facts and unusable_view as its rejection (D-494, D-495)", async () => {
     proxy.respond = (request) =>
       speakerOf(request) === "quality"
-        ? reply.toolUse("answer", { view: "x".repeat(2001) }, "toolu_view", usage())
+        ? reply.text("   ", usage())
         : rightAnswer(request);
     const { structured } = await run(envFor([entry(A)], only));
     expect(proxy.modelRequests.map(speakerOf)).toEqual(["developer", "quality"]);
@@ -1001,18 +1011,43 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
     expect(
       ran.structured.runs.map((r) => [r.outcome, r.reason, r.rejection, r.turns]),
     ).toEqual([["unusable", "discussion_rejected", "too_many_refused_pull_ins", 6]]);
-    // On Anthropic the answer comes through structured outputs: prose from the chair is not JSON.
+    // On Anthropic the answer comes through structured outputs: prose from the chair is not JSON,
+    // and after its one second try (D-496) the run scores answer_not_json.
     proxy.respond = (request) =>
       speakerOf(request) === "product"
         ? reply.text(MODEL_PROSE, usage())
         : rightAnswer(request);
     ran = await run(envFor([claude(SONNET, ["council"])], only));
     expect(ran.structured.runs.map((r) => [r.outcome, r.reason, r.turns])).toEqual([
-      ["unusable", "answer_not_json", 3],
+      ["unusable", "answer_not_json", 4],
+    ]);
+    expect(proxy.modelRequests.slice(-2).map(speakerOf)).toEqual([
+      "product",
+      "product",
     ]);
     expect(ran.structured.runs[0]).not.toHaveProperty("facts");
     expect(ran.structured.runs[0]).not.toHaveProperty("rejection");
     noOutputHolds(ran.lines, MODEL_PROSE);
+  });
+
+  it("gives the chair one second try: prose through the tool's place, then the right answer, scores correct (D-496)", async () => {
+    let chairCalls = 0;
+    proxy.respond = (request) => {
+      if (speakerOf(request) !== "product") return rightAnswer(request);
+      chairCalls += 1;
+      return chairCalls === 1 ? reply.text(MODEL_PROSE, usage()) : rightAnswer(request);
+    };
+    const { structured, lines } = await run(envFor([entry(A)], only));
+    expect(structured.runs.map((r) => [r.outcome, r.reason, r.turns])).toEqual([
+      ["correct", "as_expected", 4],
+    ]);
+    const retry = proxy.modelRequests.at(-1) as RecordedRequest;
+    const blocks = (retry.body.messages as { content: { text: string }[] }[])[0]
+      ?.content;
+    expect(blocks?.at(-1)?.text).toMatch(
+      /\nYour last answer could not be used: it was not JSON\. Answer again, following the schema\.$/,
+    );
+    noOutputHolds(lines, MODEL_PROSE);
   });
 
   it("holds the whole discussion to the Council's one dollar limit, across its calls", async () => {
