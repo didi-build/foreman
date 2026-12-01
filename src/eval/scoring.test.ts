@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readBotFiles } from "../adapters/contracts-file/bot-files.ts";
 import { parseVerdict } from "../agent-images/claude-api/verdict.ts";
 import { readEscalationAnswer } from "../core/council.ts";
+import { DISCUSSION_REFUSALS } from "../core/council-discussion.ts";
 import type { DiscussionRecord } from "../core/discussion-record.ts";
 import { fixture } from "../core/guards/testing.ts";
 import { outputProblem } from "../core/output-schema.ts";
@@ -15,7 +16,13 @@ import {
   type QaRun,
   type TriageRun,
 } from "./inputs.ts";
-import { SCORE_CODES, goesToDidi, scoreAnswer, type ScoreOutcome } from "./scoring.ts";
+import {
+  DISCUSSION_REJECTIONS,
+  SCORE_CODES,
+  goesToDidi,
+  scoreAnswer,
+  type ScoreOutcome,
+} from "./scoring.ts";
 
 const bots = readBotFiles();
 const cases = loadCases();
@@ -449,7 +456,7 @@ describe("weekly model test set scoring (unit: answers checked by the runner's o
         }
       });
 
-      it("scores a discussion the runner's check refuses discussion_rejected, unusable and with no facts, whatever the answer", () => {
+      it("scores a discussion the runner's check refuses discussion_rejected, unusable, with no facts and the rule it broke as its rejection, whatever the answer (D-494)", () => {
         const withChairView: DiscussionRecord = {
           ...good(),
           views: [...good().views, { persona: "product", text: "The chair's view." }],
@@ -486,6 +493,7 @@ describe("weekly model test set scoring (unit: answers checked by the runner's o
               outcome: "unusable",
               code: "discussion_rejected",
               detail: `the runner rejects the discussion: ${code}`,
+              rejection: code,
             });
           }
         }
@@ -511,6 +519,12 @@ describe("weekly model test set scoring (unit: answers checked by the runner's o
           code: "answer_not_json",
         });
         expect(SCORE_CODES.discussion_rejected).toBe("unusable");
+        // Every refusal of the runner's check is a rejection, then the two early ends.
+        expect(DISCUSSION_REJECTIONS).toEqual([
+          ...DISCUSSION_REFUSALS,
+          "unusable_view",
+          "too_many_refused_pull_ins",
+        ]);
       });
     });
   });

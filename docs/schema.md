@@ -361,7 +361,7 @@ One row per weekly model test Job (ADR 0117, D-430, D-432, O-156), written by th
 
 Roles: only the runner (`factory_runner`) inserts and reads rows, and updates only the end's columns (a column grant). `factory_api` and `factory_ingest` have no access.
 
-## model_eval_results (append-only, migration 0027)
+## model_eval_results (append-only, migrations 0027 and 0034)
 
 One row per run of a Job's result (D-430): a case on a model, as the Job reported it and the runner checked it (`src/core/model-eval-result.ts`). The daily check's summary reads them (`src/core/model-eval-summary.ts`).
 
@@ -386,6 +386,7 @@ One row per run of a Job's result (D-430): a case on a model, as the Job reporte
 | minutes             | numeric     |                                                                                                                                                                                     |
 | provider_error      | jsonb null  | Only for `provider_error`: the status and the error type, never a message                                                                                                           |
 | facts               | jsonb null  | Only for `correct` or `wrong`: QA's verdict and the files its findings name, Triage's item count, or the Council's outcome and two flags. At most 2,048 bytes. Never a model's text |
+| rejection           | text null   | Only for `discussion_rejected` (migration 0034, D-494): the rule the discussion broke, a fixed code (`EVAL_REJECTIONS`). Null on earlier rows and from a test image before D-494    |
 | recorded_by         | text        | `runner:weekly-model-test`                                                                                                                                                          |
 | recorded_at         | timestamptz |                                                                                                                                                                                     |
 

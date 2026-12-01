@@ -8,7 +8,9 @@
 // persona id only, and a refused discussion has its own code, `discussion_rejected`; both checks
 // still take a Council run's facts with neither, as a test image from before slice 6e gives them
 // until slice 6f pins the new one; every role's largest facts stay within the 2,048 bytes the
-// results table takes (migration 0027).
+// results table takes (migration 0027). Since D-494 a refused discussion also names the rule it
+// broke, from the same list in both checks, and both still take a refused discussion with none,
+// as a test image from before D-494 gives it.
 import { describe, expect, it } from "vitest";
 
 import { readBotFiles } from "../src/adapters/contracts-file/bot-files.ts";
@@ -31,6 +33,7 @@ import {
   REASONS,
   checkEvalResult,
 } from "../src/agent-images/eval/result.ts";
+import { DISCUSSION_REJECTIONS } from "../src/eval/scoring.ts";
 import { RUNS_PER_CASE, plannedRuns } from "../src/agent-images/eval/week.ts";
 import { MODEL_ID, RUN_ID } from "../src/agent-images/shared/settings.ts";
 import {
@@ -53,6 +56,7 @@ import {
 import {
   EVAL_OUTCOMES,
   EVAL_REASONS,
+  EVAL_REJECTIONS,
   EVAL_RESULT_BOUNDS,
   EVAL_RESULT_LOG_BYTES,
   readEvalJobResult,
@@ -311,6 +315,29 @@ const EDITS: [string, Edit][] = [
     (r) => (runAt(r, 3).reason = "discussion_rejected"),
   ],
   [
+    "a discussion refused, with the rule it broke",
+    (r) => {
+      runAt(r, 3).reason = "discussion_rejected";
+      runAt(r, 3).rejection = "missing_view";
+    },
+  ],
+  [
+    "a discussion refused, ended early",
+    (r) => {
+      runAt(r, 3).reason = "discussion_rejected";
+      runAt(r, 3).rejection = "too_many_refused_pull_ins";
+    },
+  ],
+  [
+    "a discussion refused, with an unknown rule",
+    (r) => {
+      runAt(r, 3).reason = "discussion_rejected";
+      runAt(r, 3).rejection = "bad_vibes";
+    },
+  ],
+  ["a rejection on an answer rejected", (r) => (runAt(r, 3).rejection = "chair_view")],
+  ["a rejection on a correct answer", (r) => (runAt(r, 2).rejection = "missing_view")],
+  [
     "a provider error with a message",
     (r) => (runAt(r, 4).providerError = { status: 500, type: "x", message: "m" }),
   ],
@@ -361,6 +388,9 @@ describe("the runner's check and the image's check of the test job's result (uni
     expect(EVAL_REASONS.discussion_rejected).toBe("unusable");
     expect(REASONS.discussion_rejected).toBe("unusable");
     expect(/^[a-z_]{1,40}$/.test("discussion_rejected")).toBe(true);
+    // The same rejection codes, each in the form migration 0034 takes (D-494).
+    expect([...EVAL_REJECTIONS]).toEqual([...DISCUSSION_REJECTIONS]);
+    for (const code of EVAL_REJECTIONS) expect(code).toMatch(/^[a-z_]{1,40}$/);
     expect(EVAL_RESULT_LOG_BYTES).toBe(IMAGE_LOG_BYTES);
     expect(EVAL_MAX_RUNS).toBe(MAX_RUNS);
     expect(MAX_PLAN_ENTRIES).toBe(IMAGE_MAX_PLAN_ENTRIES);
@@ -372,6 +402,8 @@ describe("the runner's check and the image's check of the test job's result (uni
   const TAKEN = new Set([
     "nothing",
     "a discussion refused, unusable",
+    "a discussion refused, with the rule it broke",
+    "a discussion refused, ended early",
     "Council facts with no cast and no pull-ins, as before slice 6e",
   ]);
 

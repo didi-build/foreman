@@ -966,7 +966,7 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
     noOutputHolds(lines, REASON, viewText("designer"));
   });
 
-  it("scores a view outside the view schema discussion_rejected, unusable with no facts", async () => {
+  it("scores a view outside the view schema discussion_rejected, unusable with no facts and unusable_view as its rejection (D-494)", async () => {
     proxy.respond = (request) =>
       speakerOf(request) === "quality"
         ? reply.toolUse("answer", { view: "x".repeat(2001) }, "toolu_view", usage())
@@ -977,6 +977,7 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
       expect.objectContaining({
         outcome: "unusable",
         reason: "discussion_rejected",
+        rejection: "unusable_view",
         turns: 2,
         costUsd: 0.0024,
       }),
@@ -997,9 +998,9 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
         : rightAnswer(request);
     let ran = await run(envFor([entry(A)], only));
     expect(proxy.modelRequests).toHaveLength(6);
-    expect(ran.structured.runs.map((r) => [r.outcome, r.reason, r.turns])).toEqual([
-      ["unusable", "discussion_rejected", 6],
-    ]);
+    expect(
+      ran.structured.runs.map((r) => [r.outcome, r.reason, r.rejection, r.turns]),
+    ).toEqual([["unusable", "discussion_rejected", "too_many_refused_pull_ins", 6]]);
     // On Anthropic the answer comes through structured outputs: prose from the chair is not JSON.
     proxy.respond = (request) =>
       speakerOf(request) === "product"
@@ -1010,6 +1011,7 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
       ["unusable", "answer_not_json", 3],
     ]);
     expect(ran.structured.runs[0]).not.toHaveProperty("facts");
+    expect(ran.structured.runs[0]).not.toHaveProperty("rejection");
     noOutputHolds(ran.lines, MODEL_PROSE);
   });
 
