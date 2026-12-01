@@ -7,9 +7,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-import { MANIFEST } from "../../src/adapters/screenshots/github-artifacts.ts";
 import { pngCodec } from "../../src/adapters/screenshots/png.ts";
 import {
+  MANIFEST,
   readScreenshotManifest,
   regionFromMarker,
   type BundleKind,
@@ -17,7 +17,7 @@ import {
   type OptionRegion,
   type OptionShot,
   type SpecFile,
-} from "../../src/core/visual-comparison.ts";
+} from "../../src/core/screenshot-manifest.ts";
 import type { Region } from "../../src/core/visual-diff.ts";
 
 export const sha256 = (bytes: Uint8Array): string =>

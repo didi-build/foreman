@@ -26,6 +26,15 @@ export interface Raster {
   data: Uint8Array;
 }
 
+/**
+ * The PNG reader and writer (src/adapters/screenshots/png.ts): Rasters in and out, so the PNG
+ * codec and its readers need nothing beyond this file.
+ */
+export interface PngCodec {
+  decode(bytes: Uint8Array): Raster;
+  encode(raster: Raster): Uint8Array;
+}
+
 export interface Region {
   x: number;
   y: number;

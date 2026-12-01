@@ -24,6 +24,7 @@ import type {
   ScreenshotBundle,
   ScreenshotBundles,
 } from "../../core/visual-comparison.ts";
+import { MANIFEST } from "../../core/screenshot-manifest.ts";
 import {
   GitHubReadError,
   REPOSITORY,
@@ -37,8 +38,8 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 /** The artifact name CI gives a bundle of each kind. */
 export const artifactName = (kind: BundleKind): string => `foreman-screenshots-${kind}`;
 
-/** The bundle's manifest inside the artifact. */
-export const MANIFEST = "manifest.json";
+/** The bundle's manifest inside the artifact (the contract's own name). */
+export { MANIFEST };
 
 /** The largest artifact the runner downloads, compressed. */
 export const MAX_ARTIFACT_BYTES = 100 * 1024 * 1024;
