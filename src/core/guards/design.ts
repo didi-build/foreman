@@ -26,19 +26,26 @@ const scopeOf = (decision: CurrentDecision): { [key: string]: Json } =>
 /**
  * The latest active decision on the node's visual-approval request since the node entered its
  * current state, if any. An answer from before, for options a Council redo threw away (D-231), is
- * not an answer to the options waiting now.
+ * not an answer to the options waiting now. The two answer guards below and the item's move on
+ * the answer (../visual-answers.ts, D-501) read it here, so they read the same answer.
  */
-async function visualAnswer(ctx: GuardContext): Promise<CurrentDecision | undefined> {
-  const topic = visualApprovalTopic(ctx.node.id);
+export async function latestVisualAnswer(
+  store: Pick<GuardContext["store"], "listDecisionsForNode">,
+  node: Pick<GuardContext["node"], "id" | "stateSince">,
+): Promise<CurrentDecision | undefined> {
+  const topic = visualApprovalTopic(node.id);
   return latest(
-    (await ctx.store.listDecisionsForNode(ctx.node.id)).filter(
+    (await store.listDecisionsForNode(node.id)).filter(
       (d) =>
         d.status === "active" &&
         scopeOf(d).topicKey === topic &&
-        d.recordedAt.getTime() >= ctx.node.stateSince.getTime(),
+        d.recordedAt.getTime() >= node.stateSince.getTime(),
     ),
   );
 }
+
+const visualAnswer = (ctx: GuardContext): Promise<CurrentDecision | undefined> =>
+  latestVisualAnswer(ctx.store, ctx.node);
 
 /**
  * The Designer's options are attached (screenshots) and one visual-approval request is open. Both

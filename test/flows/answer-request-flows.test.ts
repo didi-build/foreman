@@ -1,0 +1,254 @@
+// Seam: Didi's Answer a request form (D-501) and the reconcile flow's visual answer pass, with fake
+// adapters on the memory store and the real machine-2 contracts and guards. The form records with
+// the approval resume step's own code, so the page's rules (D-254) are tested once, in
+// test/flows/transition-flows.test.ts; this covers what the form does differently (only Didi's
+// open requests, a broken rule leaves the request open, the answer says it came from the form) and
+// the design item's move on Didi's visual answer, from the form and from the pass.
+import { describe, expect, it } from "vitest";
+
+import { run as answerRequest } from "../../flows/answer-request.ts";
+import type { AnswerRequestFields } from "../../flows/lib/answer-request.ts";
+import { visualAnswerPass } from "../../flows/lib/live-passes.ts";
+import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
+import { visualApprovalTopic } from "../../src/core/guards/design.ts";
+import { createVisualAnswers } from "../../src/core/visual-answers.ts";
+import { createFlowFixture } from "./flow-fixture.ts";
+
+/** A design item waiting for Didi, its visual-approval request open with options a, b and c. */
+async function waiting() {
+  const f = await createFlowFixture();
+  await f.live();
+  const node = await f.node("waiting_for_didi", {
+    track: "design",
+    ownerRole: "operator",
+  });
+  const gate = await f.openGate(node.id, visualApprovalTopic(node.id), {
+    kind: "visual_approval",
+    owner: "didi",
+    payload: { options: ["a", "b", "c"] },
+  });
+  const form = (fields: Partial<AnswerRequestFields>): AnswerRequestFields => ({
+    gateRequestId: gate.id,
+    decision: "Approve",
+    options: [],
+    feedback: "",
+    smallTweak: "",
+    ...fields,
+  });
+  return { f, node, gate, form };
+}
+
+describe("the Answer a request form (flow: fake adapters, D-501)", () => {
+  it("records Approve as Didi's approval from the form, with no page link, and moves the item into Writing spec", async () => {
+    const { f, node, gate, form } = await waiting();
+    const result = await answerRequest(
+      f.deps,
+      form({
+        options: ["b"],
+        feedback: "  B, as is.  ",
+        smallTweak: "Yes, a small tweak",
+      }),
+    );
+    expect(result).toMatchObject({
+      outcome: "recorded",
+      heldBy: null,
+      visual: {
+        step: { step: "approved", move: { outcome: "applied" } },
+        builderRuns: [],
+      },
+    });
+    const [decision] = await f.store.listDecisionsForNode(node.id);
+    expect(decision).toMatchObject({
+      kind: "approval",
+      byActor: "didi",
+      textVerbatim: "  B, as is.  ",
+      scope: {
+        topicKey: visualApprovalTopic(node.id),
+        gateRequestId: gate.id,
+        outcome: "approved",
+        option: "b",
+        via: "answer_form",
+        approvers: [],
+        smallTweak: true,
+      },
+    });
+    expect(decision?.scope).not.toHaveProperty("pageUrl");
+    expect(await f.store.getGateRequest(gate.id)).toMatchObject({ status: "answered" });
+    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+  });
+
+  it("records Request changes with Didi's words, sends the item back to exploration and starts the Designer's fix round", async () => {
+    const { f, node, form } = await waiting();
+    const result = await answerRequest(
+      f.deps,
+      form({
+        decision: "Request changes",
+        options: ["a", "c"],
+        feedback: "The header of a with the cards of c.",
+      }),
+    );
+    expect(result).toMatchObject({
+      outcome: "recorded",
+      visual: {
+        step: { step: "returned", move: { outcome: "applied" } },
+        builderRuns: [{ nodeId: node.id, role: "designer", cause: "returned" }],
+      },
+    });
+    expect(await f.store.listDecisionsForNode(node.id)).toMatchObject([
+      {
+        kind: "answer",
+        textVerbatim: "The header of a with the cards of c.",
+        scope: {
+          outcome: "changes_requested",
+          options: ["a", "c"],
+          via: "answer_form",
+        },
+      },
+    ]);
+    expect((await f.store.getNode(node.id))?.state).toBe("in_design_exploration");
+  });
+
+  it("drops blank option rows and the spaces around a name", async () => {
+    const { f, node, form } = await waiting();
+    await answerRequest(f.deps, form({ options: ["", " b ", "  "] }));
+    expect(await f.store.listDecisionsForNode(node.id)).toMatchObject([
+      { kind: "approval", scope: { option: "b" } },
+    ]);
+  });
+
+  it.each([
+    [{ options: [] }, ANSWER_PROBLEMS.approveNeedsOneOption],
+    [{ options: ["z"] }, ANSWER_PROBLEMS.unknownOption],
+    [{ decision: "Reject", feedback: "  " }, ANSWER_PROBLEMS.rejectNeedsFeedback],
+  ])(
+    "an answer that breaks a rule records nothing and leaves the same request open, naming its options (%j)",
+    async (fields, problem) => {
+      const { f, node, gate, form } = await waiting();
+      const before = await f.footprint(node.id);
+      expect(await answerRequest(f.deps, form(fields))).toEqual({
+        outcome: "not_recorded",
+        problem,
+        options: ["a", "b", "c"],
+      });
+      expect(await f.footprint(node.id)).toBe(before);
+      expect(await f.store.getGateRequest(gate.id)).toMatchObject({ status: "open" });
+    },
+  );
+
+  it("answers only Didi's own requests, and writes nothing for any other", async () => {
+    const { f, node, form } = await waiting();
+    const councils = await f.openGate(node.id, `council-question:${node.id}`, {
+      kind: "council_question",
+      owner: "council",
+    });
+    const before = await f.footprint(node.id);
+    expect(
+      await answerRequest(f.deps, form({ gateRequestId: councils.id, options: ["b"] })),
+    ).toEqual({ outcome: "not_didis_request" });
+    expect(await f.footprint(node.id)).toBe(before);
+  });
+
+  it.each([["not-a-request-id"], ["60000000-0000-4000-8000-000000000999"]])(
+    "finds no request for %s, and writes nothing",
+    async (gateRequestId) => {
+      const { f, node, form } = await waiting();
+      const before = await f.footprint(node.id);
+      expect(await answerRequest(f.deps, form({ gateRequestId }))).toEqual({
+        outcome: "no_gate_request",
+      });
+      expect(await f.footprint(node.id)).toBe(before);
+    },
+  );
+
+  it("takes the id with the spaces a copy can bring, and records one answer only", async () => {
+    const { f, node, gate, form } = await waiting();
+    expect(
+      await answerRequest(
+        f.deps,
+        form({ gateRequestId: ` ${gate.id}\n`, options: ["a"] }),
+      ),
+    ).toMatchObject({ outcome: "recorded" });
+    expect(await answerRequest(f.deps, form({ options: ["c"] }))).toEqual({
+      outcome: "already_closed",
+    });
+    expect(await f.store.listDecisionsForNode(node.id)).toHaveLength(1);
+  });
+});
+
+describe("the visual answer pass (flow: fake adapters, D-501)", () => {
+  it("takes the move on an answer recorded under dry run once dry run is off, once", async () => {
+    const { f, node, form } = await waiting();
+    await f.setting("dry_run", true);
+    expect(await answerRequest(f.deps, form({ options: ["b"] }))).toMatchObject({
+      outcome: "recorded",
+      heldBy: "dry_run",
+      visual: { step: { step: "dry_run" } },
+    });
+    expect((await f.store.getNode(node.id))?.state).toBe("waiting_for_didi");
+    expect(await f.transitions(node.id)).toEqual([]);
+
+    await f.live();
+    expect(await visualAnswerPass(f.deps)).toMatchObject([
+      { nodeId: node.id, step: "approved", move: { outcome: "applied" } },
+    ]);
+    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+    // In Writing spec the item has no move on a visual answer, so the next pass passes it by.
+    expect(await visualAnswerPass(f.deps)).toEqual([]);
+    expect(await f.transitions(node.id)).toHaveLength(1);
+  });
+
+  it("waits while Didi has not answered, and asks nothing under the kill switch", async () => {
+    const { f, node, form } = await waiting();
+    expect(await visualAnswerPass(f.deps)).toEqual([
+      { nodeId: node.id, step: "waiting" },
+    ]);
+    await f.killed();
+    // The answer is still recorded under the switch (D-201); the move waits.
+    expect(await answerRequest(f.deps, form({ options: ["a"] }))).toMatchObject({
+      outcome: "recorded",
+      heldBy: "kill_switch",
+      visual: { step: { step: "kill_switch" } },
+    });
+    expect(await createVisualAnswers(f.deps).step(node.id)).toEqual({
+      nodeId: node.id,
+      step: "kill_switch",
+    });
+    expect((await f.store.getNode(node.id))?.state).toBe("waiting_for_didi");
+  });
+
+  it("reads no answer from before the item entered its state", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    // The item came back after a Council redo (D-231): an older answer is not for these options.
+    const node = await f.node("waiting_for_didi", {
+      track: "design",
+      ownerRole: "operator",
+      stateSince: new Date(f.clock.now().getTime() + 60_000),
+    });
+    const gate = await f.openGate(node.id, visualApprovalTopic(node.id), {
+      kind: "visual_approval",
+      owner: "didi",
+      payload: { options: ["a", "b"] },
+    });
+    expect(
+      await answerRequest(f.deps, {
+        gateRequestId: gate.id,
+        decision: "Approve",
+        options: ["a"],
+        feedback: "",
+        smallTweak: "",
+      }),
+    ).toMatchObject({ outcome: "recorded", visual: { step: { step: "waiting" } } });
+    expect((await f.store.getNode(node.id))?.state).toBe("waiting_for_didi");
+  });
+
+  it("passes by an item in a state with no move on a visual answer", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    const node = await f.node("writing_spec", { track: "design" });
+    expect(await createVisualAnswers(f.deps).step(node.id)).toEqual({
+      nodeId: node.id,
+      step: "not_waiting",
+    });
+  });
+});

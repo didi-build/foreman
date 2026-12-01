@@ -143,7 +143,8 @@ export const PLAN_LIMITS = {
 } as const;
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A row id as the store makes them; also checks an id Didi pastes into a form (D-501). */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface PlanAnswer {
   question: string;

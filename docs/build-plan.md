@@ -263,6 +263,7 @@ Goal: Didi can act from their phone and nothing waits invisibly.
 
 - What: Windmill approval pages that show the question, links and the diff against locked product direction, and save the answer as a verbatim decision with a scope (one commit, one option, one request).
 - Success: an answer is recorded with Didi's exact words and a scope, and the suspended flow resumes. A new commit on a privileged PR requires a fresh approval.
+- Built ahead of it (D-501): Didi's Answer a request form, `f/foreman/answer_request`, until the pages exist. Didi starts it signed in from its Windmill page with a request's id from the daily check and the page's own fields; it records the answer with the approval resume step's own code (`recordAnswer` in `flows/lib/approval.ts`), as `scope.via` `answer_form`, and answers only an open request Didi owns. With it, a design item takes the contract's move on Didi's visual answer (`src/core/visual-answers.ts`): into Writing spec on Approve, back to exploration on Request changes or Reject, in the answer's own run, with the reconcile flow's visual answer pass as the backstop. Tests: `test/flows/answer-request-flows.test.ts`, `test/flows/transition-flows.test.ts`.
 
 ### M4.3 Notifications and incident calls
 
