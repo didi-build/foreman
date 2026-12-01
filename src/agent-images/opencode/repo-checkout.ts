@@ -40,8 +40,19 @@ export type CheckoutStep =
 export const CREDENTIAL_HELPER =
   '!f() { cat >/dev/null; test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f';
 
-/** OpenCode's own folders and git's global config in the work folder (HOME), never committed. */
-export const EXCLUDED = [".cache/", ".local/", ".config/", ".gitconfig"];
+/**
+ * OpenCode's own folders and git's global config in the work folder (HOME), never committed, and
+ * what npm leaves there: its download cache (`~/.npm`, which a run's own npm command wrote into
+ * the project, D-507) and the installed packages.
+ */
+export const EXCLUDED = [
+  ".cache/",
+  ".local/",
+  ".config/",
+  ".gitconfig",
+  ".npm/",
+  "node_modules/",
+];
 
 /** History fetched for the branch the run starts from. */
 export const FETCH_DEPTH = 50;

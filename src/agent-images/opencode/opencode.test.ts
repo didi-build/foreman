@@ -13,7 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import type { CheckoutOptions } from "./repo-checkout.ts";
+import type { FormatOptions } from "./format-changes.ts";
 
 import {
   mapRunEnd,
@@ -1962,6 +1964,89 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       await run();
       expect(lines.join("\n")).not.toContain(GITHUB_TOKEN);
       expect(lines.join("\n")).not.toContain(STATE_TOKEN);
+    });
+  });
+
+  describe("formatting the run's changed files before the pull request (D-507)", () => {
+    /** The work folder as a git repository with one commit, as the real checkout leaves it. */
+    function gitWork(): string {
+      const g = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: work,
+          env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1" },
+          encoding: "utf8",
+        }).trim();
+      g("init", "--quiet", "-b", BRANCH);
+      writeFileSync(join(work, "README.md"), "# Example\n");
+      g("add", ".");
+      g(
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+      );
+      return g("rev-parse", "HEAD");
+    }
+    const runFormatting = async (
+      format: (options: FormatOptions) => Promise<unknown>,
+    ) => {
+      lines = [];
+      const code = await runOpenCodeImage(env, {
+        write: (l) => lines.push(l),
+        clock: fakeClock(),
+        now: () => NOW,
+        secureTunnel: (socket) => socket,
+        checkout: async () => undefined,
+        format,
+      });
+      return { code, result: parseAgentResult(lines.join("\n")) };
+    };
+
+    it("formats from the run's starting head once the report is read, before the PR is opened", async () => {
+      const startSha = gitWork();
+      writeTask("scenario=success");
+      const seen: { options: FormatOptions; githubCallsBefore: number }[] = [];
+      const { code } = await runFormatting(async (options) => {
+        seen.push({ options, githubCallsBefore: github.calls.length });
+      });
+      expect(code).toBe(0);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.options).toMatchObject({ workDir: work, startSha, tmpDir: tmp });
+      expect(seen[0]?.githubCallsBefore).toBe(0);
+      expect(github.pulls).toHaveLength(1);
+    });
+
+    it("never formats on the stopped form, and a format step that throws does not fail the run", async () => {
+      gitWork();
+      writeTask(
+        withFinal(
+          'Needs a decision.\n```foreman-report\n{"stopped": "needs_decision", "reason": "r"}\n```',
+        ),
+      );
+      let calls = 0;
+      expect(
+        (
+          await runFormatting(async () => {
+            calls++;
+          })
+        ).code,
+      ).toBe(0);
+      expect(calls).toBe(0);
+
+      // A new run is a new pod with a fresh temporary folder.
+      env.TMPDIR = join(dir, "tmp-2");
+      mkdirSync(env.TMPDIR);
+      writeTask("scenario=success");
+      const { code, result } = await runFormatting(() =>
+        Promise.reject(new Error("prettier went away")),
+      );
+      expect(code).toBe(0);
+      expect(result?.status).toBe("success");
+      expect(github.pulls).toHaveLength(1);
     });
   });
 

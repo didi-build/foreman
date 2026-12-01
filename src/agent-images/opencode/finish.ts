@@ -1,5 +1,6 @@
 // What the wrapper does after OpenCode ends with success (N-44, D-235): plain code, not the
-// model. It reads the run's report from the final message, opens or reuses the PR for the
+// model. It reads the run's report from the final message, formats the run's changed files with
+// the project's Prettier and pushes that (./format-changes.ts, D-507), opens or reuses the PR for the
 // run's branch with the run's GitHub token, and posts the docs note to the state API with the
 // run's state API token. Any step that fails turns the run into an error with a text that names
 // the step, so the runner records a failed run, never a guessed PR or note. The result line
@@ -37,6 +38,12 @@ export interface FinishContext {
   secrets: readonly string[];
   /** The run's trusted documentation hosts: a site request for one of them is dropped. */
   docsLookupHosts?: readonly string[];
+  /**
+   * Runs once the report is read and is not the stopped form, before the pull request is opened:
+   * the run's changed files formatted with the project's Prettier (./format-changes.ts, D-507).
+   * It never fails the run.
+   */
+  beforePullRequest?: () => Promise<unknown>;
   fetchImpl?: typeof fetch;
 }
 
@@ -99,6 +106,11 @@ export async function finishRun(
     };
   }
   const { report } = parsed;
+  try {
+    await context.beforePullRequest?.();
+  } catch {
+    // Formatting is a convenience; the project's CI still checks the head.
+  }
 
   const opened = await openOrReusePullRequest({
     github: context.github,
