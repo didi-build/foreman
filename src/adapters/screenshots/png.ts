@@ -8,8 +8,7 @@
 // row, zlib level 9, no text or time chunks), so a crop's SHA-256 is stable.
 import { deflateSync, inflateSync } from "node:zlib";
 
-import type { PngCodec } from "../../core/visual-comparison.ts";
-import type { Raster } from "../../core/visual-diff.ts";
+import type { PngCodec, Raster } from "../../core/visual-diff.ts";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 

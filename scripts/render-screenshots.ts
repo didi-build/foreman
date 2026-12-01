@@ -39,7 +39,7 @@ import { parseArgs } from "node:util";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 
 import { SHOT_ATTRIBUTES, SHOT_PARAMS } from "../gallery/shot-mode.ts";
-import { OPTION_MARKERS } from "../src/core/visual-comparison.ts";
+import { OPTION_MARKERS } from "../src/core/screenshot-manifest.ts";
 import {
   OPTION_PAGE,
   checkBundle,
