@@ -122,6 +122,13 @@ export interface PullRequestChange {
   complete: boolean;
 }
 
+/** A pull request's commit that changed one of the paths asked about (D-503). */
+export interface PathCommit {
+  sha: string;
+  /** The commit's git author email, as the commit records it; null when it records none. */
+  authorEmail: string | null;
+}
+
 export interface GitHubReader extends GitHubWorkflowReader {
   getPullRequest(repo: string, number: number): Promise<PullRequest | null>;
   /** Files the PR changes, relative to the repo root. */
@@ -131,6 +138,17 @@ export interface GitHubReader extends GitHubWorkflowReader {
    * commit QA reviews, never for the PR's newest head.
    */
   readChange(repo: string, number: number, headSha: string): Promise<PullRequestChange>;
+  /**
+   * The pull request's commits, in its own order, that changed any of `paths` in the history of
+   * `headSha` (D-503): who edited a design item's spec. A merge commit counts only when it changed
+   * a path against every parent, as git's own path history reads it.
+   */
+  listPathCommits(
+    repo: string,
+    number: number,
+    headSha: string,
+    paths: readonly string[],
+  ): Promise<PathCommit[]>;
   /**
    * The latest check run of each name on a commit, from every check suite (GitHub's default
    * `filter=latest`), so a rerun replaces the run it reruns.

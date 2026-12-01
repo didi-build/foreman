@@ -1823,6 +1823,37 @@ describe.skipIf(!adminUrl)(
       });
     });
 
+    describe("the Designer's git identity (migration 0036, D-503)", () => {
+      const IDENTITY = "db/migrations/0036_designer_identity.sql";
+      const row = () =>
+        JSON.parse(
+          sql(
+            "select json_build_object('value', value, 'by', updated_by) from factory.settings where key = 'designer_identity';",
+          ).out,
+        ) as { value: unknown; by: string };
+
+      it("seeds the git email the Designer's image commits with, logged once", () => {
+        expect(row()).toEqual({ value: "designer@foreman.invalid", by: "migration" });
+        // The image sets `<role>@foreman.invalid`; the spec guard compares commits with this.
+        expect(
+          readFileSync("src/agent-images/opencode/repo-checkout.ts", "utf8"),
+        ).toContain('["user.email", `${role}@foreman.invalid`]');
+        expect(
+          Number(
+            sql(
+              "select count(*) from factory.settings_log where key = 'designer_identity';",
+            ).out,
+          ),
+        ).toBe(1);
+      });
+
+      it("changes nothing when it runs again", () => {
+        const again = sql(readFileSync(IDENTITY, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        expect(row()).toEqual({ value: "designer@foreman.invalid", by: "migration" });
+      });
+    });
+
     it("keeps a usage-exhausted cause and retry-after on usage_exhausted ends only", () => {
       const end = (fields: string) =>
         sql(

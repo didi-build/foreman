@@ -29,6 +29,13 @@
 // - `listComparedPaths` (D-388): the same call, its relation and its `files`, each file's path
 //   and a renamed file's old path, as `listChangedPaths` reads them. GitHub gives `files` on the
 //   first page, at most 300; a list of 300 is reported as possibly cut, never as complete.
+// - `listPathCommits` (D-503): the pull request's commits, `GET /repos/{repo}/pulls/{n}/commits`
+//   with `?per_page=100&page={p}` (`pull_requests: read`), each its sha and its git author's
+//   email; GitHub lists at most 250, so a list of 250 may be cut and is refused. Then, for each
+//   path, the commits that changed it in the head's history, `GET /repos/{repo}/commits` with
+//   `?sha={head}&path={path}&per_page=100&page={p}` (`contents: read`), at most 1000 a path. The
+//   pull request's commits found there are returned, in the pull request's order. At most 50
+//   paths are asked about, one listing each.
 // - `getBranchHead`: `GET /repos/{repo}/branches/{branch}` with the name encoded,
 //   `contents: read`, the branch's `commit.sha`. 404 is null.
 // - `readChange` (D-431, O-154): the pull request's change at one head commit, for QA's input.
@@ -63,6 +70,7 @@ import {
   type CheckRun,
   type CommitRelation,
   type GitHub,
+  type PathCommit,
   type PullRequest,
   type PullRequestChange,
 } from "../../core/github.ts";
@@ -84,6 +92,14 @@ export const MAX_FILE_PAGES = 30;
 export const MAX_CHECK_RUN_PAGES = 10;
 /** The most pages of open pull requests in one repository the runner reads. */
 export const MAX_OPEN_PULL_PAGES = 10;
+/** GitHub lists at most 250 commits of a pull request: a list of 250 may be cut. */
+export const PULL_COMMIT_CAP = 250;
+/** The most pages of one path's commits the runner reads. */
+export const MAX_PATH_COMMIT_PAGES = 10;
+/** The most paths one `listPathCommits` asks about. */
+export const MAX_PATH_COMMIT_PATHS = 50;
+/** The longest git author email the runner reads. */
+const MAX_EMAIL = 320;
 /** The largest answer for one pull request or one branch. */
 const MAX_OBJECT_BYTES = 1024 * 1024;
 /** The largest page of a listing, and the largest compare, which lists up to 300 files. */
@@ -217,6 +233,29 @@ function readFilePaths(raw: unknown): string[] {
   if (raw.previous_filename === undefined) return [raw.filename];
   if (!isPath(raw.previous_filename)) throw malformed();
   return [raw.filename, raw.previous_filename];
+}
+
+/** One of a pull request's commits: its sha and its git author's email (D-503). */
+function readPullCommit(raw: unknown): PathCommit {
+  const malformed = () =>
+    new GitHubReadError("the pull request commits answer is malformed");
+  if (!isObject(raw) || typeof raw.sha !== "string" || !FULL_SHA.test(raw.sha)) {
+    throw malformed();
+  }
+  const author =
+    isObject(raw.commit) && isObject(raw.commit.author) ? raw.commit.author : null;
+  const email = author?.email;
+  if (email !== undefined && email !== null && !isText(email, MAX_EMAIL))
+    throw malformed();
+  return { sha: raw.sha, authorEmail: typeof email === "string" ? email : null };
+}
+
+/** One commit's sha in a path's history (D-503). */
+function readCommitSha(raw: unknown): string[] {
+  if (!isObject(raw) || typeof raw.sha !== "string" || !FULL_SHA.test(raw.sha)) {
+    throw new GitHubReadError("the commits answer is malformed");
+  }
+  return [raw.sha];
 }
 
 const isCount = (value: unknown): value is number =>
@@ -444,6 +483,46 @@ export function createRunnerGitHub({
         readFilePaths,
       );
       return [...new Set(paths)];
+    },
+
+    async listPathCommits(repo, number, headSha, paths) {
+      const name = repository(repo, readFail);
+      pullNumber(number, readFail);
+      commit(headSha, readFail);
+      const asked = [...new Set(paths)];
+      if (
+        asked.length === 0 ||
+        asked.length > MAX_PATH_COMMIT_PATHS ||
+        !asked.every(isPath)
+      ) {
+        throw readFail("not paths the runner reads");
+      }
+      const pull = await listAll(
+        name,
+        "pull_requests",
+        (page) =>
+          `/repos/${name}/pulls/${number}/commits?per_page=${PAGE_SIZE}&page=${page}`,
+        { what: "pull request commits", key: null, maxPages: 3 },
+        (raw) => [readPullCommit(raw)],
+      );
+      if (pull.length >= PULL_COMMIT_CAP) {
+        throw new GitHubReadError(
+          `the pull request has ${PULL_COMMIT_CAP} or more commits, more than GitHub lists, so none are used`,
+        );
+      }
+      const changed = new Set<string>();
+      for (const path of asked) {
+        const shas = await listAll(
+          name,
+          "contents",
+          (page) =>
+            `/repos/${name}/commits?sha=${headSha}&path=${encodeURIComponent(path)}&per_page=${PAGE_SIZE}&page=${page}`,
+          { what: "commits", key: null, maxPages: MAX_PATH_COMMIT_PAGES },
+          readCommitSha,
+        );
+        for (const sha of shas) changed.add(sha);
+      }
+      return pull.filter((c) => changed.has(c.sha));
     },
 
     async readChange(repo, number, headSha): Promise<PullRequestChange> {

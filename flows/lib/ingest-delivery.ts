@@ -11,7 +11,9 @@
 // the receiver used to start as their own flows after it recorded the evidence (O-101, O-104):
 // for each item whose final `ci_run` this delivery newly recorded (`finishedCi`, never a pending
 // result or a fact recorded before), option capture when capture's own due check says a capture
-// is due (`createCaptureReads`, ./option-capture.ts), and the advance into In QA review when the
+// is due (`createCaptureReads`, ./option-capture.ts), the gallery report on a design item's head
+// in Building components when one is due (D-504, ./gallery-reports.ts), which the advance's guard
+// `spec_components_exist` reads, and the advance into In QA review when the
 // advance check says its guards pass now (`createAdvances`, `advanceItem` in
 // ./reconcile-steps.ts). They are the same checks and steps, in the same order, and each reads
 // the kill switch and dry run first, so under either nothing is taken. The evidence is recorded
@@ -29,8 +31,10 @@ import {
   type FinishedCi,
   type HandedOnIngest,
 } from "../../src/core/github-ingest.ts";
+import { createGalleryReports } from "../../src/core/gallery-report.ts";
 import { createCaptureReads } from "../../src/core/option-capture.ts";
 import type { FlowDeps } from "./compose.ts";
+import { galleryReportPass, type GalleryReportPassStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import { advanceItem, type AdvanceItemResult } from "./reconcile-steps.ts";
 
@@ -39,6 +43,8 @@ export interface AfterCiEnd {
   nodeId: string;
   /** Option capture's steps when a capture was due (O-101), or `failed` when it threw. */
   optionCapture?: OptionCapturePassStep[] | "failed";
+  /** The gallery report when one was due (D-504), or `failed` when its check threw. */
+  galleryReport?: GalleryReportPassStep[] | "failed";
   /** The advance when it was due (O-104), or `failed` when it threw. */
   advance?: AdvanceItemResult | "failed";
 }
@@ -65,6 +71,7 @@ async function afterCiEnds(
   finished: readonly FinishedCi[],
 ): Promise<AfterCiEnd[]> {
   const captures = createCaptureReads(deps.contracts);
+  const galleries = createGalleryReports(deps);
   const advances = createAdvances(deps);
   const steps: AfterCiEnd[] = [];
   for (const nodeId of new Set(finished.map((ci) => ci.nodeId))) {
@@ -74,6 +81,11 @@ async function afterCiEnds(
       () => optionCapturePass(deps, [nodeId]),
     );
     if (capture !== undefined) step.optionCapture = capture;
+    const gallery = await attempt(
+      () => galleries.due(nodeId),
+      () => galleryReportPass(deps, [nodeId]),
+    );
+    if (gallery !== undefined) step.galleryReport = gallery;
     const advance = await attempt(
       async () => (await advances.due(nodeId)).due,
       () => advanceItem(deps, nodeId),

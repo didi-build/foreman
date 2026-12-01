@@ -26,6 +26,15 @@ export interface FakeGitHub extends GitHubAdapter {
   setCheckRuns(repo: string, sha: string, runs: CheckRun[]): void;
   setChangedPaths(repo: string, number: number, paths: string[]): void;
   /**
+   * A PR's commits for `listPathCommits` (D-503), each with the paths it changed, in the PR's
+   * order. A PR never set has none.
+   */
+  setPullCommits(
+    repo: string,
+    number: number,
+    commits: { sha: string; authorEmail: string | null; paths: string[] }[],
+  ): void;
+  /**
    * What `readChange` gives for a PR at a head commit (D-431), or the error it throws, as a read
    * GitHub refused would. A pair never set gives a change with no files.
    */
@@ -86,6 +95,10 @@ export function createFakeGitHub(options: { webhookSecret: string }): FakeGitHub
   const pulls = new Map<string, PullRequest>();
   const checks = new Map<string, CheckRun[]>();
   const paths = new Map<string, string[]>();
+  const pullCommits = new Map<
+    string,
+    { sha: string; authorEmail: string | null; paths: string[] }[]
+  >();
   const workflowRuns = new Map<string, WorkflowRun[]>();
   const workflowJobs = new Map<string, WorkflowJob[]>();
   const mergeable = new Map<string, boolean | null>();
@@ -146,6 +159,12 @@ export function createFakeGitHub(options: { webhookSecret: string }): FakeGitHub
     async listChangedPaths(repo, number) {
       reads++;
       return [...(paths.get(prKey(repo, number)) ?? [])];
+    },
+    async listPathCommits(repo, number, _headSha, asked) {
+      reads++;
+      return (pullCommits.get(prKey(repo, number)) ?? [])
+        .filter((c) => c.paths.some((p) => asked.includes(p)))
+        .map(({ sha, authorEmail }) => ({ sha, authorEmail }));
     },
     async readChange(repo, number, headSha) {
       reads++;
@@ -238,6 +257,9 @@ export function createFakeGitHub(options: { webhookSecret: string }): FakeGitHub
     },
     setChangedPaths(repo, number, list) {
       paths.set(prKey(repo, number), [...list]);
+    },
+    setPullCommits(repo, number, list) {
+      pullCommits.set(prKey(repo, number), structuredClone(list));
     },
     setChange(repo, number, headSha, change) {
       changes.set(
