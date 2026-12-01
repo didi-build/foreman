@@ -56,7 +56,10 @@
 //    on Request changes or Reject, whose next run (the spec run, or the fix round) the builder
 //    runs pass then starts. Then the gallery report backstop records what CI's gallery bundle
 //    holds at the head of each design item in Building components with none yet, and takes that
-//    item's advance into In QA review at once (D-504, ./gallery-reports.ts).
+//    item's advance into In QA review at once (D-504, ./gallery-reports.ts). Then each builder's
+//    done report made while CI was still pending on its head is asked again now CI has a result
+//    (D-506, ./builder-runs.ts): its move on a green head, or on a red one its counted refusal and
+//    the fix round.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
 //    item a forward move handed on (Didi's approval into Writing spec, the Designer's spec report
@@ -100,7 +103,12 @@ import {
 } from "../../src/core/staging.ts";
 import type { StagingBackstopStep } from "../../src/core/staging-deploy.ts";
 import { stagingDeploysOf } from "./staging-deploys.ts";
-import { startBuilderRuns, type BuilderRunStart } from "./builder-runs.ts";
+import {
+  startBuilderRuns,
+  waitingReportPass,
+  type BuilderRunStart,
+  type WaitingReportStep,
+} from "./builder-runs.ts";
 import {
   firstRunsAfterStaging,
   startReadyRuns,
@@ -195,6 +203,11 @@ export interface LivePasses {
    * the advance it then took (D-504).
    */
   galleryReports: GalleryBackstopStep[] | null;
+  /**
+   * The done reports a builder made while CI was pending, asked again now CI has a result (D-506):
+   * the backstop for the ingest flow's step.
+   */
+  waitingReports: WaitingReportStep[] | null;
   /** The builder runs due with no move, and what their dispatch did. */
   builderRuns: BuilderRunStart[] | null;
   /**
@@ -280,6 +293,7 @@ export async function runLivePasses(
       optionCaptures: null,
       visualAnswers: null,
       galleryReports: null,
+      waitingReports: null,
       builderRuns: null,
       ...access,
     };
@@ -334,6 +348,7 @@ export async function runLivePasses(
   const optionCaptures = await optionCapturePass(deps);
   const visualAnswers = await visualAnswerPass(deps);
   const galleryReports = await galleryReportBackstop(deps);
+  const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
   return {
@@ -359,6 +374,7 @@ export async function runLivePasses(
     optionCaptures,
     visualAnswers,
     galleryReports,
+    waitingReports,
     builderRuns,
     bootstrapAccess: access.bootstrapAccess,
     problems: [...(problem ? [problem] : []), ...access.problems],

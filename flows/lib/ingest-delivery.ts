@@ -15,7 +15,9 @@
 // in Building components when one is due (D-504, ./gallery-reports.ts), which the advance's guard
 // `spec_components_exist` reads, and the advance into In QA review when the
 // advance check says its guards pass now (`createAdvances`, `advanceItem` in
-// ./reconcile-steps.ts). They are the same checks and steps, in the same order, and each reads
+// ./reconcile-steps.ts), and then a builder's done report asked while CI was still pending on that
+// head, asked again now CI has a result (D-506, `waitingReportPass` in ./builder-runs.ts). They are
+// the same checks and steps, in the same order, and each reads
 // the kill switch and dry run first, so under either nothing is taken. The evidence is recorded
 // in dry run and under the kill switch, as the receiver recorded it.
 //
@@ -34,6 +36,7 @@ import {
 import { createGalleryReports } from "../../src/core/gallery-report.ts";
 import { createCaptureReads } from "../../src/core/option-capture.ts";
 import type { FlowDeps } from "./compose.ts";
+import { waitingReportPass, type WaitingReportStep } from "./builder-runs.ts";
 import { galleryReportPass, type GalleryReportPassStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import { advanceItem, type AdvanceItemResult } from "./reconcile-steps.ts";
@@ -47,6 +50,11 @@ export interface AfterCiEnd {
   galleryReport?: GalleryReportPassStep[] | "failed";
   /** The advance when it was due (O-104), or `failed` when it threw. */
   advance?: AdvanceItemResult | "failed";
+  /**
+   * A builder's done report asked while CI was pending on this head, asked again now CI has a
+   * result (D-506): its move, or its counted refusal and the fix round.
+   */
+  report?: WaitingReportStep | "failed";
 }
 
 export type IngestDeliveryResult =
@@ -91,6 +99,12 @@ async function afterCiEnds(
       () => advanceItem(deps, nodeId),
     );
     if (advance !== undefined) step.advance = advance;
+    try {
+      const [report] = await waitingReportPass(deps, [nodeId]);
+      if (report) step.report = report;
+    } catch {
+      step.report = "failed";
+    }
     steps.push(step);
   }
   return steps;
