@@ -161,7 +161,7 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
       'Wrap each component on an option page in an element with data-component="<name>" and, where it has variants, data-variant="<name>"',
     );
     expect(text).toContain(
-      "Delete the folders of the options Didi did not pick; the approved option's folder stays.",
+      "Delete the folders of the options Didi did not pick; the approved option's folder stays, unchanged.",
     );
     // The markers are the ones the runner's region lookup reads.
     expect(text).toContain(OPTION_MARKERS.component);
