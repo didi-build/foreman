@@ -41,6 +41,7 @@ import type {
   InstallationTokens,
 } from "../../src/adapters/github/installation-tokens.ts";
 import { TRUSTED_DOCS_HOSTS } from "../../src/core/docs-sites.ts";
+import { SHARED_MODEL_KEYS } from "../../src/core/model-keys.ts";
 import {
   SEEDED_ROUTING_POLICY,
   TEST_TASK_TYPES,
@@ -118,6 +119,11 @@ function source(
     bots?: typeof BOTS;
     /** The `trusted_docs_hosts` setting's value; left out, the setting is missing. */
     trustedDocsHosts?: Json;
+    /** The `shared_model_keys` setting's value; left out, the setting is missing (D-499). */
+    sharedModelKeys?: Json;
+    /** Secret paths the store answers with an error: `missing` as not found, `failing` otherwise. */
+    missing?: string[];
+    failing?: string[];
   } = {},
 ) {
   const secretsRead: string[] = [];
@@ -127,6 +133,10 @@ function source(
     images: async () => IMAGES,
     secret: async (path) => {
       secretsRead.push(path);
+      if (options.missing?.includes(path)) {
+        throw Object.assign(new Error("nothing at the path"), { notFound: true });
+      }
+      if (options.failing?.includes(path)) throw new Error("the read failed");
       return MODEL_KEY;
     },
     githubTokens: options.tokens ?? {
@@ -142,7 +152,9 @@ function source(
             ? options.registries
             : key === TRUSTED_DOCS_HOSTS
               ? options.trustedDocsHosts
-              : undefined;
+              : key === SHARED_MODEL_KEYS
+                ? options.sharedModelKeys
+                : undefined;
         return value === undefined
           ? null
           : { key, value, updatedBy: "test", updatedAt: new Date(0) };
@@ -791,5 +803,93 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
     const { tasks, secretsRead } = source();
     await tasks.taskFor(startFor("triage", { slug: "foreman" }));
     expect(secretsRead).toEqual(["projects/foreman/models/anthropic"]);
+  });
+
+  describe("the shared model keys (D-499)", () => {
+    const own = "projects/form-trial/models/anthropic";
+    const shared = "projects/rehearsal/models/anthropic";
+
+    it("uses a project's own key when it has one, the setting notwithstanding", async () => {
+      const { tasks, secretsRead } = source({
+        sharedModelKeys: { project: "rehearsal" },
+      });
+      const task = (await tasks.taskFor(
+        startFor("triage", { slug: "form-trial" }),
+      )) as KubernetesAgentTask;
+      expect(secretsRead).toEqual([own]);
+      const { spec, credentials } = acceptedByRuntime("triage", task);
+      expect(spec.providers.map((p) => p.secretPath)).toEqual([own]);
+      expect(Object.keys(credentials.models)).toEqual([own]);
+    });
+
+    it("uses the shared project's key when the store has none at the project's own path, and the runtime accepts the run", async () => {
+      const { tasks, secretsRead } = source({
+        sharedModelKeys: { project: "rehearsal" },
+        missing: [own],
+      });
+      const task = (await tasks.taskFor(
+        startFor("triage", { slug: "form-trial" }),
+      )) as KubernetesAgentTask;
+      expect(secretsRead).toEqual([own, shared]);
+      const { spec, credentials } = acceptedByRuntime("triage", task);
+      expect(spec.providers.map((p) => p.secretPath)).toEqual([shared]);
+      expect(credentials.models).toEqual({ [shared]: MODEL_KEY });
+    });
+
+    it("refuses a project with no key of its own when there is no setting, as before", async () => {
+      const { tasks, secretsRead } = source({ missing: [own] });
+      await expect(
+        tasks.taskFor(startFor("triage", { slug: "form-trial" })),
+      ).rejects.toThrow("nothing at the path");
+      expect(secretsRead).toEqual([own]);
+    });
+
+    it("never falls back on a read that failed for another reason, so a project's own key is never passed over", async () => {
+      const { tasks, secretsRead } = source({
+        sharedModelKeys: { project: "rehearsal" },
+        failing: [own],
+      });
+      await expect(
+        tasks.taskFor(startFor("triage", { slug: "form-trial" })),
+      ).rejects.toThrow("the read failed");
+      expect(secretsRead).toEqual([own]);
+    });
+
+    it("refuses when the shared key is missing too, and reads the shared project's own key once", async () => {
+      const both = source({
+        sharedModelKeys: { project: "rehearsal" },
+        missing: [own, shared],
+      });
+      await expect(
+        both.tasks.taskFor(startFor("triage", { slug: "form-trial" })),
+      ).rejects.toThrow("nothing at the path");
+      expect(both.secretsRead).toEqual([own, shared]);
+      const itself = source({
+        sharedModelKeys: { project: "rehearsal" },
+        missing: [shared],
+      });
+      await expect(
+        itself.tasks.taskFor(startFor("triage", { slug: "rehearsal" })),
+      ).rejects.toThrow("nothing at the path");
+      expect(itself.secretsRead).toEqual([shared]);
+    });
+
+    it("reads the setting only once the project's own key is missing, and refuses a malformed one then, naming it and never its value, before any token is minted", async () => {
+      // With its own key, a run never reads the setting, so a malformed one does not touch it.
+      const ownKey = source({ sharedModelKeys: { project: "Not A Slug" } });
+      await ownKey.tasks.taskFor(startFor("triage", { slug: "form-trial" }));
+      expect(ownKey.secretsRead).toEqual([own]);
+      const { tasks, secretsRead, minted } = source({
+        sharedModelKeys: { project: "Not A Slug" },
+        missing: [own],
+      });
+      const refused = tasks.taskFor(startFor("triage", { slug: "form-trial" }));
+      await expect(refused).rejects.toThrow(
+        'shared_model_keys must be {"project": "<project slug>"}',
+      );
+      await expect(refused).rejects.not.toThrow("Not A Slug");
+      expect(secretsRead).toEqual([own]);
+      expect(minted).toEqual([]);
+    });
   });
 });

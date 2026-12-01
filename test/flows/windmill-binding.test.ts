@@ -5,7 +5,11 @@
 // reaches a real Windmill: every token, address and value here is made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SECRET_PATHS, VALUE_NAMES } from "../../flows/lib/environment.ts";
+import {
+  isSecretMissing,
+  SECRET_PATHS,
+  VALUE_NAMES,
+} from "../../flows/lib/environment.ts";
 import {
   FORM_SECRET_ARGS_SCOPE,
   READ_USAGE_SCOPE,
@@ -276,6 +280,8 @@ describe("the Windmill binding's refusals (unit with a fake fetch, O-121)", () =
       expect(secret.message).toBe(
         `Windmill refused the read of the secret variable at f/foreman/platform/agent-cluster/runner-token (status ${status})`,
       );
+      // Only a 404 says nothing is stored there (D-499): any other status is a failed read.
+      expect(isSecretMissing(secret)).toBe(status === 404);
       const count = await refusal(env.executionsThisMonth());
       expect(count.message).toBe(
         `Windmill refused the read of the workspace's execution count (status ${status})`,

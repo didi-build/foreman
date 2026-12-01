@@ -34,6 +34,7 @@ import {
   SONNET_CACHE_MODEL_CATALOG,
 } from "../../src/core/routing-testing.ts";
 import { readTrustedDocsHosts } from "../../src/core/docs-sites.ts";
+import { readSharedModelKeys } from "../../src/core/model-keys.ts";
 import type { AgentRole, Json } from "../../src/core/store.ts";
 import {
   adminUrl,
@@ -1775,6 +1776,50 @@ describe.skipIf(!adminUrl)(
           ),
           /permission denied/,
         );
+      });
+    });
+
+    describe("the shared model keys (migration 0035, D-499)", () => {
+      const SHARED = "db/migrations/0035_shared_model_keys.sql";
+      const row = () =>
+        JSON.parse(
+          sql(
+            "select json_build_object('value', value, 'by', updated_by) from factory.settings where key = 'shared_model_keys';",
+          ).out,
+        ) as { value: unknown; by: string };
+      const logged = () =>
+        Number(
+          sql(
+            "select count(*) from factory.settings_log where key = 'shared_model_keys';",
+          ).out,
+        );
+
+      it("seeds the rehearsal's keys as the shared ones, as the runner reads them, logged once", () => {
+        expect(row()).toEqual({ value: { project: "rehearsal" }, by: "migration" });
+        expect(readSharedModelKeys(row().value as Json)).toEqual({
+          project: "rehearsal",
+        });
+        expect(logged()).toBe(1);
+      });
+
+      it("changes nothing when it runs again, and never replaces a value an operator set", () => {
+        const before = logged();
+        const again = sql(readFileSync(SHARED, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        expect(row()).toEqual({ value: { project: "rehearsal" }, by: "migration" });
+        expect(logged()).toBe(before);
+        const set = (value: string, by: string) =>
+          sql(
+            `update factory.settings set value = '${value}'::jsonb, updated_by = '${by}', updated_at = ${AT} where key = 'shared_model_keys';`,
+          );
+        try {
+          expect(set('{"project": "foreman"}', "didi").ok).toBe(true);
+          const once = sql(readFileSync(SHARED, "utf8"));
+          expect(once.ok, once.err).toBe(true);
+          expect(row()).toEqual({ value: { project: "foreman" }, by: "didi" });
+        } finally {
+          expect(set('{"project": "rehearsal"}', "migration").ok).toBe(true);
+        }
       });
     });
 

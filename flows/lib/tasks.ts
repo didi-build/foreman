@@ -8,9 +8,11 @@
 // hosts go to both the task file and the run's proxy.
 //
 // Credentials: the model key is read by its secret path for the route's provider only, and goes to
-// the run's egress proxy only (D-143, ADR 0106 section 5). The GitHub installation token is minted
-// per run and repository from the role's App, through the `InstallationTokens` port (D-156, D-159,
-// D-178); it is minted last, so a run that would be refused for another reason mints none. QA's
+// the run's egress proxy only (D-143, ADR 0106 section 5). A project with no key of its own at that
+// path uses the shared keys the setting `shared_model_keys` names, and only when the secret store
+// reports the project's own as missing (D-499, ../../src/core/model-keys.ts). The GitHub
+// installation token is minted per run and repository from the role's App, through the
+// `InstallationTokens` port (D-156, D-159, D-178); it is minted last, so a run that would be refused for another reason mints none. QA's
 // visual comparison gets neither the token nor the fetch step's hosts, since it reads only the
 // images in its task file (N-57). The Council's call on a visual approval (task type
 // `council:visual`, D-270) carries the option screenshots, and no other Council run carries any.
@@ -45,12 +47,18 @@ import {
   readTrustedDocsHosts,
   TRUSTED_DOCS_HOSTS,
 } from "../../src/core/docs-sites.ts";
+import {
+  modelKeyPaths,
+  readSharedModelKeys,
+  SHARED_MODEL_KEYS,
+} from "../../src/core/model-keys.ts";
 import type { AgentRole, Store } from "../../src/core/store.ts";
 import { PUSHING_ROLES } from "../../src/core/task-input.ts";
 import { isCloseTaskType } from "../../src/core/task-types.ts";
 import { VISUAL_CALL_TASK_TYPE } from "../../src/core/visual-call.ts";
 import { VISUAL_TASK_TYPE } from "../../src/core/visual-comparison.ts";
 import type { RunToStart, TaskSource } from "./compose.ts";
+import { isSecretMissing } from "./environment.ts";
 
 /** The setting that lists each project's package registries (D-187), by project slug. */
 export const PACKAGE_REGISTRIES_SETTING = "package_registries";
@@ -62,8 +70,40 @@ export interface TaskSourceOptions {
   /** A secret by its path. Never logged. */
   secret(path: string): Promise<string>;
   githubTokens: InstallationTokens;
-  /** The settings: package registries and the trusted documentation list. */
+  /** The settings: package registries, the trusted documentation list and the shared model keys. */
   store: Pick<Store, "getSetting">;
+}
+
+/**
+ * The run's model key and the path it was read at (D-143, D-499): the project's own, or, when the
+ * secret store has none there and `shared_model_keys` names a project, that project's. The
+ * setting is read only once the project's own key is missing, so a run with its own key reads no
+ * more than before. A missing own key with no setting, any other failed read, and a malformed
+ * setting each refuse the run; the setting's error names it, never a value.
+ */
+async function modelKey(
+  options: TaskSourceOptions,
+  template: string,
+  projectSlug: string,
+): Promise<{ path: string; value: string }> {
+  const pathFor = (slug: string) => secretPathFor(template, slug);
+  const own = pathFor(projectSlug);
+  let missing: unknown;
+  try {
+    return { path: own, value: await options.secret(own) };
+  } catch (error) {
+    if (!isSecretMissing(error)) throw error;
+    missing = error;
+  }
+  const shared = readSharedModelKeys(
+    (await options.store.getSetting(SHARED_MODEL_KEYS))?.value,
+  );
+  if (shared === undefined) {
+    throw new Error(`${SHARED_MODEL_KEYS} must be {"project": "<project slug>"}`);
+  }
+  const paths = modelKeyPaths(pathFor, projectSlug, shared);
+  if (paths.shared === undefined) throw missing;
+  return { path: paths.shared, value: await options.secret(paths.shared) };
 }
 
 /**
@@ -126,9 +166,8 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
       const entry = bot.providers.find((p) => p.name === run.provider);
       if (!entry)
         throw new Error(`the ${role} bot file has no entry for the run's provider`);
-      const provider = entry.secretPath
-        ? { ...entry, secretPath: secretPathFor(entry.secretPath, project.slug) }
-        : { ...entry };
+      // The key's path is settled when the key is read, below (D-499).
+      let provider = { ...entry };
 
       const visual = role === "qa" && run.taskType === VISUAL_TASK_TYPE;
       const visualCall = role === "council" && run.taskType === VISUAL_CALL_TASK_TYPE;
@@ -213,10 +252,10 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
       };
 
       const modelCredentials: Record<string, string> = {};
-      if (provider.secretPath) {
-        modelCredentials[provider.secretPath] = await options.secret(
-          provider.secretPath,
-        );
+      if (entry.secretPath) {
+        const key = await modelKey(options, entry.secretPath, project.slug);
+        provider = { ...entry, secretPath: key.path };
+        modelCredentials[key.path] = key.value;
       }
       // QA's visual comparison reads no repository, so no token is minted for it (N-57).
       const tokenRole = visual
