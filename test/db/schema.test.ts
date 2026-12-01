@@ -1854,6 +1854,60 @@ describe.skipIf(!adminUrl)(
       });
     });
 
+    describe("the projects' npm registry (migration 0037, D-505)", () => {
+      const REGISTRIES = "db/migrations/0037_project_package_registries.sql";
+      const NPM = ["registry.npmjs.org"];
+      const value = () =>
+        JSON.parse(
+          sql("select value from factory.settings where key = 'package_registries';")
+            .out,
+        ) as Record<string, string[]>;
+      const logged = () =>
+        Number(
+          sql(
+            "select count(*) from factory.settings_log where key = 'package_registries';",
+          ).out,
+        );
+      const set = (json: string) =>
+        sql(
+          `update factory.settings set value = '${json}'::jsonb, updated_by = 'didi', updated_at = ${AT} where key = 'package_registries';`,
+        );
+      const rerun = () => {
+        const again = sql(readFileSync(REGISTRIES, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+      };
+
+      it("gives form-trial and foreman-app the npm registry, and changes nothing when it runs again", () => {
+        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+        const before = logged();
+        rerun();
+        expect(logged()).toBe(before);
+        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+      });
+
+      it("adds only a missing entry, keeping every entry already set, as it was set", () => {
+        try {
+          expect(
+            set(
+              '{"rehearsal": ["registry.npmjs.org"], "form-trial": ["registry.example.test"]}',
+            ).ok,
+          ).toBe(true);
+          rerun();
+          expect(value()).toEqual({
+            rehearsal: NPM,
+            "form-trial": ["registry.example.test"],
+            "foreman-app": NPM,
+          });
+        } finally {
+          expect(
+            set(
+              '{"form-trial": ["registry.npmjs.org"], "foreman-app": ["registry.npmjs.org"]}',
+            ).ok,
+          ).toBe(true);
+        }
+      });
+    });
+
     it("keeps a usage-exhausted cause and retry-after on usage_exhausted ends only", () => {
       const end = (fields: string) =>
         sql(
