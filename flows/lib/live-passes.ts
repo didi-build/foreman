@@ -54,7 +54,9 @@
 //    answer step could not (a switch held it, or it was cut short; D-501,
 //    src/core/visual-answers.ts): into Writing spec on Approve, or back to In design exploration
 //    on Request changes or Reject, whose next run (the spec run, or the fix round) the builder
-//    runs pass then starts.
+//    runs pass then starts. Then the gallery report backstop records what CI's gallery bundle
+//    holds at the head of each design item in Building components with none yet, and takes that
+//    item's advance into In QA review at once (D-504, ./gallery-reports.ts).
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
 //    item a forward move handed on (Didi's approval into Writing spec, the Designer's spec report
@@ -110,6 +112,7 @@ import {
   type DispatchStep,
   type ReleaseStep,
 } from "./reconcile-steps.ts";
+import { galleryReportBackstop, type GalleryBackstopStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import {
   createVisualAnswers,
@@ -187,6 +190,11 @@ export interface LivePasses {
    * answer (D-501).
    */
   visualAnswers: VisualAnswerStep[] | null;
+  /**
+   * What the gallery report backstop recorded for each design item in Building components, and
+   * the advance it then took (D-504).
+   */
+  galleryReports: GalleryBackstopStep[] | null;
   /** The builder runs due with no move, and what their dispatch did. */
   builderRuns: BuilderRunStart[] | null;
   /**
@@ -271,6 +279,7 @@ export async function runLivePasses(
       docsSites: null,
       optionCaptures: null,
       visualAnswers: null,
+      galleryReports: null,
       builderRuns: null,
       ...access,
     };
@@ -324,6 +333,7 @@ export async function runLivePasses(
   const docsSites = await docsSitePass(deps);
   const optionCaptures = await optionCapturePass(deps);
   const visualAnswers = await visualAnswerPass(deps);
+  const galleryReports = await galleryReportBackstop(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
   return {
@@ -348,6 +358,7 @@ export async function runLivePasses(
     docsSites,
     optionCaptures,
     visualAnswers,
+    galleryReports,
     builderRuns,
     bootstrapAccess: access.bootstrapAccess,
     problems: [...(problem ? [problem] : []), ...access.problems],

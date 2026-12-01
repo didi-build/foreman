@@ -242,6 +242,7 @@ The runner's merge writes `merge_commit` under the same ingest key as GitHub ing
 
 - `failure_threshold` and `qa_round_cap` (settings) against the `failure` and `qa_round` counters.
 - `designer_identity` (setting): the only author allowed on spec commits: the git email the Designer's image commits with, `designer@foreman.invalid` (migration 0036, D-503). The runner writes `spec_paths` itself after a Designer run in Writing spec ends, before its report asks for the move (src/core/spec-record.ts).
+- The `gallery` `test_report` on a design item's head: written by the runner from CI's gallery bundle at that head (D-504, src/core/gallery-report.ts), never by an agent.
 - `project.privilegedPathsExtra` adds to the default privileged paths: `**/migrations/**`, `.github/**`, `docs/privacy/**`, `**/*secret*`, `**/*secret*/**`, `**/.env*`, `infra/**`, `**/*.crt`. Every project shares this list: `infra/**` joined it so the `foreman` project needs no extra paths (D-344, D-345), and the register-project form records each project with none (O-109). `**/*.crt` joined it because a committed certificate decides whom a service or a job trusts, such as Supabase's CA for every database connection, so a bot cannot change one without Didi's approval (O-118).
 - `project.prodRequiresApproval` for `prod_env_protected`.
 - `project.deployTarget` for `merged_on_cluster_target`: `cluster` only on Foreman's own row (migration 0031, D-449, O-166).
