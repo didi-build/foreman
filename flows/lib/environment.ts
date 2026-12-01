@@ -4,12 +4,25 @@
 // variables. The Windmill binding is in ./windmill.ts; tests pass a fake.
 
 export interface FlowEnvironment {
-  /** The secret at `path`. Never logged, never returned in a flow result. */
+  /**
+   * The secret at `path`. Never logged, never returned in a flow result. When the store holds no
+   * secret there, the error it throws says so to `isSecretMissing`.
+   */
   secret(path: string): Promise<string>;
   /** A plain, non-secret value by name. */
   value(name: string): Promise<string>;
   /** This month's Windmill executions, read from Windmill's API (D-167). */
   executionsThisMonth(): Promise<number>;
+}
+
+/**
+ * Whether a failed `secret` read means the store holds no secret at that path, as opposed to a
+ * read that failed for another reason. A binding marks such an error with `notFound: true`
+ * (./windmill.ts: Windmill answered 404). Only a run's model key acts on it (D-499,
+ * ../../src/core/model-keys.ts).
+ */
+export function isSecretMissing(error: unknown): boolean {
+  return error instanceof Error && (error as { notFound?: unknown }).notFound === true;
 }
 
 /**

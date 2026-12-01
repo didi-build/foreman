@@ -71,9 +71,12 @@ export class WindmillNotConfiguredError extends Error {
 
 /** A read Windmill did not answer as expected. Names the path and the status only. */
 export class WindmillReadError extends Error {
-  constructor(message: string) {
+  /** Windmill answered 404: nothing is stored at the path (./environment.ts `isSecretMissing`). */
+  readonly notFound: boolean;
+  constructor(message: string, notFound = false) {
     super(message);
     this.name = "WindmillReadError";
+    this.notFound = notFound;
   }
 }
 
@@ -169,6 +172,7 @@ async function read(
     await response.body?.cancel().catch(() => undefined);
     throw new WindmillReadError(
       `Windmill refused the read of ${what} (status ${response.status})`,
+      response.status === 404,
     );
   }
   try {
