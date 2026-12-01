@@ -29,7 +29,8 @@
 // one, once per report (src/core/failures.ts), and the escalation is asked for. That includes a
 // done report on a head QA already failed, which `no_failed_qa_verdict_on_head` refuses (O-42).
 // Three refusals do not count: CI still `pending` on the head (no result yet, not a failure; the
-// report counts if it is asked for again once CI is red), a refusal by `scope_matches_plan`
+// report counts when it is asked for again once CI is red: `reportWaitingOnCi` finds it, and the
+// ingest flow and the reconcile flow ask it again, D-506), a refusal by `scope_matches_plan`
 // alone (a scope change, which the contract sends to the Council, not to the counter), and a
 // refusal by `options_attached` alone (the Designer's options are captured by the runner once CI
 // has rendered them, after the report; the capture then asks for the same report's move again,
@@ -72,9 +73,14 @@ import {
 } from "./library.ts";
 import { CANCEL_GUARD } from "./cancel.ts";
 import { createEscalations, type EscalationMove } from "./escalations.ts";
-import { createFailures, type FailureCount } from "./failures.ts";
+import { createFailures, failureCountKey, type FailureCount } from "./failures.ts";
 import { REDO_GUARD } from "./guards/council.ts";
-import { headCommit, readCiRun, readVisualComparison } from "./guards/evidence.ts";
+import {
+  headCommit,
+  latest,
+  readCiRun,
+  readVisualComparison,
+} from "./guards/evidence.ts";
 import type { DocsCarryOutcome } from "./docs-carry.ts";
 import type { StagingResult } from "./staging.ts";
 import { createMerges, MERGE_MOVE_GUARD } from "./merge.ts";
@@ -285,6 +291,47 @@ export function createRunReports(options: RunReportsOptions) {
 
   return {
     reportMoves,
+
+    /**
+     * The builder run whose done report waits on CI (O-43, D-506), or null. A Developer's or
+     * Designer's report asked while CI was still `pending` on the head is refused and not counted:
+     * no result is not a failure. The same report counts when it is asked again once CI has a
+     * result, and this finds it: the item is in a state its role owns, the latest run on it is
+     * that role's, started in that state and ended `success`, its report took no move and was not
+     * counted, and the newest `ci_run` has a final result. The ingest flow asks the report again
+     * after it records CI's end on the head (flows/lib/ingest-delivery.ts), and the reconcile
+     * flow's live passes do as the backstop: on a green head the report's move goes ahead, on a
+     * red one it counts and the fix round starts. Reads only.
+     */
+    async reportWaitingOnCi(nodeId: string): Promise<string | null> {
+      const node = await store.getNode(nodeId);
+      if (!node) return null;
+      const owner = stateOf(node.state)?.owner?.toLowerCase();
+      if (!owner || !PUSHING_ROLES.includes(owner as AgentRole)) return null;
+      const run = (await store.listRuns({ nodeId })).at(-1);
+      if (
+        !run ||
+        run.bot !== owner ||
+        run.endedAt === null ||
+        run.outcome !== "success" ||
+        run.startedAt.getTime() < node.stateSince.getTime()
+      ) {
+        return null;
+      }
+      const trigger = reportTrigger(run.id);
+      const taken = (await store.listTransitions(node.id)).some(
+        (t) => t.triggerKind === trigger.kind && t.triggerRef === trigger.ref,
+      );
+      if (taken) return null;
+      const key = failureCountKey("report_refused", run.id);
+      const counted = (
+        await store.listEvidence({ nodeId, kind: "failure_count" })
+      ).some((e) => e.ref === key);
+      if (counted) return null;
+      const ci = latest(await store.listEvidence({ nodeId, kind: "ci_run" }));
+      const conclusion = ci ? readCiRun(ci.payload)?.conclusion : undefined;
+      return conclusion === "success" || conclusion === "failure" ? run.id : null;
+    },
 
     /**
      * Records a builder's stop for a decision as an `agent_report` asking to escalate, with the

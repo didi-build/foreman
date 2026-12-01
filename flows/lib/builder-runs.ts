@@ -153,3 +153,52 @@ export async function reportedMoveAndFixRound(
         : [],
   };
 }
+
+/** What asking a waiting report again did, for one item (D-506). */
+export interface WaitingReportStep {
+  nodeId: string;
+  runId: string;
+  after: AfterReport | "failed";
+}
+
+/**
+ * Asks again the done report a builder made while CI was still `pending` on its head, once CI has
+ * a result (O-43, D-506, `reportWaitingOnCi` in src/core/run-reports.ts): on a green head the
+ * report's move goes ahead; on a red one the refusal counts and the fix round starts, bounded by
+ * the escalation as any refused report. Nothing else asked such a report again, so an item whose
+ * builder ended before CI did and whose CI then failed waited with no run. On the given items,
+ * from the ingest flow after CI's end, or on every item in a state a builder owns, from the
+ * reconcile flow's live passes. A step that throws is `failed`; the others still run.
+ */
+export async function waitingReportPass(
+  deps: FlowDeps,
+  nodeIds?: readonly string[],
+): Promise<WaitingReportStep[]> {
+  const reports = createRunReports(deps);
+  const ids =
+    nodeIds ??
+    (
+      await Promise.all(
+        Object.entries(deps.contracts.states)
+          .filter(([, s]) =>
+            PUSHING_ROLES.includes((s.owner?.toLowerCase() ?? "") as AgentRole),
+          )
+          .map(([state]) => deps.store.listNodes({ state })),
+      )
+    )
+      .flat()
+      .map((n) => n.id);
+  const steps: WaitingReportStep[] = [];
+  for (const nodeId of ids) {
+    const runId = await reports.reportWaitingOnCi(nodeId);
+    if (!runId) continue;
+    let after: AfterReport | "failed";
+    try {
+      after = await reportedMoveAndFixRound(deps, runId);
+    } catch {
+      after = "failed";
+    }
+    steps.push({ nodeId, runId, after });
+  }
+  return steps;
+}
