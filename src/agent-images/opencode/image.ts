@@ -1,8 +1,9 @@
 // The OpenCode image's run (Developer and Designer, D-222, D-223): read the settings and the task,
 // refuse a checkout that would load repository code into OpenCode, write the per-run config,
 // run the pinned binary once, enforce the dollar cap and the turn limit from its events, and
-// and, once OpenCode has ended with success, open or reuse the run's PR and post its docs note
-// from the final message (./finish.ts, N-44, D-235). It prints one result line. Any failure
+// and, once OpenCode has ended with success, format the files the run changed with the project's
+// Prettier and push that (./format-changes.ts, D-507), then open or reuse the run's PR and post
+// its docs note from the final message (./finish.ts, N-44, D-235). It prints one result line. Any failure
 // before or around OpenCode is still one result line with
 // status `error`, so the runner always reads an end. Nothing is written before the settings and
 // the task are read. Prompts, keys and tokens are never logged: the result line is the only
@@ -41,6 +42,7 @@ import { openCodeCommand } from "./command.ts";
 import { capTier, openCodeConfig } from "./config.ts";
 import { EMPTY_TALLY, addEventLine, type RunTally } from "./events.ts";
 import { finishRun } from "./finish.ts";
+import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
 import { limitStop, type LimitStop } from "./limits.ts";
 import { runOpenCode, SYSTEM_CLOCK, type StopClock } from "./process.ts";
@@ -73,6 +75,8 @@ export interface OpenCodeImageDeps {
   waitForProxy?: (urlOnProxy: string) => Promise<void>;
   /** The checkout of the run's repository into the work folder (O-134). Tests pass their own. */
   checkout?: (options: CheckoutOptions) => Promise<unknown>;
+  /** Formatting the run's changed files before the pull request (D-507). Tests pass their own. */
+  format?: (options: FormatOptions) => Promise<unknown>;
 }
 
 export async function runOpenCodeImage(
@@ -121,6 +125,8 @@ export async function runOpenCodeImage(
       env,
     });
     refuseRepositoryConfig(settings.workDir);
+    // Where the run starts from, so only the files this run changes are formatted (D-507).
+    const startSha = await headSha(settings.workDir, env);
     const tmpDir = env.TMPDIR ?? "/tmp";
     // The config and instructions live outside the repository, readable by this user only. The
     // config is built first, so a task it refuses leaves nothing behind.
@@ -177,6 +183,17 @@ export async function runOpenCodeImage(
         stateApiToken: settings.stateApiToken,
         secrets,
         docsLookupHosts: task.docsLookupHosts ?? [],
+        ...(startSha
+          ? {
+              beforePullRequest: () =>
+                (deps.format ?? formatChangedFiles)({
+                  workDir: settings.workDir,
+                  startSha,
+                  env,
+                  tmpDir,
+                }),
+            }
+          : {}),
       },
     );
   } catch (error) {
