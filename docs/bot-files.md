@@ -67,7 +67,7 @@ The `deepinfra` entry sets `messages_api: { answer: tool, prompt_cache_key: true
 - `bot_profiles`, the Windmill value that gave each role's runtime and bot version until bot files existed, is removed. The bot files give both.
 - The per-run caps now come from the bot files. `REHEARSAL_RUN_LIMITS` in `src/core/runs.ts` is a copy for tests, and a test keeps the two equal.
 - `agent_images` (a Windmill value): the image reference for each image kind, pinned by digest.
-- `package_registries` (a setting, not seeded): each project's package registries by project slug, for example `{"rehearsal": ["registry.npmjs.org"]}` (D-187). A project with no entry gets no registry host.
+- `package_registries` (a setting, not seeded): each project's package registries by project slug, for example `{"rehearsal": ["registry.npmjs.org"]}` (D-187). Migration 0037 adds the npm registry for form-trial and foreman-app (D-505). A project with no entry gets no registry host.
 
 ## How a run's task is built
 
