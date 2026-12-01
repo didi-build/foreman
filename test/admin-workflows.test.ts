@@ -1705,7 +1705,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     }
   });
 
-  it("asks for a token with exactly the three scopes of D-371, and the runbook names its environment and secret (runbook step 15)", () => {
+  it("asks for a token with exactly the scopes of D-371 and D-497, running only the scheduled scripts, and the runbook names its environment and secret (runbook step 15)", () => {
     const runbook = text("docs/runbooks/first-hosting.md");
     const step15 = runbook.slice(
       runbook.indexOf("## 15. "),
@@ -1720,6 +1720,12 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     ).toEqual([
       "scripts:write:f/foreman/*",
       "schedules:write:f/foreman/*",
+      // Windmill checks a schedule's script may be run by the token that writes it (D-497):
+      // exactly the manifest's scheduled scripts, in its order.
+      `jobs:run:scripts:${description.flows
+        .filter((flow) => flow.trigger === "schedule")
+        .map((flow) => flow.path)
+        .join(",")}`,
       `variables:write:${scriptValues.map((name) => `f/foreman/${name}`).join(",")}`,
     ]);
     const row = runbook
