@@ -681,7 +681,7 @@ Until the approval pages are built (M4.1, M4.2), nothing sends Didi a request's 
 
 The result:
 
-- `outcome: recorded`, with what followed. On a design pick, `visual` shows the item's move: `approved` into Writing spec, or `returned` to exploration with the Designer's fix round in `builderRuns`. With the kill switch or dry run on, the answer is still recorded and the move waits for both to be off; the reconcile pass then takes it.
+- `outcome: recorded`, with what followed. On a design pick, `visual` shows the item's move, `approved` into Writing spec or `returned` to exploration, and in `builderRuns` the Designer's run that followed: its spec run (`next_step`, D-502) or its fix round (`returned`). With the kill switch or dry run on, the answer is still recorded and the move waits for both to be off; the reconcile pass then takes it.
 - `outcome: not_recorded`, with the rule your answer broke and the request's `options`. Nothing was recorded and the request is still open: fix the boxes and run it again.
 - `outcome: no_gate_request`, `already_closed` or `not_didis_request`: no open request of yours has that id. Nothing was recorded.
 

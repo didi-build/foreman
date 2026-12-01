@@ -2,7 +2,8 @@
 // builder run with no move (src/core/builder-runs.ts, O-41): an item a failed QA round or staging
 // check sent back to its building state, with no builder run started since, and one whose builder
 // run ended usage_exhausted; and why it came back, from the evidence the fail move carried. Also
-// the run after a builder run that started and ended fail, timeout or cancelled (D-413). The
+// the run after a builder run that started and ended fail, timeout or cancelled (D-413), and the
+// next step's run after a forward move that is not the dispatch move (D-502). The
 // dispatch of those runs is covered through the flows in test/flows/builder-run-flows.test.ts.
 import { describe, expect, it } from "vitest";
 
@@ -360,6 +361,120 @@ describe("a builder run due after a staging fail (unit, O-41)", () => {
     expect(await createBuilderRuns(t.deps).check(t.node.id)).toMatchObject({
       due: false,
       reason: "not_building",
+    });
+  });
+});
+
+describe("the next step's run (unit, D-502)", () => {
+  /** A transition row into the node's state, as the library writes an applied move. */
+  async function enteredBy(
+    f: Fixture,
+    nodeId: string,
+    fromState: string,
+    toState: string,
+  ) {
+    await f.store.insertTransition({
+      id: f.deps.ids.next(),
+      nodeId,
+      fromState,
+      toState,
+      fromSubstate: null,
+      toSubstate: null,
+      triggerKind: "bot_report",
+      triggerRef: `report:${nodeId}`,
+      actorKind: "runner",
+      actorId: "test",
+      guardResult: [],
+      evidenceIds: [],
+      specVersion: "test",
+      mode: "applied",
+      reason: null,
+      at: f.clock.now(),
+    });
+  }
+
+  it("is due for the Designer once Didi's approval moves the item into Writing spec, as a first run, until a Designer run starts", async () => {
+    const f = await createReconcileFixture();
+    await f.setting("dry_run", false);
+    const node = await f.node("waiting_for_didi", {
+      track: "design",
+      ownerRole: "operator",
+    });
+    await end(f, await startedBuilderRun(f, node.id, "designer"));
+    f.advanceMinutes(5);
+    await f.store.insertDecision({
+      id: f.deps.ids.next(),
+      projectId: f.projectId,
+      nodeId: node.id,
+      kind: "approval",
+      scope: {
+        topicKey: visualApprovalTopic(node.id),
+        outcome: "approved",
+        option: "a",
+      },
+      textVerbatim: "",
+      byActor: "didi",
+      recordedAt: f.clock.now(),
+    });
+    f.advanceMinutes(1);
+    const moved = await createLibrary(f.deps).requestTransition({
+      nodeId: node.id,
+      toState: "writing_spec",
+      trigger: { kind: "event", ref: "visual_answer:test" },
+      actor: { kind: "runner", id: "test" },
+    });
+    expect(moved.outcome).toBe("applied");
+    const builderRuns = createBuilderRuns(f.deps);
+    expect(await builderRuns.check(node.id)).toEqual({
+      due: true,
+      nodeId: node.id,
+      role: "designer",
+      cause: "next_step",
+    });
+    // Its input is a first run's: no reason it came back.
+    expect(await builderRuns.returnReason(node.id)).toBeNull();
+
+    f.advanceMinutes(1);
+    const spec = await startedBuilderRun(f, node.id, "designer");
+    expect(await builderRuns.check(node.id)).toMatchObject({
+      due: false,
+      reason: "active_run",
+    });
+    await end(f, spec);
+    expect(await builderRuns.check(node.id)).toMatchObject({
+      due: false,
+      reason: "not_due",
+    });
+  });
+
+  it("is due for the Designer once the spec report moves the item into Building components", async () => {
+    const f = await createReconcileFixture();
+    await f.setting("dry_run", false);
+    const node = await f.node("building_components", {
+      track: "design",
+      ownerRole: "designer",
+    });
+    await end(f, await startedBuilderRun(f, node.id, "designer"));
+    f.advanceMinutes(1);
+    await enteredBy(f, node.id, "writing_spec", "building_components");
+    expect(await createBuilderRuns(f.deps).check(node.id)).toEqual({
+      due: true,
+      nodeId: node.id,
+      role: "designer",
+      cause: "next_step",
+    });
+  });
+
+  it("is never due after the dispatch move, which starts its own run, even one recorded a moment before the move", async () => {
+    const f = await createReconcileFixture();
+    await f.setting("dry_run", false);
+    const node = await f.node("in_development", { track: "code" });
+    await end(f, await startedBuilderRun(f, node.id, "developer"));
+    f.advanceMinutes(1);
+    await enteredBy(f, node.id, "ready_for_dev", "in_development");
+    expect(await createBuilderRuns(f.deps).check(node.id)).toMatchObject({
+      due: false,
+      reason: "not_due",
     });
   });
 });

@@ -11,6 +11,7 @@ import type { AnswerRequestFields } from "../../flows/lib/answer-request.ts";
 import { visualAnswerPass } from "../../flows/lib/live-passes.ts";
 import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
+import { optionScreenshotPayload } from "../../src/core/visual-comparison.ts";
 import { createVisualAnswers } from "../../src/core/visual-answers.ts";
 import { createFlowFixture } from "./flow-fixture.ts";
 
@@ -39,8 +40,24 @@ async function waiting() {
 }
 
 describe("the Answer a request form (flow: fake adapters, D-501)", () => {
-  it("records Approve as Didi's approval from the form, with no page link, and moves the item into Writing spec", async () => {
+  it("records Approve as Didi's approval from the form, with no page link, moves the item into Writing spec and starts the Designer's spec run (D-502)", async () => {
     const { f, node, gate, form } = await waiting();
+    // Option capture's screenshot of option b, which the Designer's input names (D-243 rule 3).
+    const path = "design/gallery/how-it-works/options/b";
+    await f.evidence(
+      node.id,
+      "screenshot",
+      optionScreenshotPayload({
+        option: "b",
+        path,
+        file: "options/b.png",
+        sha256: "e".repeat(64),
+        width: 300,
+        height: 200,
+        regions: [],
+      }),
+      { commitSha: "c".repeat(40) },
+    );
     const result = await answerRequest(
       f.deps,
       form({
@@ -54,9 +71,13 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
       heldBy: null,
       visual: {
         step: { step: "approved", move: { outcome: "applied" } },
-        builderRuns: [],
+        builderRuns: [{ nodeId: node.id, role: "designer", cause: "next_step" }],
       },
     });
+    const input = f.tasksFor.at(-1)?.input ?? "";
+    expect(input).toContain("## The item's state\n\nwriting_spec (Writing spec).");
+    expect(input).toContain(`Didi approved option b, from ${path}, as committed at`);
+    expect(input).not.toContain("Why the item came back");
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",

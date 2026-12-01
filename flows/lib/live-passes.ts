@@ -53,9 +53,12 @@
 //    answer pass takes each design item's move on Didi's answer to its visual approval, when the
 //    answer step could not (a switch held it, or it was cut short; D-501,
 //    src/core/visual-answers.ts): into Writing spec on Approve, or back to In design exploration
-//    on Request changes or Reject, whose fix round the builder runs pass then starts.
+//    on Request changes or Reject, whose next run (the spec run, or the fix round) the builder
+//    runs pass then starts.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
-//    check, a refused done report or an answered escalation sent back, resumes a builder run
+//    check, a refused done report or an answered escalation sent back, the next step's run of each
+//    item a forward move handed on (Didi's approval into Writing spec, the Designer's spec report
+//    into Building components; D-502), resumes a builder run
 //    queued after `usage_exhausted` (O-41, O-43), and starts again a builder run that ended
 //    `fail`, `timeout` or `cancelled`, the first two counted first (D-413, O-142), so a run the
 //    kill switch cancelled starts again on the first pass after the switch is off. It runs after
