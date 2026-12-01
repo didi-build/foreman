@@ -10,6 +10,15 @@
 // the role's latest run has a `failure_count` row, and the input shows why, the capture's with
 // its fixed text from the runner's own table.
 //
+// The next step's run (D-502). A forward move into a building state that is neither the dispatch
+// move nor a fail move hands the item to the state's role for its next step, and nothing else
+// starts that run: on the design track, Didi's approval into Writing spec and the Designer's spec
+// report into Building components (the only two such moves the contracts hold). The run is due
+// when the item's latest applied transition is such a move and no run of the role started since
+// it. The dispatch move is left out because it starts its own run. The run's input is a first
+// run's: the Designer's step comes from the item's state, with the option Didi approved (D-238,
+// D-242).
+//
 // Which states and moves count comes from the contracts, never from a list of state names: the
 // building state is one whose owner is a role that pushes a branch (Developer, Designer), and a
 // fail move is a move into it guarded by `qa_failed_with_findings` (QA's fail, from a fail
@@ -82,10 +91,11 @@ export interface BuilderRunsOptions {
  * the Designer caused and counted it (O-89), so the fix round goes on, bounded by the escalation;
  * `failed`, the item's latest started run is the role's and ended `fail` or `timeout`, which the
  * runner counts toward `failure` before this run starts (D-413); `cancelled`, it ended
- * `cancelled`, which counts nothing (D-413).
+ * `cancelled`, which counts nothing (D-413); `next_step`, a forward move that is not the dispatch
+ * move brought the item into its building state and no run of the role started since (D-502).
  */
 export type BuilderRunCause =
-  "returned" | "resumed" | "refused" | "failed" | "cancelled";
+  "returned" | "next_step" | "resumed" | "refused" | "failed" | "cancelled";
 
 export type BuilderRunCheck =
   | {
@@ -170,6 +180,28 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
           : m.to === last.toState && m.guards.some((g) => RETURN_GUARDS.includes(g))),
     );
     return isReturn ? last : null;
+  }
+
+  /**
+   * The forward move that handed the node to its state's role, when the node's latest applied
+   * transition is one (D-502): a contract move into this state, for its track, that neither
+   * dispatches (the dispatch move starts its own run) nor sends the item back (`returnMove`).
+   */
+  async function forwardMove(node: Node): Promise<Transition | null> {
+    const last = (await store.listTransitions(node.id))
+      .filter((t) => t.mode === "applied")
+      .at(-1);
+    if (!last || last.toState !== node.state) return null;
+    const isForward = contracts.transitions.some(
+      (m) =>
+        !m.escalation &&
+        m.from === last.fromState &&
+        m.to === last.toState &&
+        trackMatches(m, node) &&
+        !m.guards.includes(DISPATCH_GUARD) &&
+        !m.guards.some((g) => RETURN_GUARDS.includes(g)),
+    );
+    return isForward ? last : null;
   }
 
   /** The Council's decision or Didi's answer a move out of an escalation names (escalations.ts). */
@@ -269,12 +301,14 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
     );
     let cause: BuilderRunCause | null = null;
     let after: string | null = null;
+    const startedSince = (move: Transition): boolean =>
+      started.some((r) => r.bot === role && r.startedAt.getTime() >= move.at.getTime());
     const back = await returnMove(node);
-    if (
-      back &&
-      !started.some((r) => r.bot === role && r.startedAt.getTime() >= back.at.getTime())
-    ) {
+    const forward = back ? null : await forwardMove(node);
+    if (back && !startedSince(back)) {
       cause = "returned";
+    } else if (forward && !startedSince(forward)) {
+      cause = "next_step";
     } else {
       const latest = started.at(-1);
       if (latest?.bot === role && latest.outcome === "usage_exhausted")

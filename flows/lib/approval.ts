@@ -272,9 +272,9 @@ export interface AfterAnswer {
   /**
    * For a design item's visual-approval request (D-501): the item's move on Didi's answer, into
    * Writing spec on Approve or back to In design exploration on Request changes or Reject, and
-   * after a move back the Designer's fix round, only when no switch holds the runner. The
-   * reconcile flow's visual answer pass takes the move if this step is held or cut short, and the
-   * builder runs pass the fix round.
+   * after the move the Designer's next run (D-502): the spec run, or the fix round, only when no
+   * switch holds the runner. The reconcile flow's visual answer pass takes the move if this step
+   * is held or cut short, and the builder runs pass the run.
    */
   visual?: { step: VisualAnswerStep; builderRuns: BuilderRunStart[] };
 }
@@ -297,8 +297,9 @@ export interface AfterAnswer {
  * Approve adds that one host to the trusted list, once, when no switch holds the runner
  * (src/core/docs-sites.ts, ADR 0119 slice 4c). For a design item's visual-approval request
  * (D-501), the item takes the move Didi's answer calls for (src/core/visual-answers.ts), and after
- * a move back to exploration the Designer's fix round starts when no switch holds the runner. Any
- * other gate kind asks for nothing of its own.
+ * it the Designer's next run starts when no switch holds the runner: the spec run after Approve
+ * (D-502), the fix round after Request changes or Reject. Any other gate kind asks for nothing of
+ * its own.
  * Last, when no switch holds the runner, the request's item gets its first run if the answer left
  * it ready (D-329, ./ready-runs.ts): the check decides, so an item still held, blocked, gated or
  * running gets nothing. An escalation Didi's answer returned to a building state starts the
@@ -366,9 +367,7 @@ export async function afterAnswer(
   const visual = visualStep && {
     step: visualStep,
     builderRuns:
-      visualStep.step === "returned" &&
-      visualStep.move.outcome === "applied" &&
-      held === null
+      "move" in visualStep && visualStep.move.outcome === "applied" && held === null
         ? await startBuilderRuns(deps, [visualStep.nodeId])
         : [],
   };
