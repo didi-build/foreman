@@ -95,6 +95,7 @@
 // resume step runs it right after Didi's answer (./approval.ts), and the reconcile flow's live
 // passes run it before the Council pass for every reversal a stale item relies on, so an answer
 // recorded under the kill switch or in dry run (D-201), or a step cut short, is acted on later.
+import { createQaReports, type QaReportStep } from "../../src/core/qa-report.ts";
 import {
   COUNCIL_PLAN_PREFIX,
   createCouncil,
@@ -470,6 +471,11 @@ export type AfterRunEnd = AfterReport &
     docsSites?: DocsSiteRequests;
     /** A visual comparison run's answer as the runner recorded it, or why not (D-242). */
     visual?: VisualRecord;
+    /**
+     * When a QA review run's end was recorded now: its verdict posted on the pull request, as the
+     * QA check run and one comment, or why not (D-160, D-513).
+     */
+    qaReport?: QaReportStep;
     /** After a QA run: the visual comparison's one more run after a `cannot_tell` (D-252). */
     visualRerun?: VisualRerunStart;
     /**
@@ -565,6 +571,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
   let docsSites: DocsSiteRequests | undefined;
   let visual: VisualRecord | undefined;
   let triageAnswer: TriageRecord | undefined;
+  let qaReport: QaReportStep | undefined;
   const isCouncil = run.bot === "council";
   const isTriage = run.bot === "triage";
   const isVisual = run.bot === "qa" && run.taskType === VISUAL_TASK_TYPE;
@@ -672,6 +679,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
       ...(findingIdeas ? { findingIdeas } : {}),
       ...(docsSites ? { docsSites } : {}),
       ...(visual ? { visual } : {}),
+      ...(qaReport ? { qaReport } : {}),
     };
     if (isCouncil) {
       return { ...reported, council: await afterCouncilRun(deps, run, answer) };
@@ -760,6 +768,10 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
         findingIdeas = await createFindingIdeas(deps).submit(run.id, result.structured);
         if (deps.bots[run.bot as AgentRole]?.docsLookup === true) {
           docsSites = await createDocsSites(deps).submit(run, result.structured);
+        }
+        // QA's verdict on the pull request, once, as the end is recorded (D-160, D-513).
+        if (run.bot === "qa" && !isVisual) {
+          qaReport = await createQaReports(deps).publish(run.id);
         }
       }
       return recorded;

@@ -103,6 +103,7 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
       repoFolders: { folderId: notUsed },
       repoMaps: { read: notUsed },
       qaSites: { read: notUsed },
+      qaReports: { postCheck: notUsed, postComment: notUsed },
       repoScans: { scan: notUsed },
       projectSettings: {
         standardQuota: notUsed,
@@ -154,6 +155,7 @@ function stagingFlowDeps(t: Awaited<ReturnType<typeof setupStaging>>): FlowDeps 
     repoFolders: { folderId: notUsed },
     repoMaps: { read: notUsed },
     qaSites: { read: notUsed },
+    qaReports: { postCheck: notUsed, postComment: notUsed },
     repoScans: { scan: notUsed },
     projectSettings: { standardQuota: notUsed, readFile: notUsed, createFile: notUsed },
     projectWorkflows: { start: notUsed },

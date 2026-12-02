@@ -341,7 +341,7 @@ Register the four GitHub Apps together, each with its own identity: the runner, 
 
 - **Runner:** Actions read and write, Checks read, Contents read and write, Metadata read, Pull requests read, Repository creation read and write; organization permission Secrets read and write. Webhook on.
 - **Developer** and **Designer:** Contents read and write, Metadata read, Pull requests read and write. Webhook off.
-- **QA:** Contents, Metadata and Pull requests, read-only. Webhook off. Checks stays No access until D-160's check run is built.
+- **QA:** Contents, Metadata and Pull requests, read-only; Checks and Issues, read and write (D-160, D-513), used only by the runner's own posts of QA's verdict on the pull request, the QA check run and one comment per verdict, each with a token for one repository and one of those two permissions. The QA agent's token stays read-only. Issues rather than Pull requests write, because it can comment on a pull request but cannot review, approve or merge one. Webhook off.
 - **None:** Deployments (D-356), Workflows or Administration (D-346, D-358).
 
 Read each App's slug off its page for the settings file (step 7): `receiver.runnerAppSlug` is the runner's slug, and `receiver.developerAppLogin` and `receiver.designerAppLogin` are `<slug>[bot]`. Do not generate a private key yet: each goes into its own Windmill secret variable at step 15, with a copy in Bitwarden (D-368, D-370), and a key can be generated at any time. The runner App's webhook URL is `https://foreman.didi.build/api/github/webhook` (D-343), with the webhook secret from step 10. It is the receiver's one path: any other path on the host name, the old `/github/webhook` included, answers 404. Their private keys stay with the runner, never on the cluster.
