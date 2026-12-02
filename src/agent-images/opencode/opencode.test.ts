@@ -2288,6 +2288,15 @@ describe("the run's report (unit: the final message's foreman-report block, N-44
       },
     );
 
+    it.each(["developer", "designer"] as const)(
+      "reads the summary of the example block in the %s bot file's instructions",
+      (role) => {
+        expect(parseRunReport(readBotFiles()[role].instructions)).toMatchObject({
+          report: { summary: "<what changed and why>" },
+        });
+      },
+    );
+
     it("cuts a long summary at the bot files' bound, and keeps one at the bound whole", () => {
       const atBound = "x".repeat(MAX_SUMMARY);
       expect(parseRunReport(block(`"summary": "${atBound}", `))).toMatchObject({
