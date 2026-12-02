@@ -40,8 +40,9 @@ export interface FinishContext {
   docsLookupHosts?: readonly string[];
   /**
    * Runs once the report is read and is not the stopped form, before the pull request is opened:
-   * the run's changed files formatted with the project's Prettier (./format-changes.ts, D-507).
-   * It never fails the run.
+   * on a Designer run past Didi's pick, the option folders Didi did not pick removed
+   * (./unpicked-options.ts, D-515), then the run's changed files formatted with the project's
+   * Prettier (./format-changes.ts, D-507). It never fails the run.
    */
   beforePullRequest?: () => Promise<unknown>;
   fetchImpl?: typeof fetch;
@@ -109,7 +110,7 @@ export async function finishRun(
   try {
     await context.beforePullRequest?.();
   } catch {
-    // Formatting is a convenience; the project's CI still checks the head.
+    // Neither step fails the run: the project's CI and the merge's own guards still check the head.
   }
 
   const opened = await openOrReusePullRequest({

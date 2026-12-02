@@ -174,6 +174,12 @@ export interface RunToStart {
   branch: string | null;
   /** QA: the runner's evidence ids the verdict may cite (ADR 0107). */
   evidenceIds: string[];
+  /**
+   * Designer, once Didi approved an option: the approved option's folder, from the runner's own
+   * record (src/core/visual-comparison.ts). The task file carries it so the wrapper removes the
+   * other option folders before the pull request (D-515).
+   */
+  approvedOptionFolder?: string;
   /** The Flex capacity bounds from the settings (ADR 0114 section 9). */
   capacity: RunCapacityLimits;
   stateApiToken: string;

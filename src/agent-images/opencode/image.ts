@@ -1,13 +1,14 @@
 // The OpenCode image's run (Developer and Designer, D-222, D-223): read the settings and the task,
 // refuse a checkout that would load repository code into OpenCode, write the per-run config,
-// run the pinned binary once, enforce the dollar cap and the turn limit from its events, and
-// and, once OpenCode has ended with success, format the files the run changed with the project's
-// Prettier and push that (./format-changes.ts, D-507), then open or reuse the run's PR and post
-// its docs note from the final message (./finish.ts, N-44, D-235). It prints one result line. Any failure
-// before or around OpenCode is still one result line with
-// status `error`, so the runner always reads an end. Nothing is written before the settings and
-// the task are read. Prompts, keys and tokens are never logged: the result line is the only
-// output, with every credential value removed.
+// run the pinned binary once, enforce the dollar cap and the turn limit from its events, and,
+// once OpenCode has ended with success, remove the option folders Didi did not pick from a
+// Designer run whose task names the approved one (./unpicked-options.ts, D-515), format the files
+// the run changed with the project's Prettier and push that (./format-changes.ts, D-507), then
+// open or reuse the run's PR and post its docs note from the final message (./finish.ts, N-44,
+// D-235). It prints one result line. Any failure before or around OpenCode is still one result
+// line with status `error`, so the runner always reads an end. Nothing is written before the
+// settings and the task are read. Prompts, keys and tokens are never logged: the result line is
+// the only output, with every credential value removed.
 //
 // A task that lists context tools (ADR 0119 slice 3c) gets the local MCP server `foreman` in its
 // config: OpenCode starts ./context-mcp.ts with this Node and the listed tools, and the server
@@ -43,6 +44,7 @@ import { capTier, openCodeConfig } from "./config.ts";
 import { EMPTY_TALLY, addEventLine, type RunTally } from "./events.ts";
 import { finishRun } from "./finish.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
+import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
 import { limitStop, type LimitStop } from "./limits.ts";
 import { runOpenCode, SYSTEM_CLOCK, type StopClock } from "./process.ts";
@@ -77,6 +79,8 @@ export interface OpenCodeImageDeps {
   checkout?: (options: CheckoutOptions) => Promise<unknown>;
   /** Formatting the run's changed files before the pull request (D-507). Tests pass their own. */
   format?: (options: FormatOptions) => Promise<unknown>;
+  /** Removing the option folders Didi did not pick (D-515). Tests pass their own. */
+  removeOptions?: (options: RemoveOptions) => Promise<unknown>;
 }
 
 export async function runOpenCodeImage(
@@ -183,17 +187,25 @@ export async function runOpenCodeImage(
         stateApiToken: settings.stateApiToken,
         secrets,
         docsLookupHosts: task.docsLookupHosts ?? [],
-        ...(startSha
-          ? {
-              beforePullRequest: () =>
-                (deps.format ?? formatChangedFiles)({
-                  workDir: settings.workDir,
-                  startSha,
-                  env,
-                  tmpDir,
-                }),
-            }
-          : {}),
+        beforePullRequest: async () => {
+          // The removal first, so the pull request is in the shape the merge needs whatever the
+          // model did (D-515); a removal that throws still lets the format step run.
+          if (task.approvedOptionFolder !== undefined) {
+            await (deps.removeOptions ?? removeUnpickedOptions)({
+              workDir: settings.workDir,
+              approvedFolder: task.approvedOptionFolder,
+              env,
+            }).catch(() => undefined);
+          }
+          if (startSha) {
+            await (deps.format ?? formatChangedFiles)({
+              workDir: settings.workDir,
+              startSha,
+              env,
+              tmpDir,
+            });
+          }
+        },
       },
     );
   } catch (error) {
