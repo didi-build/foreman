@@ -141,19 +141,19 @@ Built in the Messages API image, and declared by QA's bot file since ADR 0119's 
 
 ## How a Developer or Designer run ends (D-235, D-237)
 
-The Developer's and Designer's instructions end with the shape of their final message: exactly one block like this, with one JSON object and nothing else:
+The Developer's and Designer's instructions end with the shape of their final message: a short summary, then exactly one block like this, with one JSON object and nothing else:
 
 ````text
 ```foreman-report
-{"pullRequestTitle": "Add the login form", "summary": "Adds the login form. Checks pass.", "docsNote": {"impact": "none"}}
+{"pullRequestTitle": "Add the login form", "docsNote": {"impact": "none"}}
 ```
 ````
 
-`summary` is the pull request's description in the model's words, at most 1,500 characters (D-510). It is in the block because a model that writes the block every time often writes no prose around it. It is the one field that never fails the run: a summary that is missing, not text or blank is left out, a longer one is cut, and the prose around the block is the description instead. `docsNote` is `{"impact": "none"}` (a `note` is optional) or `{"impact": "updated", "note": "<which docs changed>"}`. When OpenCode ends with success, the image's wrapper (`src/agent-images/opencode/finish.ts`), in plain code and not through the model:
+`docsNote` is `{"impact": "none"}` (a `note` is optional) or `{"impact": "updated", "note": "<which docs changed>"}`. When OpenCode ends with success, the image's wrapper (`src/agent-images/opencode/finish.ts`), in plain code and not through the model:
 
-1. Reads the block strictly. No block, two blocks, an unknown field or a bad value fails the run with "the final message has no usable report", the summary aside.
+1. Reads the block strictly. No block, two blocks, an unknown field or a bad value fails the run with "the final message has no usable report".
 2. Reads the run's branch on GitHub. A branch that was not pushed fails the run with "nothing was pushed".
-3. Reuses the open pull request whose head is that branch, or opens one into the repository's default branch with the block's title and the block's summary as its description (or, without one, the rest of the message), then the branch's commits and files, credential values removed. A closed or merged PR is never reused.
+3. Reuses the open pull request whose head is that branch, or opens one into the repository's default branch with the block's title and the rest of the message as its description, credential values removed. A closed or merged PR is never reused.
 4. Posts the docs note to the state API (`POST /reports`, kind `docs_note`), with the PR's link as its `ref` and the PR's head commit, as it read it from GitHub, as its `commitSha`, so `docs_updated_or_none` counts the note for that head though GitHub's `ci_run` rows arrive later (D-236).
 5. Puts the PR (number, link, head commit, whether it was reused) in the result line's `structured` field.
 

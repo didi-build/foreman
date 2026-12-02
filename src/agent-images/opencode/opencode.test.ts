@@ -2298,15 +2298,6 @@ describe("the run's report (unit: the final message's foreman-report block, N-44
         report: { summary: `${"x".repeat(MAX_SUMMARY - 3)}...` },
       });
     });
-
-    it.each(["developer", "designer"] as const)(
-      "reads the summary of the example block in the %s bot file's instructions",
-      (role) => {
-        expect(parseRunReport(readBotFiles()[role].instructions)).toMatchObject({
-          report: { summary: "<what changed and why>" },
-        });
-      },
-    );
   });
 
   it("reads an indented block, as the bot files' instructions show it", () => {
