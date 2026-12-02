@@ -312,7 +312,8 @@ async function plan(
   const f = await live();
   const finder =
     filedBy === "run_finding"
-      ? await f.node("in_qa_review", plain(options.foundOnTrack ?? "code"))
+      ? // Finished: a run-finding idea waits while its item is open (D-514).
+        await f.node("done", plain(options.foundOnTrack ?? "code"))
       : null;
   const node = await idea(
     f,
