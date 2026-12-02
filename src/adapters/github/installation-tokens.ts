@@ -94,9 +94,12 @@ const MAX_INSTALLATION_ANSWER_BYTES = 64 * 1024;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The role App's installation id for `didi-build/<name>`, or a refusal naming the App. */
-async function installationIdOf(
-  { http }: InstallationTokenOptions,
+/**
+ * An App's installation id for `didi-build/<name>`, or a refusal naming the App. Shared with the
+ * QA App's report tokens (./qa-report-tokens.ts).
+ */
+export async function installationIdOf(
+  http: GitHubHttp,
   appJwt: GitHubAppJwt,
   name: string,
   app: string,
@@ -154,7 +157,7 @@ export function createInstallationTokens(
         );
       }
       const appJwt = options.apps[role];
-      const installationId = await installationIdOf(options, appJwt, name, app);
+      const installationId = await installationIdOf(options.http, appJwt, name, app);
       return mintNarrowToken(
         { appJwt, installationId, http: options.post },
         { repositories: [name], permissions: INSTALLATION_TOKEN_PERMISSIONS[role] },

@@ -64,6 +64,12 @@ import {
   type InstallationTokens,
 } from "../../src/adapters/github/installation-tokens.ts";
 import {
+  createQaReportTokens,
+  type QaReportTokens,
+} from "../../src/adapters/github/qa-report-tokens.ts";
+import { createGitHubQaReports } from "../../src/adapters/github/qa-reports.ts";
+import type { QaReportPoster } from "../../src/core/qa-report.ts";
+import {
   createRunnerMergeTokens,
   type RunnerMergeTokens,
 } from "../../src/adapters/github/merge-tokens.ts";
@@ -266,6 +272,12 @@ export interface FlowDeps extends ReconcileDeps {
    */
   qaSites: QaSites;
   /**
+   * QA's verdict shown on the pull request (D-160, D-513): a check run named QA and one comment
+   * per verdict, each posted with the QA App's own token for one repository and one permission,
+   * `checks: write` or `issues: write` (src/adapters/github/qa-report-tokens.ts).
+   */
+  qaReports: QaReportPoster;
+  /**
    * The Scanner's stage 1 scan of a project's repository (D-300, O-92): the repo map Job in its
    * scan mode, with the same isolation and the same one `contents: read` token.
    */
@@ -430,6 +442,8 @@ export interface GitHubAppTokens {
   bootstrap: BootstrapTokens;
   /** A Developer, Designer or QA run's token, from that role's own App (D-156, D-159). */
   installation: InstallationTokens;
+  /** The QA App's tokens for showing a verdict on the pull request (D-160, D-513). */
+  qaReport: QaReportTokens;
 }
 
 /** The two HTTP ports the Apps' tokens use: the installation lookup and the mint. */
@@ -532,6 +546,11 @@ export function windmillGitHubAppTokens(
         designer: signer("designer"),
         qa: signer("qa"),
       },
+      http: http.get,
+      post: http.post,
+    }),
+    qaReport: createQaReportTokens({
+      appJwt: signer("qa"),
       http: http.get,
       post: http.post,
     }),
@@ -807,6 +826,10 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
     repoFolders: runnerRepoFolders(apps.runner),
     repoMaps: runnerRepoMaps(clusterParts, apps.runner),
     qaSites: runnerQaSites(apps.runner),
+    qaReports: createGitHubQaReports({
+      tokens: apps.qaReport,
+      post: createGitHubPostHttp(),
+    }),
     repoScans: runnerRepoScans(clusterParts, apps.runner),
     projectSettings: runnerProjectSettings(apps.runner, apps.settingsWrite),
     projectWorkflows: runnerProjectWorkflows(apps.workflowStart),

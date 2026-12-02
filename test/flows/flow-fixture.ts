@@ -4,6 +4,7 @@
 // sets, and the discussion record a Council run's image gives for the discussion its task carried
 // (ADR 0119 slice 6e). Fake data only; nothing reaches Windmill, a cluster, a model or GitHub.
 import { randomBytes } from "node:crypto";
+import { FakeQaReports } from "../../src/adapters/github/qa-reports-fake.ts";
 
 import type {
   AgentRunStatus,
@@ -261,6 +262,7 @@ export function flowDepsFor(
   const repoFolders = createFakeRepoFolders();
   const repoMaps = createFakeRepoMaps();
   const qaSites = createFakeQaSites();
+  const qaReports = new FakeQaReports();
   const repoScans = createFakeRepoScans();
   const projectSettings = createFakeProjectSettings();
   const projectWorkflows = createFakeProjectWorkflows();
@@ -285,6 +287,7 @@ export function flowDepsFor(
     repoFolders,
     repoMaps,
     qaSites,
+    qaReports,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -330,6 +333,7 @@ export function flowDepsFor(
     repoFolders,
     repoMaps,
     qaSites,
+    qaReports,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -361,6 +365,7 @@ export async function createFlowFixture() {
     repoFolders,
     repoMaps,
     qaSites,
+    qaReports,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -401,6 +406,7 @@ export async function createFlowFixture() {
     repoFolders,
     repoMaps,
     qaSites,
+    qaReports,
     repoScans,
     projectSettings,
     projectWorkflows,

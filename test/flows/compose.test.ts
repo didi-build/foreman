@@ -775,6 +775,7 @@ describe("the GitHub Apps' tokens from the flow environment (unit: flow layer, D
       "bootstrap",
       "installation",
       "merge",
+      "qaReport",
       "repositoryCreation",
       "runner",
       "settingsWrite",
@@ -928,6 +929,28 @@ describe("the GitHub Apps' tokens from the flow environment (unit: flow layer, D
       }
     },
   );
+
+  it("the QA App's report tokens read only the QA App's id and key, and ask for checks or issues write alone (D-513)", async () => {
+    const f = appTokens();
+    expect(await f.tokens.qaReport.mint("didi-build/garden-notes", "check")).toBe(
+      "fake-token-1-not-real",
+    );
+    expect(await f.tokens.qaReport.mint("didi-build/garden-notes", "comment")).toBe(
+      "fake-token-2-not-real",
+    );
+    expect(f.secretsRead).toEqual([SECRET_PATHS.qaAppPrivateKey]);
+    expect(f.valuesRead).toEqual([VALUE_NAMES.qaAppId]);
+    expect(f.posts.map((p) => (p.body as { permissions: object }).permissions)).toEqual(
+      [{ checks: "write" }, { issues: "write" }],
+    );
+    for (const token of [...f.gets, ...f.posts].map((r) => r.token)) {
+      const jwt = readJwt(token);
+      expect(jwt.claims).toMatchObject({ iss: "2003" });
+      for (const [other, key] of Object.entries(KEYS)) {
+        expect(jwt.verifiedBy(key.publicKey), other).toBe(other === "qa");
+      }
+    }
+  });
 
   it("a refused request reads no key and sends nothing", async () => {
     const f = appTokens();
