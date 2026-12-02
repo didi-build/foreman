@@ -3,9 +3,15 @@
 // fenced block whose info string is `foreman-report`, holding one JSON object:
 //
 //   ```foreman-report
-//   {"pullRequestTitle": "Add the login form", "docsNote": {"impact": "none"}}
+//   {"pullRequestTitle": "Add the login form", "summary": "Adds the form. Checks pass.", "docsNote": {"impact": "none"}}
 //   ```
 //
+// `summary` (D-510) is the pull request's description in the model's words: what changed and why.
+// It sits in the block because a model that writes the block every time often writes no prose
+// around it (form-trial's Designer, 2026-12-01). It is the one field whose problems never fail
+// the run, since the work is already pushed and the description is the only place it is used: a
+// summary that is missing, not text, or blank is left out, a long one is cut at MAX_SUMMARY, and
+// the prose around the block is the description instead, as before.
 // `docsNote` is the state API's `docs_note` payload (docs/guards.md): `{"impact": "none"}`,
 // optionally with a `note`, or `{"impact": "updated", "note": "<what changed in the docs>"}`.
 // When the item needs a product decision or a new feature, the model stops instead and the block
@@ -28,10 +34,11 @@
 // still needed.
 //
 // The check is strict: no block, two blocks, text that is not one of those objects, a mix of the
-// two forms, an unknown field, or a field of the wrong shape is a problem the run fails on.
-// Nothing is guessed or filled in. The rest of the final message, without the block, becomes the
-// PR's description; when nothing is left, the wrapper writes one from the branch instead
-// (./description.ts, O-148). A stopped run opens no PR.
+// two forms, an unknown field, or a field of the wrong shape is a problem the run fails on, the
+// summary aside. Nothing is guessed or filled in. The block's summary becomes the PR's
+// description; without one, the rest of the final message, without the block, does; when nothing
+// is left, the wrapper writes one from the branch instead (./description.ts, O-148). A stopped run
+// opens no PR.
 import {
   OUT_OF_SCOPE_FINDINGS,
   readOutOfScopeFindings,
@@ -55,7 +62,10 @@ export interface RunReport {
   outOfScopeFindings: OutOfScopeFinding[];
   /** Documentation sites the run asks to add, canonical; empty when the block has none. */
   siteRequests: SiteRequest[];
-  /** The final message without the block, trimmed. */
+  /**
+   * The PR's description in the model's words: the block's `summary` (D-510), or else the final
+   * message without the block, trimmed; empty when there is neither.
+   */
   summary: string;
 }
 
@@ -73,10 +83,13 @@ export interface StoppedReport {
 export const REPORT_INFO_STRING = "foreman-report";
 const MAX_TITLE = 200;
 const MAX_NOTE = 2000;
+/** The block's summary is cut at this length, the bound the bot files give (D-510). */
+export const MAX_SUMMARY = 1500;
 /** The runner reads the same bound (NEEDS_DECISION_MAX_REASON in the runtime's result.ts). */
 export const MAX_STOP_REASON = 1000;
 const REPORT_KEYS = [
   "pullRequestTitle",
+  "summary",
   "docsNote",
   OUT_OF_SCOPE_FINDINGS,
   SITE_REQUESTS,
@@ -117,7 +130,7 @@ export function parseRunReport(
   if (!isObject(value) || !onlyKeys(value, REPORT_KEYS)) {
     return {
       problem:
-        "the foreman-report block must be an object with pullRequestTitle, docsNote and the optional outOfScopeFindings and siteRequests only, or with stopped and reason only",
+        "the foreman-report block must be an object with pullRequestTitle, docsNote and the optional summary, outOfScopeFindings and siteRequests only, or with stopped and reason only",
     };
   }
   const title = value.pullRequestTitle;
@@ -155,7 +168,8 @@ export function parseRunReport(
   if ("problem" in found) return found;
   const sites = checkSiteRequests(value[SITE_REQUESTS]);
   if ("problem" in sites) return sites;
-  const summary = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n").trim();
+  const around = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n").trim();
+  const summary = blockSummary(value.summary) ?? around;
   return {
     report: {
       pullRequestTitle: title.trim(),
@@ -168,6 +182,19 @@ export function parseRunReport(
       summary,
     },
   };
+}
+
+/**
+ * The block's summary, trimmed, its line breaks as `\n` and cut at MAX_SUMMARY; null when it is
+ * missing, not text or blank, so the description falls back and the run goes on (D-510).
+ */
+function blockSummary(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\r\n?/g, "\n").trim();
+  if (text === "") return null;
+  return text.length > MAX_SUMMARY
+    ? `${text.slice(0, MAX_SUMMARY - 3).trimEnd()}...`
+    : text;
 }
 
 /** The second form, once a field of it is present: exactly `stopped` and `reason`, nothing mixed. */

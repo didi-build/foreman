@@ -62,7 +62,7 @@ import { mcpBlock } from "./magicpath.ts";
 import { openCodePermissions } from "./permissions.ts";
 import type { StopClock } from "./process.ts";
 import { openOrReusePullRequest } from "./pull-request.ts";
-import { MAX_STOP_REASON, parseRunReport } from "./report.ts";
+import { MAX_STOP_REASON, MAX_SUMMARY, parseRunReport } from "./report.ts";
 import { OPENCODE_RETRIES, openCodeResult } from "./result.ts";
 import type { OpenCodeSettings } from "./settings.ts";
 
@@ -1626,7 +1626,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       [
         "an unknown field",
         '```foreman-report\n{"pullRequestTitle": "t", "docsNote": {"impact": "none"}, "merge": true}\n```',
-        "the foreman-report block must be an object with pullRequestTitle, docsNote and the optional outOfScopeFindings and siteRequests only, or with stopped and reason only",
+        "the foreman-report block must be an object with pullRequestTitle, docsNote and the optional summary, outOfScopeFindings and siteRequests only, or with stopped and reason only",
       ],
       [
         "four out-of-scope findings",
@@ -2258,6 +2258,55 @@ describe("the run's report (unit: the final message's foreman-report block, N-44
         summary: "Changed the form.\n\n\nThanks.",
       },
     });
+  });
+
+  describe("the summary in the block (unit: D-510)", () => {
+    const block = (fields: string, around = "") =>
+      `${around}\`\`\`foreman-report\n{"pullRequestTitle": "t", ${fields}"docsNote": {"impact": "none"}}\n\`\`\``;
+
+    it("takes the block's summary as the description, over any prose around the block", () => {
+      expect(
+        parseRunReport(
+          block('"summary": " Adds the form.\\r\\nChecks pass. ", ', "Some prose.\n\n"),
+        ),
+      ).toMatchObject({ report: { summary: "Adds the form.\nChecks pass." } });
+    });
+
+    it.each([
+      ["missing", ""],
+      ["blank", '"summary": "  ", '],
+      ["not text", '"summary": ["a"], '],
+    ])(
+      "never fails the run on a summary that is %s: the prose around the block stands",
+      (_label, fields) => {
+        expect(parseRunReport(block(fields, "Changed the form.\n"))).toMatchObject({
+          report: { pullRequestTitle: "t", summary: "Changed the form." },
+        });
+        expect(parseRunReport(block(fields))).toMatchObject({
+          report: { summary: "" },
+        });
+      },
+    );
+
+    it("cuts a long summary at the bot files' bound, and keeps one at the bound whole", () => {
+      const atBound = "x".repeat(MAX_SUMMARY);
+      expect(parseRunReport(block(`"summary": "${atBound}", `))).toMatchObject({
+        report: { summary: atBound },
+      });
+      const cut = parseRunReport(block(`"summary": "${atBound}y", `));
+      expect(cut).toMatchObject({
+        report: { summary: `${"x".repeat(MAX_SUMMARY - 3)}...` },
+      });
+    });
+
+    it.each(["developer", "designer"] as const)(
+      "reads the summary of the example block in the %s bot file's instructions",
+      (role) => {
+        expect(parseRunReport(readBotFiles()[role].instructions)).toMatchObject({
+          report: { summary: "<what changed and why>" },
+        });
+      },
+    );
   });
 
   it("reads an indented block, as the bot files' instructions show it", () => {
