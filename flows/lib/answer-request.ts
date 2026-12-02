@@ -6,6 +6,7 @@
 import { approvalAnswerProblem, requestOptions } from "../../src/core/approvals.ts";
 import { UUID } from "../../src/core/plans.ts";
 import { readApprovalReply, recordAnswer, type RecordedAnswer } from "./approval.ts";
+import type { GateRequest } from "../../src/core/store.ts";
 import type { FlowDeps } from "./compose.ts";
 
 /** Didi's Answer a request form, a called flow (flows/windmill.yaml). */
@@ -35,6 +36,57 @@ export type AnswerRequestResult =
   /** The answer breaks one of the form's rules: nothing recorded, the request stays open. */
   | { outcome: "not_recorded"; problem: string; options: string[] }
   | RecordedAnswer;
+
+/** One row of the form's request list: the request's id, and the line Didi picks it by. */
+export interface OpenRequestChoice {
+  value: string;
+  label: string;
+}
+
+/** The most rows the list shows; the daily check still lists every request. */
+export const MAX_REQUEST_CHOICES = 50;
+
+/**
+ * Didi's open requests in every project, for the form's request list (D-511): blocking first,
+ * then the oldest, as the daily check orders them. Read only. A label is the project's name, the
+ * request's kind, the item's title and how long it has waited; the title is recorded data, which
+ * Windmill shows as plain text in the list.
+ */
+export async function openRequestChoices(deps: FlowDeps): Promise<OpenRequestChoice[]> {
+  const now = deps.clock.now().getTime();
+  const rows: { gate: GateRequest; label: string }[] = [];
+  for (const project of await deps.store.listProjects()) {
+    for (const gate of await deps.store.listOpenGateRequests(project.id)) {
+      if (gate.owner !== "didi") continue;
+      const node = gate.nodeId ? await deps.store.getNode(gate.nodeId) : null;
+      const minutes = Math.max(
+        0,
+        Math.floor((now - gate.createdAt.getTime()) / 60_000),
+      );
+      const title = node ? ` on "${node.title}"` : "";
+      rows.push({
+        gate,
+        label: `${project.name}: ${gate.kind.replace(/_/g, " ")}${title}, waiting ${waited(minutes)}`,
+      });
+    }
+  }
+  return rows
+    .sort(
+      (a, b) =>
+        Number(b.gate.blocking) - Number(a.gate.blocking) ||
+        a.gate.createdAt.getTime() - b.gate.createdAt.getTime() ||
+        a.gate.id.localeCompare(b.gate.id),
+    )
+    .slice(0, MAX_REQUEST_CHOICES)
+    .map(({ gate, label }) => ({ value: gate.id, label }));
+}
+
+/** "16 min", "3 h", "2 d": how long a request has waited, in its largest whole unit. */
+function waited(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} d`;
+}
 
 /** Answers the request the form names, or says why not. */
 export async function answerRequest(
