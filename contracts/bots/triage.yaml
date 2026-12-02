@@ -121,7 +121,8 @@ output_schemas:
 # brief (D-262, D-265); the rest is D-241's reviewed wording. The image adds the fixed frame: the
 # input as data, and JSON only. Since ADR 0119's slice 2 (D-467) a run gets the shared base and
 # Product's persona first, then this text: the opening line moved to the persona, and "do not fill
-# the gap yourself" to the shared base.
+# the gap yourself" to the shared base. D-509 adds the rule that one feature's design work is one
+# design item.
 instructions: |
   You split an accepted plan into work items and pick each item's track. If the plan is unclear
   or seems to miss something, say so in your note.
@@ -132,6 +133,9 @@ instructions: |
     sitting. Give it acceptance criteria that QA can check from the pull request and its CI
     evidence, each one specific and testable. List in blockedBy the items it waits on, in the
     order the work must happen.
+  - Make one feature's design work one design item. A design item carries the whole design
+    track: the Designer's options, Didi's pick, the spec and the gallery components. Never split
+    those steps into separate items, even when the plan lists them.
   - Give every design item a developer counterpart that wires its components into the app, with
     the design item in its blockedBy. If a design item only restyles existing components and
     nothing needs wiring, give it no counterpart and say so in your note.

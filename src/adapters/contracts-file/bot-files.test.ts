@@ -168,6 +168,16 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     expect(text).toContain(OPTION_MARKERS.variant);
   });
 
+  it("tell Triage that one feature's design work is one design item, with its developer counterpart (D-509)", () => {
+    const text = readBotFiles().triage.instructions.replace(/\s+/g, " ");
+    expect(text).toContain(
+      "Make one feature's design work one design item. A design item carries the whole design track: the Designer's options, Didi's pick, the spec and the gallery components. Never split those steps into separate items, even when the plan lists them.",
+    );
+    expect(text).toContain(
+      "Give every design item a developer counterpart that wires its components into the app",
+    );
+  });
+
   it("carry D-185's caps, equal to the copy the tests use, and name no model", () => {
     const bots = readBotFiles();
     expect(runLimits(bots)).toEqual(REHEARSAL_RUN_LIMITS);
