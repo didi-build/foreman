@@ -391,9 +391,10 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         ["answers", "{ question: string; answer: string }[]", true],
         ["ideaId", "string", true],
       ],
-      // D-501: the approval page's own fields; its two choices are written out as unions.
+      // D-501: the approval page's own fields; its two choices are written out as unions. D-511:
+      // the request is picked from a list of Didi's open requests.
       [ANSWER_REQUEST_FLOW_PATH]: [
-        ["gateRequestId", "string", false],
+        ["gateRequestId", "DynSelect_openRequests", false],
         ["decision", '"Approve" | "Request changes" | "Reject"', false],
         ["options", "string[]", true],
         ["feedback", "string", true],
@@ -453,6 +454,42 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
       else expect([[], ["input"]]).toContainEqual(main.params);
     },
   );
+
+  it("exports, for each list a form's field is typed as, the string type and the function that fills it (D-511)", () => {
+    // Windmill's parser reads a parameter typed `DynSelect_<name>` as a list, and its form runs
+    // the exported function `<name>` of the same script to fill it (its source, dynamic select).
+    const lists = description.flows.flatMap((flow) =>
+      mainOf(flow.entry)
+        .fields.map(([, type]) => /^DynSelect_(\w+)$/.exec(type)?.[1])
+        .filter((name): name is string => name !== undefined)
+        .map((name) => [flow.entry, name] as const),
+    );
+    expect(lists).toEqual([["flows/answer-request.ts", "openRequests"]]);
+    for (const [entry, name] of lists) {
+      const source = ts.createSourceFile(
+        entry,
+        readFileSync(entry, "utf8"),
+        ts.ScriptTarget.ES2022,
+        true,
+      );
+      const exported = (s: ts.Statement) =>
+        (ts.canHaveModifiers(s) ? ts.getModifiers(s) : undefined)?.some(
+          (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+        ) ?? false;
+      const alias = source.statements.find(
+        (s): s is ts.TypeAliasDeclaration =>
+          ts.isTypeAliasDeclaration(s) && s.name.text === `DynSelect_${name}`,
+      );
+      expect(alias && exported(alias), entry).toBe(true);
+      expect(alias?.type.getText(source)).toBe("string");
+      const fill = source.statements.find(
+        (s): s is ts.FunctionDeclaration =>
+          ts.isFunctionDeclaration(s) && s.name?.text === name,
+      );
+      expect(fill && exported(fill), entry).toBe(true);
+      expect(fill?.parameters).toHaveLength(0);
+    }
+  });
 
   it("names Didi's six forms, each a called entry no service or schedule starts (D-376, D-383, O-163, D-501)", () => {
     const started: string[] = [

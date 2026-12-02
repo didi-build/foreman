@@ -7,7 +7,11 @@
 import { describe, expect, it } from "vitest";
 
 import { run as answerRequest } from "../../flows/answer-request.ts";
-import type { AnswerRequestFields } from "../../flows/lib/answer-request.ts";
+import {
+  MAX_REQUEST_CHOICES,
+  openRequestChoices,
+  type AnswerRequestFields,
+} from "../../flows/lib/answer-request.ts";
 import { visualAnswerPass } from "../../flows/lib/live-passes.ts";
 import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
@@ -271,5 +275,76 @@ describe("the visual answer pass (flow: fake adapters, D-501)", () => {
       nodeId: node.id,
       step: "not_waiting",
     });
+  });
+});
+
+describe("the form's list of Didi's open requests (flow: fake adapters, D-511)", () => {
+  it("lists only Didi's open requests, blocking first then the oldest, each by its project, kind, item and wait", async () => {
+    const f = await createFlowFixture();
+    const project = (await f.store.listProjects())[0];
+    const older = await f.node("in_development", { title: "Fix the footer" });
+    const design = await f.node("waiting_for_didi", {
+      track: "design",
+      ownerRole: "operator",
+      title: "Design the Questions section",
+    });
+    const escalation = await f.openGate(older.id, "escalation:1", {
+      kind: "escalation",
+      owner: "didi",
+      blocking: false,
+    });
+    await f.openGate(older.id, "council:1", { owner: "council" });
+    const closed = await f.openGate(older.id, "escalation:2", {
+      kind: "escalation",
+      owner: "didi",
+    });
+    await f.store.closeGateRequest(closed.id, {
+      status: "cancelled",
+      at: f.clock.now(),
+    });
+    f.advanceMinutes(150);
+    const visual = await f.openGate(design.id, visualApprovalTopic(design.id), {
+      kind: "visual_approval",
+      owner: "didi",
+      payload: { options: ["a", "b"] },
+    });
+    f.advanceMinutes(16);
+
+    const choices = await openRequestChoices(f.deps);
+    expect(choices).toEqual([
+      {
+        value: visual.id,
+        label: `${project?.name}: visual approval on "Design the Questions section", waiting 16 min`,
+      },
+      {
+        value: escalation.id,
+        label: `${project?.name}: escalation on "Fix the footer", waiting 2 h`,
+      },
+    ]);
+    // The chosen row's value is the request's id, as the form's answer reads it.
+    expect(
+      await answerRequest(f.deps, {
+        gateRequestId: choices[0]?.value ?? "",
+        decision: "Approve",
+        options: ["b"],
+        feedback: "",
+        smallTweak: "",
+      }),
+    ).toMatchObject({ outcome: "recorded" });
+    expect((await openRequestChoices(f.deps)).map((c) => c.value)).toEqual([
+      escalation.id,
+    ]);
+  });
+
+  it("shows at most the bound's number of rows", async () => {
+    const f = await createFlowFixture();
+    const node = await f.node("in_development");
+    for (let i = 0; i <= MAX_REQUEST_CHOICES; i++) {
+      await f.openGate(node.id, `escalation:${i}`, {
+        kind: "escalation",
+        owner: "didi",
+      });
+    }
+    expect(await openRequestChoices(f.deps)).toHaveLength(MAX_REQUEST_CHOICES);
   });
 });
