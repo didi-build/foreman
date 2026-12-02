@@ -185,6 +185,40 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
     );
   });
 
+  it("lists each side note waiting on its open item, with that item's state, and none once the item is finished (D-514)", async () => {
+    const f = await fixture();
+    const open = await f.node("in_qa_review", {
+      title: "Design the Questions section",
+    });
+    const finished = await f.node("done", { title: "Fix the footer" });
+    const sideNote = (itemId: string, title: string) =>
+      f.node("submitted", {
+        type: "idea",
+        track: null,
+        ownerRole: "runner",
+        agentReady: false,
+        title,
+        body: {
+          source: "run_finding",
+          foundBy: { role: "qa", nodeId: itemId, runId: "run-1" },
+        },
+      });
+    const waiting = await sideNote(open.id, "Index the questions spec");
+    await sideNote(finished.id, "Typo in the footer");
+    const [project] = (await f.generate()).projects;
+    expect(project?.sideNotesWaiting).toEqual([
+      {
+        nodeId: waiting.id,
+        title: "Index the questions spec",
+        waitsOn: {
+          nodeId: open.id,
+          title: "Design the Questions section",
+          stateLabel: "In QA review",
+        },
+      },
+    ]);
+  });
+
   it("shows what moved in the last 24 hours, and dry-run rows apart as planned", async () => {
     const f = await fixture();
     const node = await f.node("in_qa_review", { title: "Add the export button" });
@@ -657,6 +691,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
         "Questions waiting for Didi (1):",
         `- [blocking] escalation on "Pick the date library" (item ${escalated.id}), waiting 1 h 30 min (request ${gate.id}): "Which date library should we use?"`,
         "Accepted by the Council (0):",
+        "Side notes waiting on their item (0):",
         "Held with no open release request (1):",
         `- "Remove the old page" (item ${held.id}), held 1 h 30 min. Didi's last note (rejected, 2026-10-31 08:00 UTC): "Not this week.". To ask for a fresh release request, start ${FLOW} with {"nodeId":"${held.id}"}`,
         "Spend: 1 run ended, $0.42, 5000 input and 500 output tokens; 0 runs active",

@@ -137,7 +137,11 @@ import {
   visualCallInput,
   type ScopeUpdateView,
 } from "./council-input.ts";
-import { CANCEL_REQUEST_PREFIX, STILL_NEEDED_PREFIX } from "./cancel.ts";
+import {
+  CANCEL_REQUEST_PREFIX,
+  ITEM_END_STATES,
+  STILL_NEEDED_PREFIX,
+} from "./cancel.ts";
 import {
   questionDiscussion,
   type CastQuestion,
@@ -335,6 +339,22 @@ export function councilPlanSource(
   return node.type === "idea" && field(node.body, "source") === FINDING_SOURCE
     ? "run_finding"
     : null;
+}
+
+/**
+ * Whether the work item a run-finding idea came from is still open (D-514): not Done and not
+ * Cancelled. An idea that names no item, or an item that is gone, is not waiting on anything.
+ */
+async function findingItemOpen(
+  ops: Pick<StoreOps, "getNode">,
+  idea: Pick<Node, "body">,
+): Promise<boolean> {
+  const itemId = field(field(idea.body, "foundBy"), "nodeId");
+  if (typeof itemId !== "string") return false;
+  const item = await ops.getNode(itemId);
+  return (
+    item !== null && item.type === "work_item" && !ITEM_END_STATES.includes(item.state)
+  );
 }
 
 export interface EscalationQuestion {
@@ -885,6 +905,11 @@ export function createCouncil(options: CouncilOptions) {
    * plan sent it back (Reject or Request changes, with feedback), with no request on the topic
    * since that answer. Once a new plan is recorded it is the latest, so each answer gets one
    * replan. Reads through `ops`, so the answer's transaction checks it again.
+   *
+   * An idea filed from a run's out-of-scope finding waits while the work item that run worked on
+   * is still open (D-514): its question opens once that item is Done or Cancelled, so a side note
+   * about work still in its pull request never becomes a second item on the same files. An idea
+   * whose item cannot be found does not wait.
    */
   async function councilPlanQuestion(
     ops: Pick<
@@ -900,6 +925,7 @@ export function createCouncil(options: CouncilOptions) {
     const node = await ops.getNode(nodeId);
     const source = node ? councilPlanSource(node) : null;
     if (!node || !source || !SUBMITTABLE_STATES.includes(node.state)) return null;
+    if (source === "run_finding" && (await findingItemOpen(ops, node))) return null;
     const topicKey = councilPlanTopic(node.id);
     const asked = await ops.listGateRequests(node.projectId, topicKey);
     const base = { kind: "plan" as const, topicKey, projectId: node.projectId, nodeId };

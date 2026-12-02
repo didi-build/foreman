@@ -180,6 +180,13 @@ function projectSections(p: ProjectCheck, to: Date): Section[] {
       ),
     ),
     listed(
+      "Side notes waiting on their item",
+      p.sideNotesWaiting.map(
+        (w) =>
+          line`${quoted(w.title)} (item ${w.nodeId}) waits on ${quoted(w.waitsOn.title)} (item ${w.waitsOn.nodeId}, ${w.waitsOn.stateLabel}); the Council plans it once that item is Done or Cancelled`,
+      ),
+    ),
+    listed(
       "Held with no open release request",
       p.heldItems.map(
         (h) =>

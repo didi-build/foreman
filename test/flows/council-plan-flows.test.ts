@@ -291,7 +291,8 @@ describe("the planning chat's plan with Didi not needed (flow: the submission an
 
 /** An idea filed from a QA run's out-of-scope finding, with the body ./finding-ideas.ts writes. */
 async function findingIdea(f: FlowFixture): Promise<Node> {
-  const item = await f.node("in_qa_review");
+  // Finished: a run-finding idea waits while its item is open (D-514).
+  const item = await f.node("done");
   return f.node("submitted", {
     type: "idea",
     track: null,
@@ -399,7 +400,8 @@ describe("the Council's discussion on a plan (flow: run end, ADR 0119 slice 6c, 
   it("reads the track of the item the finding was found on: on a design item, the Designer is in the cast", async () => {
     const f = await live();
     // QA found it on a design item: its track, read from the store, brings the Designer in.
-    const item = await f.node("waiting_for_didi", {
+    // Finished: a run-finding idea waits while its item is open (D-514).
+    const item = await f.node("done", {
       track: "design",
       ownerRole: "didi",
     });

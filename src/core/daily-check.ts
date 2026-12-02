@@ -58,6 +58,9 @@
 //   `plan_accepted` recorded on one of the project's ideas with `acceptedBy` `council`, with the
 //   idea, the plan's first line and the Council's reason why Didi was not needed, both quoted as
 //   data. Didi-approved plans are not listed here: Didi saw each one on a request.
+// - sideNotesWaiting: ideas filed from a run's out-of-scope findings that wait for the work item
+//   the run worked on to be Done or Cancelled before the Council plans them (D-514, ./council.ts),
+//   each with the item it waits on and that item's state, oldest first. Titles are data.
 // - cancels: every cancel (D-308, O-97, ./cancel.ts), one line per cancel that stands on an idea
 //   or a work item and is still being acted on, whatever its age, or that finished in the window:
 //   who decided (the Council on a plan it accepted, Didi confirming the Council's recommendation,
@@ -141,6 +144,7 @@ import {
 import type { Clock } from "./library.ts";
 import { weeksBefore } from "./model-eval.ts";
 import { modelEvalSummary, type ModelEvalSummary } from "./model-eval-summary.ts";
+import { FINDING_SOURCE } from "./finding-ideas.ts";
 import { planAcceptedBy } from "./plans.ts";
 import { SCAN_CHECKS, type ScanCheckId } from "./scan.ts";
 import {
@@ -351,6 +355,13 @@ export interface StalledSection {
 }
 
 /** A plan the Council accepted itself, with no request for Didi (D-307). */
+/** A side note waiting on its item (D-514). Titles are recorded text, as data. */
+export interface WaitingSideNote {
+  nodeId: string;
+  title: string;
+  waitsOn: { nodeId: string; title: string; stateLabel: string };
+}
+
 export interface CouncilAcceptedPlan {
   /** The idea. Its title is recorded text, as data. */
   nodeId: string;
@@ -422,6 +433,8 @@ export interface ProjectCheck {
   stalled: StalledSection;
   /** Plans the Council accepted itself in the window, oldest first (D-307). */
   councilAccepted: CouncilAcceptedPlan[];
+  /** Side notes the Council will plan once their item is Done or Cancelled (D-514). */
+  sideNotesWaiting: WaitingSideNote[];
   cancels: CancelEntry[];
 }
 
@@ -881,6 +894,29 @@ export async function generateDailyCheck(
         a.nodeId.localeCompare(b.nodeId),
     );
 
+    const sideNotesWaiting: WaitingSideNote[] = [];
+    for (const node of [...projectNodes].sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    )) {
+      if (node.type !== "idea" || node.state !== "submitted") continue;
+      if (fieldOf(node.body, "source") !== FINDING_SOURCE) continue;
+      const foundBy = fieldOf(node.body, "foundBy");
+      const itemId = fieldOf(foundBy, "nodeId");
+      const item = typeof itemId === "string" ? nodeById.get(itemId) : undefined;
+      if (!item || item.type !== "work_item" || ITEM_END_STATES.includes(item.state))
+        continue;
+      sideNotesWaiting.push({
+        nodeId: node.id,
+        title: node.title,
+        waitsOn: {
+          nodeId: item.id,
+          title: item.title,
+          stateLabel: labelOf(item.state),
+        },
+      });
+    }
+
     const blockingGateNodes = new Set(
       openGates.filter((g) => g.blocking && g.nodeId !== null).map((g) => g.nodeId),
     );
@@ -919,6 +955,7 @@ export async function generateDailyCheck(
           })),
       },
       councilAccepted,
+      sideNotesWaiting,
       cancels: await cancelSection(store, projectNodes, labelOf, from, to),
     };
     const quiet =
@@ -940,6 +977,7 @@ export async function generateDailyCheck(
       check.stalled.items.length === 0 &&
       check.stalled.runs.length === 0 &&
       councilAccepted.length === 0 &&
+      sideNotesWaiting.length === 0 &&
       check.cancels.length === 0;
     if (quiet) quietProjects.push(project.slug);
     else projects.push(check);

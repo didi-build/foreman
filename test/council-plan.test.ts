@@ -70,7 +70,8 @@ async function setup(filedBy: "scanner" | "run_finding" = "scanner") {
   await f.setting("dry_run", false);
   const council = createCouncil(f.deps);
   const plans = createPlanApprovals(f.deps);
-  const finder = filedBy === "run_finding" ? await f.node("in_qa_review") : null;
+  // The item the finding was found on is finished: a run-finding idea waits while it is open (D-514).
+  const finder = filedBy === "run_finding" ? await f.node("done") : null;
   const idea = await f.node("submitted", {
     type: "idea",
     track: null,
@@ -773,6 +774,37 @@ describe("the Council plans an idea filed from a bot's out-of-scope finding (uni
     for (const line of input.split("\n")) {
       if (/ignore/i.test(line)) expect(line.startsWith("> ")).toBe(true);
     }
+  });
+
+  it("waits while the item the finding was found on is open, and is asked once it is Done or Cancelled (D-514)", async () => {
+    const t = await setup("run_finding");
+    const planned = async () =>
+      (await t.council.questions())
+        .filter((q) => q.kind === "plan")
+        .map((q) => q.nodeId)
+        .sort();
+    /** A run-finding idea found on an item in `state`, or on an item the store does not have. */
+    const ideaOn = async (state: string | null) => {
+      const item = state === null ? null : await t.node(state);
+      return t.node("submitted", {
+        type: "idea",
+        track: null,
+        ownerRole: "runner",
+        agentReady: false,
+        title: `Found on an item in ${state ?? "no state"}`,
+        body: {
+          ...findingBody(item?.id ?? "00000000-0000-4000-8000-000000000000"),
+        },
+      });
+    };
+    const open = await ideaOn("in_qa_review");
+    const building = await ideaOn("building_components");
+    const cancelled = await ideaOn("cancelled");
+    const gone = await ideaOn(null);
+    // `t.idea` was found on a Done item (setup).
+    expect(await planned()).toEqual([t.idea.id, cancelled.id, gone.id].sort());
+    expect(await t.council.question(councilPlanTopic(open.id))).toBeNull();
+    expect(await t.council.question(councilPlanTopic(building.id))).toBeNull();
   });
 
   it("shows a found-by it cannot read as not recorded, never its value", async () => {
