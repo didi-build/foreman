@@ -9,6 +9,7 @@
 // runner's Role can already create and delete Secrets by name (ADR 0106 section 1), so its rights
 // do not grow, and the input may hold private repository text.
 import { DISCUSSION_CHAIR, MAX_PULL_INS } from "../../../core/discussion-record.ts";
+import { isOptionFolder } from "../../../core/option-folders.ts";
 import { PERSONAS, isPersonaId, type PersonaId } from "../../../core/personas.ts";
 import { isCanonicalHost } from "../../../core/site-requests.ts";
 import type { AgentRole } from "../runtime.ts";
@@ -55,6 +56,14 @@ export interface AgentTaskFile {
   branch?: string;
   /** QA: the runner's evidence ids the verdict may cite (ADR 0107). */
   evidenceIds?: string[];
+  /**
+   * Designer only, once Didi approved an option: the approved option's folder
+   * (`design/<area>/<feature>/options/<name>`), from the runner's record of the approval. The
+   * OpenCode image's wrapper removes the other option folders beside it before the pull request
+   * (D-515, src/agent-images/opencode/unpicked-options.ts). An image that does not know the field
+   * ignores it.
+   */
+  approvedOptionFolder?: string;
   /**
    * Council and Triage, and QA's visual comparison: the JSON schema of the structured result,
    * from the bot file.
@@ -182,6 +191,15 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
     }
     if (task.branch !== undefined) throw new Error(`a ${role} task has no branch`);
     if (task.mode !== undefined) throw new Error(`a ${role} task has no mode`);
+  }
+  if (task.approvedOptionFolder !== undefined) {
+    if (role !== "designer")
+      throw new Error("only a designer task names the approved option");
+    if (!isOptionFolder(task.approvedOptionFolder)) {
+      throw new Error(
+        "a designer task's approved option must be a design option folder",
+      );
+    }
   }
   if (role === "qa") {
     if (!UUID.test(task.nodeId ?? "")) throw new Error("a QA task needs its node id");

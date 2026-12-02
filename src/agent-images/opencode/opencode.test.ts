@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import type { CheckoutOptions } from "./repo-checkout.ts";
 import type { FormatOptions } from "./format-changes.ts";
+import type { RemoveOptions } from "./unpicked-options.ts";
 
 import {
   mapRunEnd,
@@ -2047,6 +2048,116 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(code).toBe(0);
       expect(result?.status).toBe("success");
       expect(github.pulls).toHaveLength(1);
+    });
+  });
+
+  describe("removing the options Didi did not pick before the pull request (D-515)", () => {
+    const APPROVED = "design/sign-up/options/option2";
+    /** The image's run with recording removal and format steps, in the order they ran. */
+    const runSteps = async (
+      removeOptions: (options: RemoveOptions) => Promise<unknown> = async () =>
+        undefined,
+    ) => {
+      const steps: { step: string; githubCallsBefore: number; options: unknown }[] = [];
+      lines = [];
+      const code = await runOpenCodeImage(env, {
+        write: (l) => lines.push(l),
+        clock: fakeClock(),
+        now: () => NOW,
+        secureTunnel: (socket) => socket,
+        checkout: async () => undefined,
+        removeOptions: async (options) => {
+          steps.push({
+            step: "remove",
+            githubCallsBefore: github.calls.length,
+            options,
+          });
+          return removeOptions(options);
+        },
+        format: async (options) => {
+          steps.push({
+            step: "format",
+            githubCallsBefore: github.calls.length,
+            options,
+          });
+        },
+      });
+      return { code, steps, result: parseAgentResult(lines.join("\n")) };
+    };
+    /** The work folder as a git repository with one commit, so the format step runs too. */
+    function gitWork() {
+      const g = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: work,
+          env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1" },
+        });
+      g("init", "--quiet", "-b", BRANCH);
+      writeFileSync(join(work, "README.md"), "# Example\n");
+      g("add", ".");
+      g(
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+      );
+    }
+
+    it("on a Designer task naming the approved option, removes the others first, then formats, then opens the PR", async () => {
+      gitWork();
+      env.FOREMAN_ROLE = "designer";
+      writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+      const { code, steps } = await runSteps();
+      expect(code).toBe(0);
+      expect(steps.map((s) => s.step)).toEqual(["remove", "format"]);
+      expect(steps[0]).toMatchObject({
+        githubCallsBefore: 0,
+        options: { workDir: work, approvedFolder: APPROVED },
+      });
+      expect(github.pulls).toHaveLength(1);
+    });
+
+    it("removes nothing on a task with no approved option, and a removal that throws neither stops the format step nor fails the run", async () => {
+      gitWork();
+      env.FOREMAN_ROLE = "designer";
+      writeTask("scenario=success");
+      expect((await runSteps()).steps.map((s) => s.step)).toEqual(["format"]);
+
+      // A new run is a new pod with a fresh temporary folder.
+      env.TMPDIR = join(dir, "tmp-2");
+      mkdirSync(env.TMPDIR);
+      writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+      const { code, steps, result } = await runSteps(() =>
+        Promise.reject(new Error("git went away")),
+      );
+      expect(code).toBe(0);
+      expect(result?.status).toBe("success");
+      expect(steps.map((s) => s.step)).toEqual(["remove", "format"]);
+    });
+
+    it("never removes on the stopped form", async () => {
+      gitWork();
+      env.FOREMAN_ROLE = "designer";
+      writeTask(
+        withFinal(
+          'Needs a decision.\n```foreman-report\n{"stopped": "needs_decision", "reason": "r"}\n```',
+        ),
+        { approvedOptionFolder: APPROVED },
+      );
+      const { code, steps } = await runSteps();
+      expect(code).toBe(0);
+      expect(steps).toEqual([]);
+    });
+
+    it("refuses a Developer task that names an approved option before OpenCode starts", async () => {
+      writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+      const { result, steps } = await runSteps();
+      expect(result?.status).toBe("error");
+      expect(steps).toEqual([]);
+      expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
     });
   });
 

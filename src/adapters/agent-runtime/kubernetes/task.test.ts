@@ -160,3 +160,53 @@ describe("a Council task's discussion (unit: task file, ADR 0119 slice 6)", () =
     expect(() => check("council", { ...COUNCIL, discussion })).not.toThrow(/cto|topic/);
   });
 });
+
+// Unit: the task file's `approvedOptionFolder` (D-515): a Designer task only, and only a design
+// option folder, so the wrapper never removes anything outside `design/.../options/`.
+describe("a Designer task's approved option (unit: task file, D-515)", () => {
+  const DESIGNER: AgentTaskFile = {
+    foremanTask: 1,
+    instructions: "Design.",
+    input: "The item.",
+    allowedTools: ["Read"],
+    nodeId: "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+    branch: "foreman/1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+  };
+
+  it("is taken on a Designer task as given, and a Designer task without one is as it was", () => {
+    for (const folder of [
+      "design/sign-up/options/option2",
+      "design/gallery/how-it-works/options/b",
+      "design/a_b/options/v1.2",
+    ]) {
+      const task = { ...DESIGNER, approvedOptionFolder: folder };
+      expect(JSON.parse(check("designer", task))).toEqual(task);
+    }
+    expect(JSON.parse(check("designer", DESIGNER))).toEqual(DESIGNER);
+  });
+
+  it("is refused on every other role", () => {
+    const folder = { approvedOptionFolder: "design/sign-up/options/option2" };
+    const refused = /^only a designer task names the approved option$/;
+    expect(() => check("developer", { ...DESIGNER, ...folder })).toThrow(refused);
+    expect(() => check("council", { ...COUNCIL, ...folder })).toThrow(refused);
+  });
+
+  it.each([
+    "src/options/option2",
+    "design/options/option2",
+    "design/sign-up/options",
+    "design/sign-up/options/",
+    "design/sign-up/options/option2/",
+    "/design/sign-up/options/option2",
+    "design/../options/option2",
+    "design/sign-up/options/..",
+    "design/sign-up/options/.hidden",
+    "design/sign up/options/option2",
+    "",
+  ])("is refused when it is not a design option folder: %j", (folder) => {
+    expect(() =>
+      check("designer", { ...DESIGNER, approvedOptionFolder: folder }),
+    ).toThrow(/^a designer task's approved option must be a design option folder$/);
+  });
+});

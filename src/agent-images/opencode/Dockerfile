@@ -49,6 +49,9 @@ COPY src/core/out-of-scope-findings.ts ./src/core/out-of-scope-findings.ts
 # The check of the documentation sites a run asks to add, and of the trusted hosts' names
 # (ADR 0119 slice 4): one file with no imports.
 COPY src/core/site-requests.ts ./src/core/site-requests.ts
+# The task file's check of a Designer task's approved option folder, which the wrapper reads
+# too (D-515): one file with no imports.
+COPY src/core/option-folders.ts ./src/core/option-folders.ts
 # The task file's check of a Council discussion's chair, cast and pull-in limit (ADR 0119 slice
 # 6): the discussion record's bounds and the personas, two files, the first importing only the
 # second.

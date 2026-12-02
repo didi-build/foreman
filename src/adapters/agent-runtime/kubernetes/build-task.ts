@@ -75,6 +75,8 @@ export interface KubernetesTaskParts {
   input: string;
   /** QA: the runner's evidence ids the verdict may cite. */
   evidenceIds?: string[];
+  /** Designer, once Didi approved an option: its folder, for the wrapper (D-515). */
+  approvedOptionFolder?: string;
   /**
    * QA's visual comparison: the image pairs, in order (D-242). The Council's visual call: the
    * option screenshots (D-270).
@@ -160,6 +162,10 @@ export function buildKubernetesTask(parts: KubernetesTaskParts): KubernetesAgent
     task.branch = runBranch(run.nodeId);
     // The close-only run of a cancelled item's pull request starts no model (D-318).
     if (isCloseTaskType(run.taskType)) task.mode = CLOSE_MODE;
+    // The wrapper removes the other option folders beside the approved one (D-515).
+    else if (role === "designer" && parts.approvedOptionFolder !== undefined) {
+      task.approvedOptionFolder = parts.approvedOptionFolder;
+    }
   }
   if (role === "qa") {
     task.nodeId = run.nodeId ?? "";

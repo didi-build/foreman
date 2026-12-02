@@ -128,6 +128,29 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
     expect(buildKubernetesTask(parts()).task.mode).toBeUndefined();
   });
 
+  it("gives a Designer task the approved option's folder, and never a close run's or another role's (D-515)", () => {
+    const base = parts();
+    const designer = { ...base.run, bot: "designer", taskType: "designer" };
+    const folder = { approvedOptionFolder: "design/sign-up/options/option2" };
+    expect(buildKubernetesTask(parts({ run: designer, ...folder })).task).toMatchObject(
+      folder,
+    );
+    expect(buildKubernetesTask(parts({ run: designer })).task).not.toHaveProperty(
+      "approvedOptionFolder",
+    );
+    const close = buildKubernetesTask(
+      parts({
+        run: { ...designer, taskType: "designer:close", prNumber: 7 },
+        ...folder,
+      }),
+    ).task;
+    expect(close.mode).toBe("close_pull_request");
+    expect(close).not.toHaveProperty("approvedOptionFolder");
+    expect(buildKubernetesTask(parts(folder)).task).not.toHaveProperty(
+      "approvedOptionFolder",
+    );
+  });
+
   it("passes the bot file's context tools into the task, never into a close run's (ADR 0119 slice 3c)", () => {
     const base = parts();
     const withTools = parts({

@@ -279,6 +279,9 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         providers: [provider],
         input: start.input,
         evidenceIds: start.evidenceIds,
+        ...(start.approvedOptionFolder !== undefined
+          ? { approvedOptionFolder: start.approvedOptionFolder }
+          : {}),
         ...(withImages
           ? {
               images: (start.images ?? []).map((image) => ({

@@ -45,6 +45,7 @@
 // record until its own deadline (activeDeadlineSeconds), its token expires on its own, and the
 // stall check reports the run. Nothing the agent does can move the item, since the move was never
 // written.
+import { isOptionFolder } from "../../src/core/option-folders.ts";
 import { createBuilderRuns } from "../../src/core/builder-runs.ts";
 import { createCouncil } from "../../src/core/council.ts";
 import {
@@ -237,6 +238,13 @@ export async function startRun(
           taskType: taskType ?? deps.taskTypes.roles[input.role].default,
           contracts: deps.contracts,
         });
+  // The option Didi approved, once recorded (D-242, D-243 rule 3): named in the Designer's input,
+  // and its folder in the task file, so the wrapper removes the other option folders before the
+  // pull request (D-515). A close run gets neither.
+  const approved =
+    input.role === "designer" && !close
+      ? await approvedOptionRecord(deps.store, node.id)
+      : null;
   const text = close
     ? close.input
     : council
@@ -260,7 +268,7 @@ export async function startRun(
               // once one is recorded (D-242, D-243 rule 3).
               ...(input.role === "designer"
                 ? {
-                    approvedOption: await approvedOptionRecord(deps.store, node.id),
+                    approvedOption: approved,
                     state: {
                       name: node.state,
                       label: Object.hasOwn(deps.contracts.states, node.state)
@@ -299,6 +307,10 @@ export async function startRun(
       input: text,
       branch,
       evidenceIds,
+      // A folder of another shape is left out: the task file's check would refuse the run.
+      ...(approved && isOptionFolder(approved.path)
+        ? { approvedOptionFolder: approved.path }
+        : {}),
       capacity,
       stateApiToken,
       ...(council
