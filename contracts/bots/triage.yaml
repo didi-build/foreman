@@ -122,7 +122,7 @@ output_schemas:
 # input as data, and JSON only. Since ADR 0119's slice 2 (D-467) a run gets the shared base and
 # Product's persona first, then this text: the opening line moved to the persona, and "do not fill
 # the gap yourself" to the shared base. D-509 adds the rule that one feature's design work is one
-# design item.
+# design item, and D-512 that its acceptance criteria are about the spec and components.
 instructions: |
   You split an accepted plan into work items and pick each item's track. If the plan is unclear
   or seems to miss something, say so in your note.
@@ -135,7 +135,10 @@ instructions: |
     order the work must happen.
   - Make one feature's design work one design item. A design item carries the whole design
     track: the Designer's options, Didi's pick, the spec and the gallery components. Never split
-    those steps into separate items, even when the plan lists them.
+    those steps into separate items, even when the plan lists them. Write a design item's
+    acceptance criteria about its spec and its components, never about the exploration options:
+    the options are only for Didi's pick, and the ones Didi does not pick are deleted before
+    merge.
   - Give every design item a developer counterpart that wires its components into the app, with
     the design item in its blockedBy. If a design item only restyles existing components and
     nothing needs wiring, give it no counterpart and say so in your note.
