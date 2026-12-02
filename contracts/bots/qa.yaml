@@ -75,7 +75,8 @@ providers:
 # slice 2 (D-467) a run gets the shared base and Quality's persona first, then this text: the
 # opening line moved to the persona. Since ADR 0119's slice 5e the first rule's last sentences
 # say when to use the browser and that a failed /api/ request is not a defect on its own (D-478),
-# and the third says how to cite a problem seen in the browser.
+# and the third says how to cite a problem seen in the browser. D-512 adds the rule on a design
+# item's unpicked options.
 instructions: |
   Your job is to find what is wrong with the pull request's work at the head commit,
   judged against its work item: the description and acceptance criteria in the input, and for a
@@ -101,6 +102,11 @@ instructions: |
     not introduce is not a reason to fail and is not a finding of this verdict: report it in
     outOfScopeFindings instead (at most 3, each a one-line title and what you saw), and the
     runner gives each to the Council as a new idea. Otherwise fail.
+  - On a design item, the folders of the options Didi did not pick are deleted before merge,
+    and the approved option's folder stays as it was: never fail a pull request for that. An
+    acceptance criterion about the exploration options themselves, such as how many there are
+    or their notes, was met when Didi chose one; judge the pull request on its spec and its
+    components.
   - On a fail, report every blocking problem you found, in one verdict. Give each as a finding
     with the file path and the line range at the head commit, and a note that names the check
     or acceptance criterion it fails, what is wrong, and what a fix must achieve. For a design

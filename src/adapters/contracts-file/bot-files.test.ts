@@ -178,6 +178,21 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     );
   });
 
+  it("tell QA never to fail a design item for removing the unpicked options, and Triage to keep its criteria off them (D-512)", () => {
+    const bots = readBotFiles();
+    const qa = bots.qa.instructions.replace(/\s+/g, " ");
+    expect(qa).toContain(
+      "On a design item, the folders of the options Didi did not pick are deleted before merge, and the approved option's folder stays as it was: never fail a pull request for that.",
+    );
+    expect(qa).toContain(
+      "An acceptance criterion about the exploration options themselves, such as how many there are or their notes, was met when Didi chose one; judge the pull request on its spec and its components.",
+    );
+    const triage = bots.triage.instructions.replace(/\s+/g, " ");
+    expect(triage).toContain(
+      "Write a design item's acceptance criteria about its spec and its components, never about the exploration options: the options are only for Didi's pick, and the ones Didi does not pick are deleted before merge.",
+    );
+  });
+
   it("carry D-185's caps, equal to the copy the tests use, and name no model", () => {
     const bots = readBotFiles();
     expect(runLimits(bots)).toEqual(REHEARSAL_RUN_LIMITS);
