@@ -495,8 +495,8 @@ describe("a builder run that failed or timed out (unit, P-03, D-413, O-142)", ()
       counted: false,
       reason: "not_started",
     });
-    const qa = await t.ended(node.id, "qa", "fail");
-    expect(await t.failures.runFailed(qa.id)).toEqual({
+    const council = await t.ended(node.id, "council", "fail");
+    expect(await t.failures.runFailed(council.id)).toEqual({
       counted: false,
       reason: "not_a_builder_run",
     });
@@ -506,6 +506,48 @@ describe("a builder run that failed or timed out (unit, P-03, D-413, O-142)", ()
     });
     expect(await t.counters(node.id)).toEqual({ failure: 0, qaRound: 0 });
     expect(await t.failureRows(node.id)).toEqual([]);
+  });
+
+  it("counts a QA run that started and failed or timed out the same way, and not one that never started (D-516)", async () => {
+    const t = await setup();
+    const node = await t.node("in_qa_review", { ownerRole: "qa" });
+    const first = await t.ended(node.id, "qa", "fail");
+    expect(await t.failures.runFailed(first.id)).toEqual({
+      counted: true,
+      failures: 1,
+    });
+    expect(await t.failures.runFailed(first.id)).toEqual({
+      counted: "already_counted",
+      failures: 1,
+    });
+    expect((await t.failureRows(node.id))[0]).toMatchObject({
+      runId: first.id,
+      ref: failureCountKey("run_failed", first.id),
+      payload: { cause: "run_failed", outcome: "fail" },
+    });
+    const neverStarted = await t.ended(node.id, "qa", "fail", { started: false });
+    expect(await t.failures.runFailed(neverStarted.id)).toEqual({
+      counted: false,
+      reason: "not_started",
+    });
+    const cancelled = await t.ended(node.id, "qa", "cancelled");
+    expect(await t.failures.runFailed(cancelled.id)).toEqual({
+      counted: false,
+      reason: "not_a_failed_run",
+    });
+    const second = await t.ended(node.id, "qa", "timeout");
+    expect(await t.failures.runFailed(second.id)).toMatchObject({ failures: 2 });
+    const third = await t.ended(node.id, "qa", "fail");
+    expect(await t.failures.runFailed(third.id)).toMatchObject({
+      counted: true,
+      failures: 3,
+      escalation: { outcome: "applied", toState: "escalated_to_council" },
+    });
+    expect((await t.transitions(node.id)).at(-1)).toMatchObject({
+      fromState: "in_qa_review",
+      toState: "escalated_to_council",
+      triggerRef: `run_failed:${third.id}`,
+    });
   });
 
   it("counts nothing in dry run or under the kill switch", async () => {

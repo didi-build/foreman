@@ -207,6 +207,11 @@ export interface DispatchPlan {
   resumeAt?: Date | null;
   /** The dry-run transition of the dispatch move, when one was planned. */
   transition?: MovePlan;
+  /**
+   * QA's dispatch only: its failed runs on the head (D-516), which the live step counts toward
+   * `failure` before it starts the run (flows/lib/reconcile-steps.ts).
+   */
+  failedRunIds?: string[];
 }
 
 /** A ready node that was already ready one interval ago and still has no run (section 2.5 step 3). */
@@ -455,7 +460,12 @@ function createPlanner(deps: ReconcileDeps, live: boolean) {
   async function planDispatch(
     node: Node,
     role: AgentRole,
-    qa?: { prNumber: number; headSha: string; taskType: string | null },
+    qa?: {
+      prNumber: number;
+      headSha: string;
+      taskType: string | null;
+      failedRunIds?: string[];
+    },
   ): Promise<DispatchPlan> {
     const plan: DispatchPlan = {
       nodeId: node.id,
@@ -475,7 +485,11 @@ function createPlanner(deps: ReconcileDeps, live: boolean) {
     const result = await runs.planDispatch(request, planned);
     if (!result.admitted) return { ...plan, outcome: "refused", reason: result.reason };
     planned.push(result.run);
-    return { ...plan, run: result.run };
+    return {
+      ...plan,
+      run: result.run,
+      ...(qa?.failedRunIds ? { failedRunIds: [...qa.failedRunIds] } : {}),
+    };
   }
 
   /** Step 4 for one node: each advance move, then the dispatch of the next state's owner (QA). */

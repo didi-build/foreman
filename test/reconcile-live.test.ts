@@ -311,17 +311,32 @@ async function inReview(
 async function qaRan(
   f: ReconcileFixture,
   nodeId: string,
-  outcome: "success" | "fail" | "cancelled" = "success",
+  outcome: "success" | "fail" | "timeout" | "cancelled" = "success",
   taskType = "qa:review",
 ) {
+  // The handle first, as the runner records a start: the store takes none for an ended run.
   const run = await f.run(nodeId, "qa", 30, {
     headSha: HEAD,
     prNumber: REVIEW_PR,
     taskType,
-    endedAt: f.clock.now(),
-    outcome,
   });
   await f.store.setRunHandle(run.id, { runtime: "fake", runId: run.id });
+  await f.store.endRun(run.id, {
+    endedAt: f.clock.now(),
+    outcome,
+    turns: 5,
+    minutes: 10,
+    costUsd: 0.2,
+    tokens: null,
+    transcriptRef: null,
+    usageExhaustedCause: null,
+    retryAfterSeconds: null,
+    serviceTierServed: null,
+    capacityRetries: null,
+    capacityWaitSeconds: null,
+    firstTokenMs: null,
+    reportedCostUsd: null,
+  });
   return run;
 }
 
@@ -338,8 +353,8 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       headSha: HEAD,
       taskType: null,
     });
-    // A start that failed before it began does not count; a run that reached QA does, whatever
-    // its end, a run the kill switch cancelled included.
+    // A start that failed before it began does not count; a run that reached QA does, a run the
+    // kill switch cancelled included, unless it failed or timed out (D-516, next test).
     await f.run(node.id, "qa", 20, {
       headSha: HEAD,
       prNumber: REVIEW_PR,
@@ -348,6 +363,44 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
     });
     expect((await ready.qaCheck(node.id)).due).toBe(true);
     await qaRan(f, node.id, "cancelled");
+    expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
+  });
+
+  it("is due again after a QA run that started and failed or timed out, naming each such run for its count (D-516)", async () => {
+    const f = await createReconcileFixture();
+    const node = await inReview(f, { track: "design" });
+    const ready = createReadyRuns(f.deps);
+    const failed = await qaRan(f, node.id, "fail");
+    expect(await ready.qaCheck(node.id)).toEqual({
+      due: true,
+      nodeId: node.id,
+      role: "qa",
+      prNumber: REVIEW_PR,
+      headSha: HEAD,
+      taskType: null,
+      failedRunIds: [failed.id],
+    });
+    const timedOut = await qaRan(f, node.id, "timeout");
+    expect(await ready.qaCheck(node.id)).toMatchObject({
+      due: true,
+      taskType: null,
+      failedRunIds: [failed.id, timedOut.id],
+    });
+    // The review that then passes counts; the visual comparison that fails is due again too.
+    const review = await qaRan(f, node.id);
+    await f.evidence(
+      node.id,
+      "qa_verdict",
+      { verdict: "pass", findings: [], evidenceIds: [] },
+      { commitSha: HEAD, runId: review.id },
+    );
+    const visual = await qaRan(f, node.id, "fail", "qa:visual");
+    expect(await ready.qaCheck(node.id)).toMatchObject({
+      due: true,
+      taskType: "qa:visual",
+      failedRunIds: [failed.id, timedOut.id, visual.id],
+    });
+    await qaRan(f, node.id, "success", "qa:visual");
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
   });
 
