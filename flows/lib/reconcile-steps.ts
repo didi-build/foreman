@@ -12,7 +12,9 @@
 //    plan's role, so admission decides again under its lock and the start records the dispatch
 //    move. So does QA's run on each node in review the plan admitted (N-80, O-104), on the plan's
 //    pull request and head commit with its task type (the review, or the visual comparison); it
-//    records no move. A node no longer in the state the plan saw is not started
+//    records no move. QA's runs on that head that started and failed or timed out count toward
+//    `failure` first, once each (D-516), so the threshold escalates the item and nothing starts.
+//    A node no longer in the state the plan saw is not started
 //    (`state_changed`). A run the plan's admission refused (a limit, no route) is reported with its
 //    reason. The plan's other dispatches, a builder's fix round or a builder's or Triage run
 //    resumed after `usage_exhausted`, stay with the passes that already take them live (the
@@ -30,6 +32,7 @@
 // path, so a switch turned on during the pass stops what is left of it. The steps run inside the
 // reconcile flow's own run and add no Windmill run (D-164).
 import { ADVANCE_ACTOR, ADVANCE_TRIGGER } from "../../src/core/advances.ts";
+import { createFailures } from "../../src/core/failures.ts";
 import { createLibrary, type TransitionOutcome } from "../../src/core/library.ts";
 import { createReadyRuns } from "../../src/core/ready-runs.ts";
 import {
@@ -127,6 +130,12 @@ function createSteps(deps: FlowDeps) {
   /** Starts a run the plan admitted, while the node is still in `state`. */
   async function start(plan: DispatchPlan, state: string): Promise<StepStart> {
     const role = plan.role;
+    // D-516: QA's failed runs on the head count toward `failure` first, once per run. At the
+    // threshold the count escalates the item, which then is no longer in `state`.
+    if (role === "qa") {
+      const failures = createFailures(deps);
+      for (const runId of plan.failedRunIds ?? []) await failures.runFailed(runId);
+    }
     const node = await deps.store.getNode(plan.nodeId);
     if (!role || !node || node.state !== state) return { outcome: "state_changed" };
     try {

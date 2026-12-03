@@ -21,14 +21,17 @@
 // runs on a head come in a fixed order, one at a time since admission allows one active run per
 // item: the review first (task type `qa:review`), then on the design track, once the review's
 // verdict on the head is a pass, the visual comparison (`qa:visual`, D-242). A run counts as QA
-// having run unless it never started (it ended `fail` with no handle, ./failures.ts) or it is the
-// node's latest run, queued after `usage_exhausted`, which goes on once its wait has passed. A run
-// the kill switch cancelled counts, as for a builder run: nothing restarts on its own. The second
+// having run unless it never started (it ended `fail` with no handle, ./failures.ts), it is the
+// node's latest run, queued after `usage_exhausted`, which goes on once its wait has passed, or it
+// started and ended `fail` or `timeout` (D-516): it left no review the runner kept, so QA runs
+// again, and the check names each such run (`failedRunIds`) for the caller to count toward
+// `failure` first, which escalates at the threshold. A run the kill switch cancelled counts, as
+// before: nothing restarts on its own. The second
 // visual run after a `cannot_tell` stays `visualRerunCheck`'s (./visual-comparison.ts). The run-end
 // flow asks it after a builder's or QA's run ends, and the pass's dispatch step plans it as the
 // safety net, in both modes.
 import type { Contracts, GuardRegistry, TransitionContract } from "./contracts.ts";
-import { failedStart } from "./failures.ts";
+import { FAILED_RUN_OUTCOMES, failedStart } from "./failures.ts";
 import { latest, readCiRun, readQaVerdict } from "./guards/evidence.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
 import { DISPATCH_GUARD } from "./run-start.ts";
@@ -113,6 +116,11 @@ export type QaRunCheck =
       headSha: string;
       /** Null for the review (`qa:review`), or `qa:visual` for the visual comparison. */
       taskType: string | null;
+      /**
+       * QA's runs on the head that started and ended `fail` or `timeout` (D-516): each counts
+       * toward `failure` before QA runs again (`runFailed`, ./failures.ts). Left out when none.
+       */
+      failedRunIds?: string[];
     }
   | {
       due: false;
@@ -224,10 +232,17 @@ export function createReadyRuns(options: ReadyRunsOptions) {
     }
     const queued = await runs.queuedDispatch(nodeId);
     const ran = [];
+    const failedRunIds: string[] = [];
     for (const run of nodeRuns) {
       if (run.bot !== "qa" || run.headSha !== headSha || run.prNumber !== ci.pr)
         continue;
       if (run.id === queued?.runId || (await failedStart(store, run))) continue;
+      // A run that started and failed or timed out left no review the runner kept (a verdict the
+      // image refused, say): QA runs again on the head, each failed run counted first (D-516).
+      if (FAILED_RUN_OUTCOMES.includes(run.outcome)) {
+        failedRunIds.push(run.id);
+        continue;
+      }
       ran.push(run);
     }
     let taskType: string | null | undefined;
@@ -257,7 +272,15 @@ export function createReadyRuns(options: ReadyRunsOptions) {
         resumeAt: queued.resumeAt,
       };
     }
-    return { due: true, nodeId, role: "qa", prNumber: ci.pr, headSha, taskType };
+    return {
+      due: true,
+      nodeId,
+      role: "qa",
+      prNumber: ci.pr,
+      headSha,
+      taskType,
+      ...(failedRunIds.length > 0 ? { failedRunIds } : {}),
+    };
   }
 
   return {

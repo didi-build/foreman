@@ -24,6 +24,7 @@
 // The freed slot (`startFreedSlots`, settles N-81): once a run's end is recorded, the slot it held
 // is free, so the run-end flow starts the first runs of the run's project's ready items, in the
 // pass's order (the store's node order), each through admission, so as many start as now fit.
+import { createFailures, type FailureCount } from "../../src/core/failures.ts";
 import { createReadyRuns } from "../../src/core/ready-runs.ts";
 import type { StagingResult } from "../../src/core/staging.ts";
 import type { AgentRole } from "../../src/core/store.ts";
@@ -96,14 +97,21 @@ export interface QaRunStart {
   taskType: string | null;
   prNumber: number;
   headSha: string;
-  /** The dispatch's result, or `start_failed` when it threw, with its error's kind and step (D-384). */
+  /** QA's failed runs on the head, each counted toward `failure` before the start (D-516). */
+  failureCounts?: FailureCount[];
+  /**
+   * The dispatch's result, or `start_failed` when it threw, with its error's kind and step (D-384).
+   * `not_started` with the check's reason when a count escalated the item (D-516).
+   */
   result: StartRunResult | StartFailed;
 }
 
 /**
  * Starts QA's next run on each given node in review whose run is due now (once per node, in the
  * given order). Nodes with nothing due are left out, and so is everything while a switch holds the
- * runner.
+ * runner. QA's runs on the head that started and failed or timed out count toward `failure` first,
+ * once each, and the check is asked again, so the count that reaches the threshold escalates the
+ * item and starts nothing (D-516).
  */
 export async function startQaRuns(
   deps: FlowDeps,
@@ -113,8 +121,32 @@ export async function startQaRuns(
   const ready = createReadyRuns(deps);
   const started: QaRunStart[] = [];
   for (const nodeId of new Set(nodeIds)) {
-    const check = await ready.qaCheck(nodeId);
-    if (!check.due) continue;
+    const first = await ready.qaCheck(nodeId);
+    if (!first.due) continue;
+    let check = first;
+    let failureCounts: FailureCount[] | undefined;
+    if (first.failedRunIds) {
+      // D-516: each QA run that started and failed on the head counts once before QA runs again.
+      // At the threshold the count escalates the item, and the check, asked again, finds nothing.
+      const failures = createFailures(deps);
+      failureCounts = [];
+      for (const runId of first.failedRunIds) {
+        failureCounts.push(await failures.runFailed(runId));
+      }
+      const again = await ready.qaCheck(nodeId);
+      if (!again.due) {
+        started.push({
+          nodeId,
+          taskType: first.taskType,
+          prNumber: first.prNumber,
+          headSha: first.headSha,
+          failureCounts,
+          result: { outcome: "not_started", reason: again.reason, failedGuards: [] },
+        });
+        continue;
+      }
+      check = again;
+    }
     const { prNumber, headSha, taskType } = check;
     let result: QaRunStart["result"];
     try {
@@ -130,7 +162,14 @@ export async function startQaRuns(
       // as QA having run, so the next trigger or pass tries again.
       result = startFailed(error);
     }
-    started.push({ nodeId, taskType, prNumber, headSha, result });
+    started.push({
+      nodeId,
+      taskType,
+      prNumber,
+      headSha,
+      ...(failureCounts ? { failureCounts } : {}),
+      result,
+    });
   }
   return started;
 }
