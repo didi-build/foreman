@@ -37,6 +37,11 @@
 // `spend` is what the run has used so far, shared by every loop of the run, so the turn, dollar
 // and minute limits and the Flex capacity retries hold for the whole run (D-490), and each loop's
 // result reports the run's totals.
+//
+// A second try (D-517). With `checkAnswer`, the answer the run would end with is checked first.
+// The first answer that breaks a rule goes back to the model in the same conversation, once, with
+// the rule it broke (`retrySentence`, the sentence a Council chair's second try hears, D-496), and
+// the model answers again within the run's limits. Without it every request is today's.
 import Anthropic from "@anthropic-ai/sdk";
 
 import type { RunTokens } from "../../core/runs.ts";
@@ -125,6 +130,15 @@ export interface LoopOptions {
   turn?: string;
   /** What the run has used so far, when several loops make one run. Unset: this loop's own. */
   spend?: RunSpend;
+  /**
+   * Checks the answer the run would end with (D-517): the rule it breaks, as a fixed sentence
+   * that names a field or a limit and never a value, or null when it can be used. The first
+   * answer that breaks one goes back to the model once, as `retrySentence(problem)`, while the
+   * run has a turn and money left, and the model answers again under the same limits. The answer
+   * after that ends the run whatever its check says, and the caller decides on it, as without a
+   * check. QA's verdict check uses it (./image.ts).
+   */
+  checkAnswer?: (answer: string) => string | null;
 }
 
 /**
@@ -191,6 +205,16 @@ export const LOOP_ERRORS = {
 /** The tool a run in tool mode ends with (O-152). */
 export const ANSWER_TOOL = "answer";
 
+/**
+ * What a second try hears about the first answer (D-496, D-517): the rule it broke, a fixed
+ * phrase. A Council chair's second try (./discussion-turns.ts) and QA's (`checkAnswer`) both.
+ */
+export const retrySentence = (problem: string): string =>
+  `Your last answer could not be used: ${problem}. Answer again, following the schema.`;
+
+/** The result a call of the answer's reply gets when the answer goes back for a second try. */
+export const NOT_RUN_WITH_ANSWER = "not run: the answer came in the same reply";
+
 /** Whether the answer comes through the answer tool: tool mode, with a schema to give it. */
 const answersByTool = (
   options: Pick<LoopOptions, "answerVia" | "outputSchema">,
@@ -219,6 +243,34 @@ function answerOf(message: Anthropic.Message): string | undefined {
     (block) => block.type === "tool_use" && block.name === ANSWER_TOOL,
   );
   return call?.type === "tool_use" ? JSON.stringify(call.input) : undefined;
+}
+
+/**
+ * The message that sends an answer back for its second try (D-517). In tool mode every call of
+ * the reply needs its result: the answer's is the retry sentence, as an error, and no other call
+ * of that reply is run. In schema mode the sentence follows as plain text.
+ */
+function retryMessage(
+  reply: Anthropic.Message,
+  problem: string,
+): Anthropic.MessageParam {
+  const results: Anthropic.ToolResultBlockParam[] = reply.content.flatMap((block) =>
+    block.type === "tool_use"
+      ? [
+          {
+            type: "tool_result" as const,
+            tool_use_id: block.id,
+            content:
+              block.name === ANSWER_TOOL ? retrySentence(problem) : NOT_RUN_WITH_ANSWER,
+            is_error: true,
+          },
+        ]
+      : [],
+  );
+  return {
+    role: "user",
+    content: results.length > 0 ? results : retrySentence(problem),
+  };
 }
 
 /**
@@ -323,6 +375,7 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
     { role: "user", content: firstMessage(options) },
   ];
   let lastText = "";
+  let triedAgain = false;
 
   const end = (
     status: AgentResult["status"],
@@ -331,6 +384,21 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
   ): LoopEnd => ({
     result: spentResult(spend, status, lastText, errorText, providerError),
   });
+
+  /**
+   * Sends the answer back for its one second try when it breaks its check and the run has a turn
+   * and money left (D-517), and says whether it did. A run at a limit ends with the answer.
+   */
+  function sentBack(reply: Anthropic.Message, answer: string): boolean {
+    if (!options.checkAnswer || triedAgain) return false;
+    if (spend.turns >= options.maxTurns || spend.costUsd >= options.maxUsd)
+      return false;
+    const problem = options.checkAnswer(answer);
+    if (problem === null) return false;
+    triedAgain = true;
+    messages.push(retryMessage(reply, problem));
+    return true;
+  }
 
   /** Waits before a retry if this rejection may be retried, and says whether it did. */
   async function waitedForCapacity(
@@ -387,6 +455,7 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
     // A reply cut at the output limit or refused ends as it would without it.
     const answer = answersByTool(options) ? answerOf(response) : undefined;
     if (answer !== undefined && ANSWERED.includes(response.stop_reason)) {
+      if (sentBack(response, answer)) continue;
       lastText = answer;
       return end("success");
     }
@@ -394,6 +463,7 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
     switch (response.stop_reason) {
       case "end_turn":
       case "stop_sequence":
+        if (sentBack(response, lastText)) continue;
         return end("success");
       case "pause_turn":
         continue;

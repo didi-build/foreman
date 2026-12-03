@@ -2,6 +2,10 @@
 // built as the images build them, and made-up text that must not be kept.
 import { describe, expect, it } from "vitest";
 import { DISCUSSION_ERRORS } from "../../agent-images/claude-api/discussion.ts";
+import {
+  VERDICT_PROBLEM_SENTENCES,
+  parseVerdict,
+} from "../../agent-images/claude-api/verdict.ts";
 import { FINISH_FAILURES } from "../../agent-images/opencode/finish.ts";
 import { CEILING_MESSAGE, REJECTED_CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 import { readConfig, text } from "../../service-kit/config.ts";
@@ -75,6 +79,51 @@ describe("a failed run's cause (unit: run-failure.ts, D-385)", () => {
     expect(fixedRunError("the verdict is unusable: made-up problem")).toBe(
       "the verdict is unusable",
     );
+  });
+
+  it.each(VERDICT_PROBLEM_SENTENCES)(
+    "keeps whole the unusable verdict that names the check's rule %j (D-517)",
+    (problem) => {
+      const sentence = `the verdict is unusable: ${problem}`;
+      expect(fixedRunError(sentence)).toBe(sentence);
+    },
+  );
+
+  it("names every rule the verdict check gives, built as the check builds them (D-517)", () => {
+    const supplied = ["e-1"];
+    const problemOf = (value: unknown) => {
+      const parsed = parseVerdict(
+        typeof value === "string" ? value : JSON.stringify(value),
+        supplied,
+      );
+      return "problem" in parsed ? parsed.problem : null;
+    };
+    const ok = { verdict: "fail", findings: [], evidenceIds: [] };
+    const problems = [
+      problemOf("not json"),
+      problemOf([]),
+      problemOf({ ...ok, verdict: "maybe" }),
+      problemOf({ ...ok, findings: {} }),
+      problemOf({ ...ok, findings: [{ path: "a.ts" }] }),
+      problemOf({ ...ok, evidenceIds: "e-1" }),
+      problemOf({ ...ok, evidenceIds: ["e-2"] }),
+      problemOf({ ...ok, verdict: "pass" }),
+      problemOf({ ...ok, outOfScopeFindings: {} }),
+      problemOf({ ...ok, outOfScopeFindings: [{ title: "t" }] }),
+      problemOf({ ...ok, outOfScopeFindings: [{ title: "a\nb", detail: "d" }] }),
+      problemOf({ ...ok, outOfScopeFindings: [{ title: "t", detail: "" }] }),
+    ];
+    expect(new Set(problems)).toEqual(new Set(VERDICT_PROBLEM_SENTENCES));
+  });
+
+  it("keeps only the start of an unusable verdict whose rule is not the check's own sentence", () => {
+    for (const text of [
+      "the verdict is unusable: a pass must cite the runner's evidence e-1",
+      "the verdict is unusable: the verdict is not JSON\nand more",
+      "the verdict is unusable: THE VERDICT IS NOT JSON",
+    ]) {
+      expect(fixedRunError(text)).toBe("the verdict is unusable");
+    }
   });
 
   it.each([

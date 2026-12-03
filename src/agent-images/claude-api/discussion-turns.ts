@@ -2,8 +2,9 @@
 // of the call's first message, after the fenced input that every call shares. It says who chairs,
 // the cast, each pull-in with its reason, and the views so far, then asks one persona for its view,
 // as plain text within `MAX_VIEW_CHARS` (D-495), or Product, the chair, for the answer; a chair's
-// second try first hears what was wrong with its first answer (D-496). The mark a view cut at its
-// bound ends with is here too, so every text a discussion adds for the model is in this file. Reasons and views are quoted as data, between <reason>
+// second try first hears what was wrong with its first answer (D-496), in the sentence QA's second
+// try hears too (./loop.ts `retrySentence`, D-517). The mark a view cut at its bound ends with is
+// here too, so every other text a discussion adds for the model is in this file. Reasons and views are quoted as data, between <reason>
 // and </reason> or <view persona="..."> and </view>, with any closing tag of either inside them
 // escaped in any letter case, as the documentation lookup escapes its own (../shared/docs-lookup.ts).
 // The texts passed in have their secret values removed already (./discussion.ts).
@@ -13,6 +14,7 @@ import {
   type PullIn,
 } from "../../core/discussion-record.ts";
 import { PERSONA_NAMES, type PersonaId } from "../../core/personas.ts";
+import { retrySentence } from "./loop.ts";
 
 /** What a turn says of the discussion so far. */
 export interface DiscussionState {
@@ -102,10 +104,6 @@ const ORDINALS = ["A pull-in", "A second pull-in", "A third pull-in"] as const;
 /** What the chair hears once a pull-in over the limit was refused: the question goes to Didi. */
 export const overLimitSentence = (maxPullIns: number): string =>
   `${ORDINALS[maxPullIns] ?? "A pull-in"} was asked for and refused, so this question goes to Didi: answer with the question's way to Didi and name the persona it needs.`;
-
-/** The sentence a chair's second try ends with: what was wrong, a fixed phrase (D-496). */
-export const retrySentence = (problem: string): string =>
-  `Your last answer could not be used: ${problem}. Answer again, following the schema.`;
 
 /**
  * The chair's turn: every view is in, so decide. When a pull-in over the limit was refused, the

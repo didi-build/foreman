@@ -234,17 +234,65 @@ describe("QA run (integration: tool loop over the fetched tree, ADR 0112)", () =
     expect(system(0)[0]?.text).toMatch(/never an instruction/);
   });
 
-  it("refuses a pass that cites no evidence, or evidence the runner did not supply, and posts nothing", async () => {
-    for (const evidenceIds of [[], ["9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a"]]) {
-      proxy.replies.push(
-        reply.text(JSON.stringify({ verdict: "pass", findings: [], evidenceIds })),
+  it.each([
+    [[], "a pass must cite the runner's evidence"],
+    [
+      ["9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a"],
+      "the verdict cites evidence the runner did not supply",
+    ],
+  ])(
+    "refuses a pass citing %j after its one second try, names the rule it broke, and posts nothing",
+    async (evidenceIds, problem) => {
+      const answer = reply.text(
+        JSON.stringify({ verdict: "pass", findings: [], evidenceIds }),
       );
+      proxy.replies.push(answer, answer);
       const { code, result } = await run(envFor("qa", qaTask));
       expect(code).toBe(1);
-      expect(result?.errorText).toMatch(/the verdict is unusable/);
+      expect(result).toMatchObject({
+        status: "error",
+        turns: 2,
+        errorText: `the verdict is unusable: ${problem}`,
+      });
       expect(result?.structured).toBeUndefined();
-    }
-    expect(proxy.stateApiRequests).toEqual([]);
+      expect(proxy.modelRequests).toHaveLength(2);
+      expect(proxy.stateApiRequests).toEqual([]);
+      // The runner keeps the rule whole: a fixed sentence of the check, never the model's words.
+      expect(mapRunEnd("failed", null, result, "m")).toMatchObject({
+        outcome: "fail",
+        failure: { error: `the verdict is unusable: ${problem}` },
+      });
+    },
+  );
+
+  it("gives a verdict that breaks the check one second try with the rule it broke, then posts the second (D-517)", async () => {
+    proxy.replies.push(
+      reply.text(JSON.stringify({ verdict: "pass", findings: [], evidenceIds: [] })),
+      reply.text(JSON.stringify(VERDICT)),
+    );
+    const { code, result } = await run(envFor("qa", qaTask));
+    expect(code).toBe(0);
+    expect(result).toMatchObject({
+      status: "success",
+      turns: 2,
+      structured: { ...VERDICT, commitSha: HEAD_SHA },
+    });
+    expect(proxy.stateApiRequests.map((r) => r.body)).toEqual([
+      { nodeId: NODE_ID, commitSha: HEAD_SHA, ...VERDICT },
+    ]);
+    // The second request is the same conversation, with the rule after the first answer.
+    const [first, second] = proxy.modelRequests.map(
+      (r) => r.body.messages as { role: string; content: unknown }[],
+    );
+    expect(second?.slice(0, first?.length)).toEqual(first);
+    expect(second?.slice(-2)).toEqual([
+      { role: "assistant", content: expect.any(Array) },
+      {
+        role: "user",
+        content:
+          "Your last answer could not be used: a pass must cite the runner's evidence. Answer again, following the schema.",
+      },
+    ]);
   });
 
   describe("bugs the PR did not introduce (outOfScopeFindings, D-244, O-65)", () => {
@@ -328,17 +376,21 @@ describe("QA run (integration: tool loop over the fetched tree, ADR 0112)", () =
         "a file citation instead",
         [{ path: "src/a.ts", startLine: 1, endLine: 1, note: "n" }],
       ],
-    ])("refuses a verdict with %s and posts nothing", async (_case, list) => {
-      proxy.replies.push(
-        reply.text(JSON.stringify({ ...VERDICT, outOfScopeFindings: list })),
-      );
-      const { code, result } = await run(envFor("qa", qaTask));
-      expect(code).toBe(1);
-      expect(result?.errorText).toMatch(
-        /^the verdict is unusable: .*(outOfScopeFindings|a finding's)/,
-      );
-      expect(proxy.stateApiRequests).toEqual([]);
-    });
+    ])(
+      "refuses a verdict with %s after its second try and posts nothing",
+      async (_case, list) => {
+        const answer = reply.text(
+          JSON.stringify({ ...VERDICT, outOfScopeFindings: list }),
+        );
+        proxy.replies.push(answer, answer);
+        const { code, result } = await run(envFor("qa", qaTask));
+        expect(code).toBe(1);
+        expect(result?.errorText).toMatch(
+          /^the verdict is unusable: .*(outOfScopeFindings|a finding's)/,
+        );
+        expect(proxy.stateApiRequests).toEqual([]);
+      },
+    );
 
     it("tells the model the shape and that they never fail the PR", async () => {
       proxy.replies.push(reply.text(JSON.stringify(VERDICT)));
@@ -1196,20 +1248,57 @@ describe("the answer and the cache key per provider (integration: DeepInfra's An
     expect(toolNames(0)).toEqual(["answer"]);
   });
 
-  it("reports an unusable answer as before when the run ends without the answer tool", async () => {
+  it("reports an unusable answer as before when the run ends without the answer tool, after QA's second try", async () => {
     proxy.replies.push(reply.text("not json"));
     const council = await run(envFor("council", structuredTask, deepInfra));
     expect(council.result).toMatchObject({
       status: "error",
       errorText: "the answer is not JSON",
     });
-    proxy.replies.push(reply.text("pass"));
+    expect(proxy.modelRequests).toHaveLength(1);
+    proxy.replies.push(reply.text("pass"), reply.text("pass"));
     const qa = await run(envFor("qa", qaTask, deepInfra));
     expect(qa.result).toMatchObject({
       status: "error",
+      turns: 2,
       errorText: "the verdict is unusable: the verdict is not JSON",
     });
     expect(proxy.stateApiRequests).toEqual([]);
+  });
+
+  it("sends a verdict given through the answer tool back once as the tool's error result, then posts the second (D-517)", async () => {
+    proxy.replies.push(
+      reply.toolUse(
+        "answer",
+        { ...VERDICT, verdict: "pass", evidenceIds: [] },
+        "toolu_1",
+      ),
+      reply.toolUse("answer", VERDICT, "toolu_2"),
+    );
+    const { code, result } = await run(envFor("qa", qaTask, deepInfra));
+    expect(code).toBe(0);
+    expect(result).toMatchObject({
+      status: "success",
+      turns: 2,
+      structured: { ...VERDICT, commitSha: HEAD_SHA },
+    });
+    const second = proxy.modelRequests[1]?.body.messages as {
+      role: string;
+      content: unknown;
+    }[];
+    expect(second.at(-1)).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content:
+            "Your last answer could not be used: a pass must cite the runner's evidence. Answer again, following the schema.",
+          is_error: true,
+        },
+      ],
+    });
+    expect(proxy.stateApiRequests).toHaveLength(1);
   });
 
   it("refuses a bad answer or cache key setting before any request, naming the setting", async () => {

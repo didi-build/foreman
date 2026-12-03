@@ -22,6 +22,14 @@ export const MAX_FINDINGS = 3;
 export const MAX_FINDING_TITLE = 120;
 export const MAX_FINDING_DETAIL = 1000;
 
+/** The check's problems: each a fixed sentence that names the field and its bound, never a value. */
+export const OUT_OF_SCOPE_PROBLEMS = {
+  list: `${OUT_OF_SCOPE_FINDINGS} must be a list of at most ${MAX_FINDINGS} items`,
+  shape: `each of ${OUT_OF_SCOPE_FINDINGS} must have title and detail only`,
+  title: `a finding's title must be one line of 1 to ${MAX_FINDING_TITLE} characters`,
+  detail: `a finding's detail must be text of 1 to ${MAX_FINDING_DETAIL} characters`,
+} as const;
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -31,9 +39,7 @@ export function readOutOfScopeFindings(
 ): { findings: OutOfScopeFinding[] } | { problem: string } {
   if (value === undefined) return { findings: [] };
   if (!Array.isArray(value) || value.length > MAX_FINDINGS) {
-    return {
-      problem: `${OUT_OF_SCOPE_FINDINGS} must be a list of at most ${MAX_FINDINGS} items`,
-    };
+    return { problem: OUT_OF_SCOPE_PROBLEMS.list };
   }
   const findings: OutOfScopeFinding[] = [];
   for (const item of value) {
@@ -43,21 +49,15 @@ export function readOutOfScopeFindings(
       typeof item.title !== "string" ||
       typeof item.detail !== "string"
     ) {
-      return {
-        problem: `each of ${OUT_OF_SCOPE_FINDINGS} must have title and detail only`,
-      };
+      return { problem: OUT_OF_SCOPE_PROBLEMS.shape };
     }
     const title = item.title.trim();
     const detail = item.detail.trim();
     if (title === "" || title.length > MAX_FINDING_TITLE || /[\r\n]/.test(title)) {
-      return {
-        problem: `a finding's title must be one line of 1 to ${MAX_FINDING_TITLE} characters`,
-      };
+      return { problem: OUT_OF_SCOPE_PROBLEMS.title };
     }
     if (detail === "" || detail.length > MAX_FINDING_DETAIL) {
-      return {
-        problem: `a finding's detail must be text of 1 to ${MAX_FINDING_DETAIL} characters`,
-      };
+      return { problem: OUT_OF_SCOPE_PROBLEMS.detail };
     }
     findings.push({ title, detail });
   }

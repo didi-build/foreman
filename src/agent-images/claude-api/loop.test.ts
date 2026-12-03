@@ -5,8 +5,10 @@ import { firstRunPrice } from "../../core/routing-testing.ts";
 import { WORKSPACE_TOOLS } from "./files.ts";
 import {
   ANSWER_TOOL,
+  NOT_RUN_WITH_ANSWER,
   buildRequest,
   firstMessage,
+  retrySentence,
   runLoop,
   startSpend,
   type LoopOptions,
@@ -409,5 +411,165 @@ describe("a Council discussion's calls (unit: the turn block and the run's one b
     const third = await runLoop(options({ client, spend, clock, maxUsd: 0.0014 }));
     expect(third.result).toMatchObject({ status: "max_budget", turns: 2 });
     expect(requests).toHaveLength(2);
+  });
+});
+
+describe("one second try for an answer that breaks its check (unit: checkAnswer, D-517)", () => {
+  const PROBLEM = "decision is not split or keep";
+  /** Refuses any decision but split or keep, recording each answer it checked. */
+  function checker() {
+    const checked: string[] = [];
+    return {
+      checked,
+      checkAnswer: (answer: string) => {
+        checked.push(answer);
+        const decision = (JSON.parse(answer) as { decision?: string }).decision;
+        return decision === "split" || decision === "keep" ? null : PROBLEM;
+      },
+    };
+  }
+
+  it("sends nothing more for an answer the check accepts", async () => {
+    const check = checker();
+    const { client, requests } = fakeClient([
+      message([text('{"decision":"keep"}')], "end_turn"),
+    ]);
+    const { result } = await runLoop(
+      options({ client, checkAnswer: check.checkAnswer }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"keep"}',
+    });
+    expect(requests).toHaveLength(1);
+    expect(check.checked).toEqual(['{"decision":"keep"}']);
+  });
+
+  it("in schema mode, sends the rule back as text in the same conversation and ends on the second answer", async () => {
+    const check = checker();
+    const { client, requests } = fakeClient([
+      message([text('{"decision":"maybe"}')], "end_turn"),
+      message([text('{"decision":"split"}')], "end_turn"),
+    ]);
+    const { result } = await runLoop(
+      options({ client, checkAnswer: check.checkAnswer }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"split"}',
+      turns: 2,
+    });
+    expect(requests[1]?.messages).toEqual([
+      ...(requests[0]?.messages ?? []),
+      { role: "assistant", content: [text('{"decision":"maybe"}')] },
+      { role: "user", content: retrySentence(PROBLEM) },
+    ]);
+    expect(retrySentence(PROBLEM)).toBe(
+      "Your last answer could not be used: decision is not split or keep. Answer again, following the schema.",
+    );
+  });
+
+  it("in tool mode, answers every call of the reply, the answer's with the rule as an error, and runs none", async () => {
+    const check = checker();
+    const tools = toolRecorder();
+    const { client, requests } = fakeClient([
+      message(
+        [
+          toolUse("read_file", { path: "src/a.ts" }, "toolu_1"),
+          toolUse(ANSWER_TOOL, { decision: "maybe" }, "toolu_2"),
+        ],
+        "tool_use",
+      ),
+      message([toolUse(ANSWER_TOOL, { decision: "keep" }, "toolu_3")], "tool_use"),
+    ]);
+    const { result } = await runLoop(
+      options({
+        client,
+        answerVia: "tool",
+        runTool: tools.runTool,
+        checkAnswer: check.checkAnswer,
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"keep"}',
+      turns: 2,
+    });
+    expect(tools.ran).toEqual([]);
+    expect(requests[1]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content: NOT_RUN_WITH_ANSWER,
+          is_error: true,
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_2",
+          content: retrySentence(PROBLEM),
+          is_error: true,
+        },
+      ],
+    });
+  });
+
+  it("gives one second try only: the answer after it ends the run, and the caller decides on it", async () => {
+    const check = checker();
+    const { client, requests } = fakeClient([
+      message([text('{"decision":"maybe"}')], "end_turn"),
+      message([toolUse("read_file", { path: "src/a.ts" }, "toolu_1")], "tool_use"),
+      message([text('{"decision":"perhaps"}')], "end_turn"),
+    ]);
+    const tools = toolRecorder();
+    const { result } = await runLoop(
+      options({ client, runTool: tools.runTool, checkAnswer: check.checkAnswer }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"perhaps"}',
+      turns: 3,
+    });
+    // The model may read again before it answers; the second answer is not checked again.
+    expect(tools.ran).toHaveLength(1);
+    expect(requests).toHaveLength(3);
+    expect(check.checked).toEqual(['{"decision":"maybe"}']);
+  });
+
+  it("gives no second try at the turn or dollar limit, so the run ends with the answer the caller refuses", async () => {
+    for (const limits of [{ maxTurns: 1 }, { maxUsd: 0.0007 }]) {
+      const check = checker();
+      const { client, requests } = fakeClient([
+        message([text('{"decision":"maybe"}')], "end_turn"),
+      ]);
+      const { result } = await runLoop(
+        options({ client, ...limits, checkAnswer: check.checkAnswer }),
+      );
+      expect(result).toMatchObject({
+        status: "success",
+        finalText: '{"decision":"maybe"}',
+        turns: 1,
+      });
+      expect(requests).toHaveLength(1);
+    }
+  });
+
+  it("holds the run's limits on the second try", async () => {
+    const check = checker();
+    const { client } = fakeClient([
+      message([text('{"decision":"maybe"}')], "end_turn"),
+      message([toolUse("read_file", { path: "src/a.ts" }, "toolu_1")], "tool_use"),
+    ]);
+    const tools = toolRecorder();
+    const { result } = await runLoop(
+      options({
+        client,
+        maxTurns: 2,
+        runTool: tools.runTool,
+        checkAnswer: check.checkAnswer,
+      }),
+    );
+    expect(result).toMatchObject({ status: "max_turns", turns: 2 });
   });
 });

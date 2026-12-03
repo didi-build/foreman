@@ -7,6 +7,7 @@
 // `findings`; the runner submits each as a new idea for the Council.
 import {
   OUT_OF_SCOPE_FINDINGS,
+  OUT_OF_SCOPE_PROBLEMS,
   readOutOfScopeFindings,
   type OutOfScopeFinding,
 } from "../../core/out-of-scope-findings.ts";
@@ -67,6 +68,27 @@ export const VERDICT_SCHEMA: Record<string, unknown> = {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** The check's own problems: each a fixed sentence that names a field or a rule, never a value. */
+export const VERDICT_PROBLEMS = {
+  notJson: "the verdict is not JSON",
+  notObject: "the verdict is not an object",
+  verdict: "verdict is not pass or fail",
+  findings: "findings is not a list of at most 200 items",
+  finding: "a finding needs a path, a note and a line range from line 1",
+  evidenceIds: "evidenceIds is not a list",
+  unsupplied: "the verdict cites evidence the runner did not supply",
+  uncitedPass: "a pass must cite the runner's evidence",
+} as const;
+
+/**
+ * Every problem the check can give, its own and the out-of-scope findings' check's: the runner
+ * keeps one of them whole in a failed run's cause (D-517, src/adapters/agent-runtime/run-failure.ts).
+ */
+export const VERDICT_PROBLEM_SENTENCES: readonly string[] = [
+  ...Object.values(VERDICT_PROBLEMS),
+  ...Object.values(OUT_OF_SCOPE_PROBLEMS),
+];
+
 /** The verdict from the model's final text, or the reason it is unusable. */
 export function parseVerdict(
   text: string,
@@ -76,15 +98,15 @@ export function parseVerdict(
   try {
     value = JSON.parse(text);
   } catch {
-    return { problem: "the verdict is not JSON" };
+    return { problem: VERDICT_PROBLEMS.notJson };
   }
-  if (!isObject(value)) return { problem: "the verdict is not an object" };
+  if (!isObject(value)) return { problem: VERDICT_PROBLEMS.notObject };
   const { verdict, findings, evidenceIds } = value;
   if (verdict !== "pass" && verdict !== "fail") {
-    return { problem: "verdict is not pass or fail" };
+    return { problem: VERDICT_PROBLEMS.verdict };
   }
   if (!Array.isArray(findings) || findings.length > 200) {
-    return { problem: "findings is not a list of at most 200 items" };
+    return { problem: VERDICT_PROBLEMS.findings };
   }
   for (const f of findings) {
     if (
@@ -100,20 +122,20 @@ export function parseVerdict(
       (f.startLine as number) < 1 ||
       (f.endLine as number) < (f.startLine as number)
     ) {
-      return { problem: "a finding needs a path, a note and a line range from line 1" };
+      return { problem: VERDICT_PROBLEMS.finding };
     }
   }
   if (
     !Array.isArray(evidenceIds) ||
     !evidenceIds.every((id) => typeof id === "string")
   ) {
-    return { problem: "evidenceIds is not a list" };
+    return { problem: VERDICT_PROBLEMS.evidenceIds };
   }
   if (evidenceIds.some((id) => !suppliedEvidenceIds.includes(id))) {
-    return { problem: "the verdict cites evidence the runner did not supply" };
+    return { problem: VERDICT_PROBLEMS.unsupplied };
   }
   if (verdict === "pass" && evidenceIds.length === 0) {
-    return { problem: "a pass must cite the runner's evidence" };
+    return { problem: VERDICT_PROBLEMS.uncitedPass };
   }
   const found = readOutOfScopeFindings(value[OUT_OF_SCOPE_FINDINGS]);
   if ("problem" in found) return found;
@@ -130,6 +152,15 @@ export function parseVerdict(
       ...(found.findings.length === 0 ? {} : { outOfScopeFindings: found.findings }),
     },
   };
+}
+
+/** QA's answer check (D-517, ./loop.ts `checkAnswer`): the rule the verdict breaks, or null. */
+export function verdictProblem(
+  text: string,
+  suppliedEvidenceIds: readonly string[],
+): string | null {
+  const parsed = parseVerdict(text, suppliedEvidenceIds);
+  return "problem" in parsed ? parsed.problem : null;
 }
 
 /**
