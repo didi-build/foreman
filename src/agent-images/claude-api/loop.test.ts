@@ -573,3 +573,140 @@ describe("one second try for an answer that breaks its check (unit: checkAnswer,
     expect(result).toMatchObject({ status: "max_turns", turns: 2 });
   });
 });
+
+describe("the last turn leaves only the answer (unit: answerOnLastTurn, D-520)", () => {
+  /** Two turns of reading, then the reply `last` on the third and last turn. */
+  const reading = (last: Anthropic.Message) => [
+    message([toolUse("read_file", { path: "src/a.ts" }, "toolu_1")], "tool_use"),
+    message([toolUse("search_files", { pattern: "a" }, "toolu_2")], "tool_use"),
+    last,
+  ];
+
+  it("in tool mode offers the answer tool alone on the last turn, and the run ends with its answer", async () => {
+    const { client, requests } = fakeClient(
+      reading(
+        message([toolUse(ANSWER_TOOL, { decision: "keep" }, "toolu_3")], "tool_use"),
+      ),
+    );
+    const tools = toolRecorder();
+    const { result } = await runLoop(
+      options({
+        client,
+        maxTurns: 3,
+        answerVia: "tool",
+        runTool: tools.runTool,
+        answerOnLastTurn: true,
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"keep"}',
+      turns: 3,
+    });
+    expect(requests.map(toolNames)).toEqual([
+      ["list_files", "read_file", "search_files", ANSWER_TOOL],
+      ["list_files", "read_file", "search_files", ANSWER_TOOL],
+      [ANSWER_TOOL],
+    ]);
+    expect(requests.map((r) => r.tool_choice)).toEqual([
+      { type: "any" },
+      { type: "any" },
+      { type: "any" },
+    ]);
+    expect(tools.ran.map((t) => t.name)).toEqual(["read_file", "search_files"]);
+  });
+
+  it("with structured outputs keeps the tools and sends tool_choice none on the last turn only", async () => {
+    const { client, requests } = fakeClient(
+      reading(message([text('{"decision":"split"}')], "end_turn")),
+    );
+    const tools = toolRecorder();
+    const { result } = await runLoop(
+      options({ client, maxTurns: 3, runTool: tools.runTool, answerOnLastTurn: true }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"split"}',
+      turns: 3,
+    });
+    expect(requests.map(toolNames)).toEqual([
+      ["list_files", "read_file", "search_files"],
+      ["list_files", "read_file", "search_files"],
+      ["list_files", "read_file", "search_files"],
+    ]);
+    expect(requests.map((r) => r.tool_choice)).toEqual([
+      undefined,
+      undefined,
+      { type: "none" },
+    ]);
+    // Everything else in the last request is what it would have been.
+    expect({ ...requests[2], tool_choice: undefined }).toEqual({
+      ...buildRequest(options({ maxTurns: 3 }), requests[2]!.messages, false),
+      tool_choice: undefined,
+    });
+  });
+
+  it("leaves a run with one turn only its answer from the start, and gives a run with no tools no tool_choice", () => {
+    expect(
+      toolNames(buildRequest(options({ answerVia: "tool" }), MESSAGES, true)),
+    ).toEqual([ANSWER_TOOL]);
+    expect(buildRequest(options({ tools: [] }), MESSAGES, true)).not.toHaveProperty(
+      "tool_choice",
+    );
+  });
+
+  it("changes no request without the option: a run that keeps reading ends at its turn limit", async () => {
+    for (const answerVia of ["tool", undefined] as const) {
+      const { client, requests } = fakeClient(
+        reading(
+          message([toolUse("read_file", { path: "b.ts" }, "toolu_3")], "tool_use"),
+        ),
+      );
+      const tools = toolRecorder();
+      const { result } = await runLoop(
+        options({
+          client,
+          maxTurns: 3,
+          runTool: tools.runTool,
+          ...(answerVia ? { answerVia } : {}),
+        }),
+      );
+      expect(result).toMatchObject({ status: "max_turns", turns: 3 });
+      for (const request of requests) {
+        expect(JSON.stringify(request)).toBe(
+          JSON.stringify(
+            buildRequest(
+              options({ maxTurns: 3, ...(answerVia ? { answerVia } : {}) }),
+              request.messages,
+            ),
+          ),
+        );
+      }
+    }
+  });
+
+  it("gives an answer that breaks its check on the last turn no second try: the run ends with it", async () => {
+    const { client, requests } = fakeClient(
+      reading(
+        message([toolUse(ANSWER_TOOL, { decision: "maybe" }, "toolu_3")], "tool_use"),
+      ),
+    );
+    const tools = toolRecorder();
+    const { result } = await runLoop(
+      options({
+        client,
+        maxTurns: 3,
+        answerVia: "tool",
+        runTool: tools.runTool,
+        answerOnLastTurn: true,
+        checkAnswer: () => "decision is not split or keep",
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "success",
+      finalText: '{"decision":"maybe"}',
+      turns: 3,
+    });
+    expect(requests).toHaveLength(3);
+  });
+});

@@ -420,6 +420,13 @@ describe("limits and provider errors (integration: what the runtime records, ADR
     }
     const { result } = await run(envFor("qa", qaTask, { FOREMAN_MAX_TURNS: "3" }));
     expect(proxy.modelRequests).toHaveLength(3);
+    // QA's last turn asks for no tool call (D-520); a reply that makes one all the same still
+    // ends at the limit.
+    expect(proxy.modelRequests.map((r) => r.body.tool_choice)).toEqual([
+      undefined,
+      undefined,
+      { type: "none" },
+    ]);
     expect(result).toMatchObject({ status: "max_turns", turns: 3 });
     expect(mapRunEnd("complete", null, result, "claude-opus-5-5").outcome).toBe(
       "budget_exceeded",
@@ -1221,6 +1228,26 @@ describe("the answer and the cache key per provider (integration: DeepInfra's An
     );
     expect(system(0)[0]?.text).not.toContain("answer only with your verdict as JSON");
     expect(system(0)[0]?.text).toContain("outOfScopeFindings is optional: at most 3");
+  });
+
+  it("gives QA only the answer tool on its last allowed turn, and posts the verdict it gives (D-520)", async () => {
+    proxy.replies.push(
+      reply.toolUse("read_file", { path: "src/add.ts" }, "toolu_1"),
+      reply.toolUse("answer", VERDICT, "toolu_2"),
+    );
+    const { code, result } = await run(
+      envFor("qa", qaTask, { ...deepInfra, FOREMAN_MAX_TURNS: "2" }),
+    );
+    expect(code).toBe(0);
+    expect(result).toMatchObject({
+      status: "success",
+      turns: 2,
+      structured: { ...VERDICT, commitSha: HEAD_SHA },
+    });
+    expect(toolNames(0)).toEqual(["list_files", "read_file", "search_files", "answer"]);
+    expect(toolNames(1)).toEqual(["answer"]);
+    expect(proxy.modelRequests[1]?.body.tool_choice).toEqual({ type: "any" });
+    expect(proxy.stateApiRequests).toHaveLength(1);
   });
 
   it("gives QA's visual comparison the answer tool and its own answer line", async () => {
