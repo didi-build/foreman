@@ -7,12 +7,14 @@
 // when it answered (its `type`, such as `authentication_error`, never its message), and the
 // agent's error sentence only when it is one of the agent images' own fixed sentences below,
 // which name a step, a status, a setting or a limit and never a value. A sentence whose fixed
-// start is followed by words from the model keeps its fixed start only. Any other error text,
-// the model's or a tool's words, or a message a library made, is not kept. Nothing here logs,
-// and nothing is stored: the runner's result shows it (flows/lib/runs.ts).
+// start is followed by words from the model keeps its fixed start only. QA's unusable verdict
+// keeps the rule its check named, which is one of the check's fixed sentences (D-517). Any other
+// error text, the model's or a tool's words, or a message a library made, is not kept. Nothing
+// here logs, and nothing is stored: the runner's result shows it (flows/lib/runs.ts).
 //
 // A run that left no readable result has no error sentence; the Kubernetes runtime gives its
 // pod's end reason and exit code instead (D-415, kubernetes/pod-end.ts).
+import { VERDICT_PROBLEM_SENTENCES } from "../../agent-images/claude-api/verdict.ts";
 import { CEILING_MESSAGE, REJECTED_CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 
 /** A failed run's cause, as far as it can be kept (D-385). Every field may be missing. */
@@ -67,12 +69,16 @@ export const FIXED_RUN_ERRORS: readonly RegExp[] = [
   new RegExp(`^${REJECTED_CEILING_MESSAGE.replace(/[.]/g, "\\.")}$`),
 ];
 
+/** The start of the QA image's error for a verdict its check refused (claude-api/image.ts). */
+export const UNUSABLE_VERDICT = "the verdict is unusable";
+
 /**
  * Fixed starts followed by `: ` and words from the model or the state API's check, which are not
- * kept (claude-api's verdict check, opencode/finish.ts `FINISH_FAILURES`).
+ * kept (opencode/finish.ts `FINISH_FAILURES`), and the QA image's unusable verdict, whose rule is
+ * kept only when it is one of the verdict check's own fixed sentences (D-517).
  */
 export const FIXED_RUN_ERROR_STARTS: readonly string[] = [
-  "the verdict is unusable",
+  UNUSABLE_VERDICT,
   "the final message has no usable report",
   "the run's pull request was not opened",
   "the docs note was not recorded",
@@ -84,6 +90,14 @@ const PROVIDER_TYPE = /^[a-z][a-z0-9_]{0,63}$/;
 export function fixedRunError(errorText: string): string | undefined {
   const text = errorText.trim();
   if (FIXED_RUN_ERRORS.some((pattern) => pattern.test(text))) return text;
+  // D-517: which rule QA's verdict broke, a sentence of the image's verdict check, named whole.
+  if (
+    VERDICT_PROBLEM_SENTENCES.some(
+      (problem) => text === `${UNUSABLE_VERDICT}: ${problem}`,
+    )
+  ) {
+    return text;
+  }
   return FIXED_RUN_ERROR_STARTS.find(
     (start) => text === start || text.startsWith(`${start}: `),
   );

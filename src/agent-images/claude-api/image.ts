@@ -75,7 +75,12 @@ import {
   type MessagesClient,
 } from "./loop.ts";
 import { fencedInput, systemText } from "./prompts.ts";
-import { VERDICT_SCHEMA, parseVerdict, postVerdict } from "./verdict.ts";
+import {
+  VERDICT_SCHEMA,
+  parseVerdict,
+  postVerdict,
+  verdictProblem,
+} from "./verdict.ts";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 type Effort = (typeof EFFORTS)[number];
@@ -413,6 +418,8 @@ async function qaRun(
       lookup,
       browser,
     ),
+    // D-517: a verdict that breaks the check goes back once with the rule it broke.
+    checkAnswer: (answer) => verdictProblem(answer, evidenceIds),
   });
   if (result.status !== "success") return result;
   const parsed = parseVerdict(result.finalText, evidenceIds);
