@@ -2,8 +2,10 @@
 // real machine-2 contracts and guards: a QA run that started and then failed or timed out (a
 // verdict the QA image refused, say) is not QA having reviewed the head. Its failure counts once
 // toward `failure`, then QA runs again on the same head; the third failure escalates the item and
-// starts nothing (D-516, as D-413 does for builder runs). The check and the count are unit-tested
-// in test/reconcile-live.test.ts and test/escalations.test.ts.
+// starts nothing (D-516, as D-413 does for builder runs). A QA run over its turn or dollar limit
+// counts the same way, and the escalation rule's own over-budget trigger sends the item to the
+// Council at once (D-518). The check and the count are unit-tested in test/reconcile-live.test.ts
+// and test/escalations.test.ts.
 import { describe, expect, it } from "vitest";
 
 import { run as dispatch } from "../../flows/dispatch.ts";
@@ -11,6 +13,7 @@ import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import { run as recordRunEnd } from "../../flows/record-run-end.ts";
 import type { AgentRunResult } from "../../src/adapters/agent-runtime/runtime.ts";
 import { failureCountKey } from "../../src/core/failures.ts";
+import { createLibrary } from "../../src/core/library.ts";
 import { HEAD } from "../reconcile-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
 
@@ -206,5 +209,114 @@ describe("a QA run that started and failed starts QA again (flow: fake adapters,
         (e) => e.kind === "failure_count",
       ),
     ).toEqual([]);
+  });
+});
+
+/** QA's end as the runtime reports a run that reached its turn limit (form-trial, 2026-12-04). */
+const OVER_BUDGET: AgentRunResult = {
+  ...RESULT,
+  outcome: "budget_exceeded",
+  detail: "max_turns",
+  failure: { error: "the run reached its turn limit" },
+};
+
+describe("a QA run over its turn or dollar limit goes to the Council at once (flow: fake adapters, D-518)", () => {
+  it("counts the run once and escalates the item with the reason, starting no QA run", async () => {
+    const { f, node, qaRun } = await inReview();
+    const ended = await qaEnds(f, qaRun, OVER_BUDGET);
+    expect(ended).toMatchObject({
+      outcome: "recorded",
+      failure: { outcome: "budget_exceeded", detail: "max_turns" },
+      qaRuns: [
+        {
+          nodeId: node.id,
+          failureCounts: [
+            {
+              counted: true,
+              failures: 1,
+              escalation: { outcome: "applied", toState: "escalated_to_council" },
+            },
+          ],
+          result: { outcome: "not_started", reason: "not_review" },
+        },
+      ],
+    });
+    expect(await f.store.getNode(node.id)).toMatchObject({
+      state: "escalated_to_council",
+      blockedReason: "a QA run went over its turn or dollar limit",
+    });
+    expect(
+      (await f.store.listRuns({ nodeId: node.id })).filter((r) => r.bot === "qa"),
+    ).toHaveLength(1);
+  });
+
+  it("the reconcile pass escalates an over-budget QA run no run-end handled, and starts no QA run", async () => {
+    const { f, node, qaRun } = await inReview();
+    await f.store.endRun(qaRun, {
+      endedAt: f.clock.now(),
+      outcome: "budget_exceeded",
+      turns: 80,
+      minutes: 9,
+      costUsd: 0.52,
+      tokens: null,
+      transcriptRef: null,
+      usageExhaustedCause: null,
+      retryAfterSeconds: null,
+      serviceTierServed: null,
+      capacityRetries: null,
+      capacityWaitSeconds: null,
+      firstTokenMs: null,
+      reportedCostUsd: null,
+    });
+    // The count escalated the item as QA was about to start, so the start stands down.
+    expect((await reconcileFlow(f.deps)).dispatched).toMatchObject([
+      {
+        nodeId: node.id,
+        role: "qa",
+        plan: "planned",
+        result: { outcome: "state_changed" },
+      },
+    ]);
+    expect((await f.store.getNode(node.id))?.state).toBe("escalated_to_council");
+    expect(
+      (await f.store.listEvidence({ nodeId: node.id })).filter(
+        (e) => e.kind === "failure_count",
+      ),
+    ).toMatchObject([{ runId: qaRun, ref: failureCountKey("run_failed", qaRun) }]);
+    expect(
+      (await f.store.listRuns({ nodeId: node.id })).filter((r) => r.bot === "qa"),
+    ).toHaveLength(1);
+  });
+
+  it("once the Council sends the item back, the next pass starts QA's review again on the same head", async () => {
+    const { f, node, qaRun } = await inReview();
+    await qaEnds(f, qaRun, OVER_BUDGET);
+    await createLibrary(f.deps).recordDecision({
+      projectId: f.projectId,
+      nodeId: node.id,
+      kind: "council_decision",
+      scope: { changesProductDirection: false, passesGate: false },
+      textVerbatim: "Review the change again with fewer page loads.",
+      byActor: "council",
+    });
+    const pass = await reconcileFlow(f.deps);
+    expect(pass.escalations).toMatchObject([
+      { nodeId: node.id, step: "returned", move: { toState: "in_qa_review" } },
+    ]);
+    expect(await f.store.getCounter(node.id, "failure")).toBe(0);
+    // The pass returns the item after its dispatch step ran, so the next pass starts QA: the
+    // run already counted, with the counter reset and no over-budget run in the new state, no
+    // longer escalates.
+    expect((await reconcileFlow(f.deps)).dispatched).toMatchObject([
+      { nodeId: node.id, role: "qa", plan: "planned", result: { outcome: "started" } },
+    ]);
+    const qaRuns = (await f.store.listRuns({ nodeId: node.id })).filter(
+      (r) => r.bot === "qa",
+    );
+    expect(qaRuns.map((r) => [r.headSha, r.prNumber, r.endedAt === null])).toEqual([
+      [HEAD, 7, false],
+      [HEAD, 7, true],
+    ]);
+    expect((await f.store.getNode(node.id))?.state).toBe("in_qa_review");
   });
 });

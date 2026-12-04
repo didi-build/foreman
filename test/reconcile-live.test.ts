@@ -311,7 +311,7 @@ async function inReview(
 async function qaRan(
   f: ReconcileFixture,
   nodeId: string,
-  outcome: "success" | "fail" | "timeout" | "cancelled" = "success",
+  outcome: "success" | "fail" | "timeout" | "budget_exceeded" | "cancelled" = "success",
   taskType = "qa:review",
 ) {
   // The handle first, as the runner records a start: the store takes none for an ended run.
@@ -366,7 +366,7 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
   });
 
-  it("is due again after a QA run that started and failed or timed out, naming each such run for its count (D-516)", async () => {
+  it("is due again after a QA run that started and failed, timed out or went over its limit, naming each such run for its count (D-516, D-518)", async () => {
     const f = await createReconcileFixture();
     const node = await inReview(f, { track: "design" });
     const ready = createReadyRuns(f.deps);
@@ -386,6 +386,14 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       taskType: null,
       failedRunIds: [failed.id, timedOut.id],
     });
+    // A run over its turn or dollar limit left no review either: it is named for its count,
+    // which escalates the item (D-518).
+    const overBudget = await qaRan(f, node.id, "budget_exceeded");
+    expect(await ready.qaCheck(node.id)).toMatchObject({
+      due: true,
+      taskType: null,
+      failedRunIds: [failed.id, timedOut.id, overBudget.id],
+    });
     // The review that then passes counts; the visual comparison that fails is due again too.
     const review = await qaRan(f, node.id);
     await f.evidence(
@@ -398,7 +406,7 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
     expect(await ready.qaCheck(node.id)).toMatchObject({
       due: true,
       taskType: "qa:visual",
-      failedRunIds: [failed.id, timedOut.id, visual.id],
+      failedRunIds: [failed.id, timedOut.id, overBudget.id, visual.id],
     });
     await qaRan(f, node.id, "success", "qa:visual");
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });

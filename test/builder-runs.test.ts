@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { approvalDecision } from "../src/core/approvals.ts";
 import { createBuilderRuns } from "../src/core/builder-runs.ts";
+import { createFailures } from "../src/core/failures.ts";
 import { cancelRequestTopic, stillNeededTopic } from "../src/core/cancel.ts";
 import { visualApprovalTopic } from "../src/core/guards/design.ts";
 import { createLibrary } from "../src/core/library.ts";
@@ -584,11 +585,32 @@ describe("a builder run started again after it failed, timed out or was cancelle
       due: false,
       reason: "not_dispatchable",
     });
-    const capped = await endedWith("fail");
+    // A cancelled run counts nothing, so an escalation already due starts nothing.
+    const capped = await endedWith("cancelled");
     await capped.f.store.setCounter(capped.node.id, "failure", 3, capped.f.clock.now());
     expect(await capped.builderRuns.check(capped.node.id)).toMatchObject({
       due: false,
       reason: "escalation_due",
+    });
+  });
+
+  it("is due for the count of a failed run not yet counted even once the escalation is due, and not after it (D-518)", async () => {
+    const capped = await endedWith("fail");
+    await capped.f.store.setCounter(capped.node.id, "failure", 3, capped.f.clock.now());
+    expect(await capped.builderRuns.check(capped.node.id)).toMatchObject({
+      due: true,
+      cause: "failed",
+      runId: capped.run.id,
+    });
+    // The count asks for the escalation, which the guards allow: the item leaves its state.
+    await capped.f.setting("dry_run", false);
+    expect(await createFailures(capped.f.deps).runFailed(capped.run.id)).toMatchObject({
+      counted: true,
+      escalation: { outcome: "applied" },
+    });
+    expect(await capped.builderRuns.check(capped.node.id)).toMatchObject({
+      due: false,
+      reason: "not_building",
     });
   });
 

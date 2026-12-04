@@ -23,10 +23,11 @@
 // verdict on the head is a pass, the visual comparison (`qa:visual`, D-242). A run counts as QA
 // having run unless it never started (it ended `fail` with no handle, ./failures.ts), it is the
 // node's latest run, queued after `usage_exhausted`, which goes on once its wait has passed, or it
-// started and ended `fail` or `timeout` (D-516): it left no review the runner kept, so QA runs
-// again, and the check names each such run (`failedRunIds`) for the caller to count toward
-// `failure` first, which escalates at the threshold. A run the kill switch cancelled counts, as
-// before: nothing restarts on its own. The second
+// started and ended `fail`, `timeout` or `budget_exceeded` (D-516, D-518): it left no review the
+// runner kept, so QA runs again, and the check names each such run (`failedRunIds`) for the
+// caller to count toward `failure` first, which escalates at the threshold, and at once for a run
+// over budget in the current state, so QA runs again once the Council sends the item back. A run
+// the kill switch cancelled counts, as before: nothing restarts on its own. The second
 // visual run after a `cannot_tell` stays `visualRerunCheck`'s (./visual-comparison.ts). The run-end
 // flow asks it after a builder's or QA's run ends, and the pass's dispatch step plans it as the
 // safety net, in both modes.
@@ -117,8 +118,9 @@ export type QaRunCheck =
       /** Null for the review (`qa:review`), or `qa:visual` for the visual comparison. */
       taskType: string | null;
       /**
-       * QA's runs on the head that started and ended `fail` or `timeout` (D-516): each counts
-       * toward `failure` before QA runs again (`runFailed`, ./failures.ts). Left out when none.
+       * QA's runs on the head that started and ended `fail`, `timeout` or `budget_exceeded`
+       * (D-516, D-518): each counts toward `failure` before QA runs again (`runFailed`,
+       * ./failures.ts). Left out when none.
        */
       failedRunIds?: string[];
     }
@@ -237,8 +239,9 @@ export function createReadyRuns(options: ReadyRunsOptions) {
       if (run.bot !== "qa" || run.headSha !== headSha || run.prNumber !== ci.pr)
         continue;
       if (run.id === queued?.runId || (await failedStart(store, run))) continue;
-      // A run that started and failed or timed out left no review the runner kept (a verdict the
-      // image refused, say): QA runs again on the head, each failed run counted first (D-516).
+      // A run that started and failed, timed out or went over budget left no review the runner
+      // kept (a verdict the image refused, say): QA runs again on the head, each such run
+      // counted first (D-516, D-518).
       if (FAILED_RUN_OUTCOMES.includes(run.outcome)) {
         failedRunIds.push(run.id);
         continue;

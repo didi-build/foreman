@@ -306,12 +306,18 @@ describe("a freed slot (flow: run-end, N-81, O-104)", () => {
     ]);
     expect(f.runtime.started).toHaveLength(2);
 
-    // One run ends: its slot goes to the older item, and the newer one still waits. The run went
-    // over budget, so its own item gets no next run first (D-413 runs again only a builder run
-    // that ended `fail`, `timeout` or `cancelled`).
+    // One run ends: its slot goes to the older item, and the newer one still waits. The run hit a
+    // usage limit, so its own item waits before its next run (ADR 0106 section 6) and does not
+    // take the slot first. (A failed or over-budget run's item takes it with its own next run or
+    // its Council run, D-413 and D-518.)
     f.runtime.status.set(first.runId, {
       state: "finished",
-      result: { ...RESULT, outcome: "budget_exceeded", detail: "max_turns" },
+      result: {
+        ...RESULT,
+        outcome: "usage_exhausted",
+        usageExhaustedCause: "rate_limit",
+        retryAfterSeconds: 60,
+      },
     });
     const ended = await recordRunEnd(f.deps, { runId: first.runId });
     expect(ended).toMatchObject({

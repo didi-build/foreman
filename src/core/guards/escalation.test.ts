@@ -53,10 +53,33 @@ describe("escalation guards (unit: guards on the memory store, ADR 0105, D-177)"
         expect((await g.check("escalation_trigger_met")).pass).toBe(false);
       }
     });
-    it("passes when a run went over budget in the current state", async () => {
+    it("passes when a run ended over budget in the current state, placed by its end (D-518)", async () => {
+      const early = new Date(Date.UTC(2026, 9, 29, 0, 0, 0));
+      const later = new Date(Date.UTC(2026, 9, 29, 1, 0, 0));
       const f = await fixture();
-      await f.run("developer", "model-a", { outcome: "budget_exceeded" });
+      await f.run("developer", "model-a", {
+        outcome: "budget_exceeded",
+        endedAt: later,
+      });
       expect((await f.check("escalation_trigger_met")).detail).toMatch(/over budget/);
+      // The run that moved the item into its state started a moment before the move: it counts.
+      const g = await fixture();
+      await g.enterState("in_development");
+      await g.run("developer", "model-a", {
+        startedAt: early,
+        endedAt: later,
+        outcome: "budget_exceeded",
+      });
+      expect((await g.check("escalation_trigger_met")).pass).toBe(true);
+      // A run that ended over budget before the item entered its state does not.
+      const h = await fixture();
+      await h.run("developer", "model-a", {
+        startedAt: early,
+        endedAt: early,
+        outcome: "budget_exceeded",
+      });
+      await h.enterState("in_development");
+      expect((await h.check("escalation_trigger_met")).pass).toBe(false);
     });
     it("passes when a bot asks with a written reason, not without one", async () => {
       const f = await fixture();

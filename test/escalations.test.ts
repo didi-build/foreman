@@ -18,7 +18,11 @@ import {
   councilReturnsSinceStepForward,
   createEscalations,
 } from "../src/core/escalations.ts";
-import { createFailures, failureCountKey } from "../src/core/failures.ts";
+import {
+  createFailures,
+  failureCountKey,
+  runFailedReason,
+} from "../src/core/failures.ts";
 import { escalationTopic } from "../src/core/guards/escalation.ts";
 import { createLibrary } from "../src/core/library.ts";
 import { createRunReports } from "../src/core/run-reports.ts";
@@ -439,7 +443,7 @@ describe("repeated dispatch failure (unit, P-03, O-44)", () => {
   });
 });
 
-describe("a builder run that failed or timed out (unit, P-03, D-413, O-142)", () => {
+describe("a builder run that failed, timed out or went over its limit (unit, P-03, D-413, O-142, D-518)", () => {
   it("counts once per run under its key, and the third failure escalates", async () => {
     const t = await setup();
     const node = await t.node("in_development");
@@ -548,6 +552,55 @@ describe("a builder run that failed or timed out (unit, P-03, D-413, O-142)", ()
       toState: "escalated_to_council",
       triggerRef: `run_failed:${third.id}`,
     });
+  });
+
+  it("counts a builder or QA run over its turn or dollar limit, which escalates at once with its reason (D-518)", async () => {
+    const t = await setup();
+    const building = await t.node("in_development");
+    const dev = await t.ended(building.id, "developer", "budget_exceeded");
+    expect(await t.failures.runFailed(dev.id)).toEqual({
+      counted: true,
+      failures: 1,
+      escalation: expect.objectContaining({
+        outcome: "applied",
+        toState: "escalated_to_council",
+      }),
+    });
+    expect((await t.failureRows(building.id))[0]).toMatchObject({
+      ref: failureCountKey("run_failed", dev.id),
+      payload: { cause: "run_failed", outcome: "budget_exceeded" },
+    });
+    expect((await t.transitions(building.id)).at(-1)).toMatchObject({
+      toState: "escalated_to_council",
+      triggerRef: `run_failed:${dev.id}`,
+      reason: "a builder run went over its turn or dollar limit",
+    });
+    const review = await t.node("in_qa_review", { ownerRole: "qa" });
+    const qa = await t.ended(review.id, "qa", "budget_exceeded");
+    expect(await t.failures.runFailed(qa.id)).toMatchObject({
+      counted: true,
+      failures: 1,
+      escalation: { outcome: "applied", toState: "escalated_to_council" },
+    });
+    expect((await t.transitions(review.id)).at(-1)).toMatchObject({
+      fromState: "in_qa_review",
+      reason: "a QA run went over its turn or dollar limit",
+    });
+  });
+
+  it("names why the count escalated: over the limit, or failed with the counter at its limit (D-518)", () => {
+    expect(runFailedReason(false, "budget_exceeded")).toBe(
+      "a builder run went over its turn or dollar limit",
+    );
+    expect(runFailedReason(true, "budget_exceeded")).toBe(
+      "a QA run went over its turn or dollar limit",
+    );
+    expect(runFailedReason(false, "fail")).toBe(
+      "a builder run failed or timed out, and the failure counter reached its limit",
+    );
+    expect(runFailedReason(true, "timeout")).toBe(
+      "a QA run failed or timed out, and the failure counter reached its limit",
+    );
   });
 
   it("counts nothing in dry run or under the kill switch", async () => {
