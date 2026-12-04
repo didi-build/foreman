@@ -95,8 +95,8 @@ export async function visualCannotTellOnHead(
 /**
  * The failure counter or the QA round count reached its limit, QA failed the round that reaches
  * the cap in the current state (a fail verdict, a visual comparison that differs, or a QA report
- * on a PR that still carries unpicked option folders), a run went over budget in the current state, the staging check ended without a result on its first try
- * and its one re-dispatch in the current state (M3.4), the visual comparison said `cannot_tell`
+ * on a PR that still carries unpicked option folders), a run ended over budget in the current
+ * state (D-518), the staging check ended without a result on its first try and its one re-dispatch in the current state (M3.4), the visual comparison said `cannot_tell`
  * twice on the head in the current state (D-252), or a bot asked to escalate with a written
  * reason in the current state.
  */
@@ -119,8 +119,13 @@ export async function escalationTriggerMet(ctx: GuardContext): Promise<GuardChec
     );
     ids.push(capped.id);
   }
+  // Placed by its end, not its start: the run that moved the item into this state started a
+  // moment before the move (D-518).
   const overBudget = (await ctx.store.listRuns({ nodeId: ctx.node.id })).filter(
-    (r) => r.outcome === "budget_exceeded" && sinceState(ctx, r.startedAt),
+    (r) =>
+      r.outcome === "budget_exceeded" &&
+      r.endedAt !== null &&
+      sinceState(ctx, r.endedAt),
   );
   if (overBudget.length > 0) reasons.push("a run went over budget");
   const noResults = await stagingNoResults(ctx);

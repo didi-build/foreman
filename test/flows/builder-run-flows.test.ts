@@ -20,6 +20,7 @@ import { run as recordRunEnd } from "../../flows/record-run-end.ts";
 import { run as deployStaging } from "../../flows/deploy-staging.ts";
 import { runReport } from "../../flows/lib/runs.ts";
 import { createCancels } from "../../src/core/cancel.ts";
+import { createLibrary } from "../../src/core/library.ts";
 import { reconcile } from "../../src/core/reconcile.ts";
 import { createRunReports } from "../../src/core/run-reports.ts";
 import { createRuns } from "../../src/core/runs.ts";
@@ -584,6 +585,79 @@ describe("a builder run that failed, timed out or was cancelled starts again (fl
     expect(await developerRuns(f, node.id)).toHaveLength(3);
     expect((await reconcileFlow(f.deps)).builderRuns).toEqual([]);
     expect(await developerRuns(f, node.id)).toHaveLength(3);
+  });
+
+  it("sends the item to the Council at its first run over budget, and starts the work again once the Council sends it back (D-518)", async () => {
+    const { f, node, runId } = await developing();
+    const ended = await finish(f, runId, {
+      ...RESULT,
+      outcome: "budget_exceeded",
+      detail: "max_turns",
+    });
+    expect(ended).toMatchObject({
+      move: { requested: false, reason: "not_success" },
+      builderRuns: [
+        {
+          cause: "failed",
+          failureCount: {
+            counted: true,
+            failures: 1,
+            escalation: { outcome: "applied", toState: "escalated_to_council" },
+          },
+          result: { outcome: "not_started", reason: "not_building" },
+        },
+      ],
+      councilRuns: [
+        { kind: "escalation", step: "start", result: { outcome: "started" } },
+      ],
+    });
+    // The run that moved the item into In development started a moment before the move, and
+    // still counts as the state's run over budget.
+    expect(await f.store.getNode(node.id)).toMatchObject({
+      state: "escalated_to_council",
+      blockedReason: "a builder run went over its turn or dollar limit",
+    });
+    expect(await developerRuns(f, node.id)).toHaveLength(1);
+
+    // The Council's run ends with its decision, and the pass sends the item back and starts the
+    // Developer again, with the counters reset.
+    const council = (await f.store.listRuns({ nodeId: node.id })).find(
+      (r) => r.bot === "council" && r.endedAt === null,
+    );
+    if (!council) throw new Error("the Council was not started");
+    await f.store.endRun(council.id, {
+      endedAt: f.clock.now(),
+      outcome: "success",
+      turns: 1,
+      minutes: 1,
+      costUsd: 0.01,
+      tokens: null,
+      transcriptRef: null,
+      usageExhaustedCause: null,
+      retryAfterSeconds: null,
+      serviceTierServed: null,
+      capacityRetries: null,
+      capacityWaitSeconds: null,
+      firstTokenMs: null,
+      reportedCostUsd: null,
+    });
+    await createLibrary(f.deps).recordDecision({
+      projectId: f.projectId,
+      nodeId: node.id,
+      kind: "council_decision",
+      scope: { changesProductDirection: false, passesGate: false },
+      textVerbatim: "Split the change in two.",
+      byActor: "council",
+    });
+    const pass = await reconcileFlow(f.deps);
+    expect(pass.escalations).toMatchObject([
+      { nodeId: node.id, step: "returned", move: { toState: "in_development" } },
+    ]);
+    expect(pass.builderRuns).toMatchObject([
+      { nodeId: node.id, cause: "returned", result: { outcome: "started" } },
+    ]);
+    expect(await f.store.getCounter(node.id, "failure")).toBe(0);
+    expect(await developerRuns(f, node.id)).toHaveLength(2);
   });
 
   it("starts a run the kill switch cancelled again once the switch is off, counting nothing", async () => {

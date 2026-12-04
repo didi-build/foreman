@@ -1,7 +1,7 @@
 // Starts the builder runs that are due with no move (O-41): an item a failed QA round or staging
 // check sent back to In development or Building components, with no builder run since, an item
-// whose builder run ended `usage_exhausted`, and an item whose builder run ended `fail`, `timeout`
-// or `cancelled` (D-413, O-142; src/core/builder-runs.ts finds them). Each goes through the
+// whose builder run ended `usage_exhausted`, and an item whose builder run ended `fail`, `timeout`,
+// `budget_exceeded` or `cancelled` (D-413, O-142, D-518; src/core/builder-runs.ts finds them). Each goes through the
 // dispatch (./start-run.ts), so admission decides under its lock: the kill switch, the Developer
 // and cluster limits, one active run per item and the usage-exhausted wait. Two triggers at once
 // therefore give one run, and a trigger after the run started finds it and starts nothing. Run by
@@ -9,9 +9,10 @@
 // QA's fail, the staging flow for a staging fail), and by the run-end flow right after a builder
 // run ended without success.
 //
-// A run that failed or timed out counts one toward `failure` first (`runFailed`, ./failures.ts),
-// once per run under its key, which asks for the escalation; the check then decides again, so the
-// third failure goes to the Council and starts nothing. A cancelled run counts nothing.
+// A run that failed, timed out or went over budget counts one toward `failure` first (`runFailed`,
+// ./failures.ts), once per run under its key, which asks for the escalation; the check then
+// decides again, so the third failure, or the first run over budget, goes to the Council and
+// starts nothing (D-518). A cancelled run counts nothing.
 import {
   createBuilderRuns,
   type BuilderRunCause,
@@ -53,8 +54,9 @@ export async function startBuilderRuns(
   for (const { nodeId, role, cause, runId } of due) {
     let failureCount: FailureCount | undefined;
     if (cause === "failed" && runId) {
-      // D-413: the failed run counts once before the next one starts. At the threshold the count
-      // escalates the item, and the check, asked again, then finds nothing due.
+      // D-413: the failed run counts once before the next one starts. At the threshold, or for a
+      // run over budget (D-518), the count escalates the item, and the check, asked again, then
+      // finds nothing due.
       failureCount = await createFailures(deps).runFailed(runId);
       const again = await builderRuns.check(nodeId);
       if (!again.due) {

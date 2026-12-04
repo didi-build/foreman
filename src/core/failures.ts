@@ -3,9 +3,9 @@
 // (src/core/run-reports.ts, src/core/staging.ts). Four counts have no move: a done report the
 // runner refused on its guards, a repeated failed start, an option capture refused for a
 // reason the Designer caused (src/core/option-capture.ts), and a builder or QA run that started
-// and ended `fail` or `timeout`, counted before the runner starts it again (D-413,
-// flows/lib/builder-runs.ts; for QA, D-516, flows/lib/ready-runs.ts and
-// flows/lib/reconcile-steps.ts). Each is recorded as `failure_count`
+// and ended `fail`, `timeout` or `budget_exceeded`, counted before the runner starts it again
+// (D-413, flows/lib/builder-runs.ts; for QA, D-516, flows/lib/ready-runs.ts and
+// flows/lib/reconcile-steps.ts; over budget, D-518). Each is recorded as `failure_count`
 // evidence on the node under a key that names its cause and run (for a capture refusal, its node
 // head and run, so a pass asking again counts once and each empty fix round once more, D-293), in the transaction that adds one to `failure`, so the
 // row and the count commit together and a repeated report or a retried flow counts once. After a count the
@@ -41,11 +41,31 @@ export type FailureCause =
   | "report_refused"
   | "dispatch_failed"
   | "capture_refused"
-  /** A builder or QA run that started and ended `fail` or `timeout` (D-413, O-142, D-516). */
+  /**
+   * A builder or QA run that started and ended `fail`, `timeout` or `budget_exceeded` (D-413,
+   * O-142, D-516, D-518).
+   */
   | "run_failed";
 
-/** The run ends of a builder or QA run that count as a failure and start another run (D-413, D-516). */
-export const FAILED_RUN_OUTCOMES: readonly (string | null)[] = ["fail", "timeout"];
+/**
+ * The run ends of a builder or QA run that count as a failure and start another run (D-413,
+ * D-516). An end over the run's turn or dollar limit is one (D-518): its count asks for the
+ * escalation, which `escalation_trigger_met` allows at once for a run over budget in the current
+ * state, so the item goes to the Council and the next run starts once it comes back.
+ */
+export const FAILED_RUN_OUTCOMES: readonly (string | null)[] = [
+  "fail",
+  "timeout",
+  "budget_exceeded",
+];
+
+/** The escalation's reason for a counted run (D-413, D-516, D-518): a fixed sentence. */
+export function runFailedReason(qa: boolean, outcome: string | null): string {
+  const who = qa ? "a QA run" : "a builder run";
+  return outcome === "budget_exceeded"
+    ? `${who} went over its turn or dollar limit`
+    : `${who} failed or timed out, and the failure counter reached its limit`;
+}
 
 /** The key a count is recorded under: one per cause and run. */
 export const failureCountKey = (
@@ -269,10 +289,11 @@ export function createFailures(options: FailuresOptions) {
 
     /**
      * A builder or QA run that started and ended `fail` (its result included, `bad_output` or a
-     * QA verdict the image refused, say) or `timeout` (D-413, O-142, D-516): `failure` up by one,
-     * once per run, then the escalation with the
-     * trigger `run_failed:<run id>`, which the guards allow at `failure_threshold`, so the third
-     * failure escalates as other repeated failures do. A run with no `dispatch_record` never
+     * QA verdict the image refused, say), `timeout` or `budget_exceeded` (D-413, O-142, D-516,
+     * D-518): `failure` up by one, once per run, then the escalation with the trigger
+     * `run_failed:<run id>`, which the guards allow at `failure_threshold`, so the third failure
+     * escalates as other repeated failures do, and at once for a run over budget in the current
+     * state (`escalation_trigger_met`). A run with no `dispatch_record` never
      * started: its task, its start or its start record failed, which `dispatchFailed` and the
      * start path handle as before. A `cancelled` run never counts: the runner stopped it (the kill
      * switch, D-202). The caller (flows/lib/builder-runs.ts; for QA, flows/lib/ready-runs.ts and
@@ -305,9 +326,7 @@ export function createFailures(options: FailuresOptions) {
         { outcome: run.outcome },
         null,
         { kind: "event", ref: `run_failed:${run.id}` },
-        qa
-          ? "a QA run failed or timed out, and the failure counter reached its limit"
-          : "a builder run failed or timed out, and the failure counter reached its limit",
+        runFailedReason(qa, run.outcome),
         failureCountKey("run_failed", run.id),
       );
     },

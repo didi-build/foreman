@@ -12,8 +12,9 @@
 //    plan's role, so admission decides again under its lock and the start records the dispatch
 //    move. So does QA's run on each node in review the plan admitted (N-80, O-104), on the plan's
 //    pull request and head commit with its task type (the review, or the visual comparison); it
-//    records no move. QA's runs on that head that started and failed or timed out count toward
-//    `failure` first, once each (D-516), so the threshold escalates the item and nothing starts.
+//    records no move. QA's runs on that head that started and failed, timed out or went over budget
+//    count toward `failure` first, once each (D-516, D-518), so the threshold, or a run over
+//    budget, escalates the item and nothing starts.
 //    A node no longer in the state the plan saw is not started
 //    (`state_changed`). A run the plan's admission refused (a limit, no route) is reported with its
 //    reason. The plan's other dispatches, a builder's fix round or a builder's or Triage run
@@ -131,7 +132,8 @@ function createSteps(deps: FlowDeps) {
   async function start(plan: DispatchPlan, state: string): Promise<StepStart> {
     const role = plan.role;
     // D-516: QA's failed runs on the head count toward `failure` first, once per run. At the
-    // threshold the count escalates the item, which then is no longer in `state`.
+    // threshold, or for a run over budget (D-518), the count escalates the item, which then is no
+    // longer in `state`.
     if (role === "qa") {
       const failures = createFailures(deps);
       for (const runId of plan.failedRunIds ?? []) await failures.runFailed(runId);

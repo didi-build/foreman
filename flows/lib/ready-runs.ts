@@ -97,7 +97,7 @@ export interface QaRunStart {
   taskType: string | null;
   prNumber: number;
   headSha: string;
-  /** QA's failed runs on the head, each counted toward `failure` before the start (D-516). */
+  /** QA's failed runs on the head, each counted toward `failure` before the start (D-516, D-518). */
   failureCounts?: FailureCount[];
   /**
    * The dispatch's result, or `start_failed` when it threw, with its error's kind and step (D-384).
@@ -109,9 +109,9 @@ export interface QaRunStart {
 /**
  * Starts QA's next run on each given node in review whose run is due now (once per node, in the
  * given order). Nodes with nothing due are left out, and so is everything while a switch holds the
- * runner. QA's runs on the head that started and failed or timed out count toward `failure` first,
- * once each, and the check is asked again, so the count that reaches the threshold escalates the
- * item and starts nothing (D-516).
+ * runner. QA's runs on the head that started and failed, timed out or went over budget count toward
+ * `failure` first, once each, and the check is asked again, so the count that reaches the
+ * threshold, or that of a run over budget, escalates the item and starts nothing (D-516, D-518).
  */
 export async function startQaRuns(
   deps: FlowDeps,
@@ -126,7 +126,8 @@ export async function startQaRuns(
     let check = first;
     let failureCounts: FailureCount[] | undefined;
     if (first.failedRunIds) {
-      // D-516: each QA run that started and failed on the head counts once before QA runs again.
+      // D-516: each QA run that started and failed on the head counts once before QA runs again
+      // (a run over budget too, whose count escalates, D-518).
       // At the threshold the count escalates the item, and the check, asked again, finds nothing.
       const failures = createFailures(deps);
       failureCounts = [];

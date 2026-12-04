@@ -31,15 +31,18 @@
 // dispatch flow, and admission (src/core/runs.ts) still decides, under its lock, with the kill
 // switch, the limits and the usage-exhausted wait.
 //
-// A builder run that started and ended `fail` (a `bad_output` result included), `timeout` or
-// `cancelled` is followed by another run of the same role on the same item (D-413, O-142), the
-// way Triage and the Council get their re-run: the item's latest started run is the role's and
-// ended so. A failed or timed-out run counts one toward `failure` before the next run starts
-// (`runFailed` in ./failures.ts, called by flows/lib/builder-runs.ts), so the third failure
-// escalates; a cancelled run (the kill switch's cancel pass, D-202) counts nothing and starts
-// again once the switch is off, since admission refuses every run under it. A run that never
-// started (no `dispatch_record`) is not this run: the start path handles it as before. Nothing is
-// due on an item a cancel covers: Didi's cancel or the Council's stop standing on it or its idea,
+// A builder run that started and ended `fail` (a `bad_output` result included), `timeout`,
+// `budget_exceeded` or `cancelled` is followed by another run of the same role on the same item
+// (D-413, O-142, D-518), the way Triage and the Council get their re-run: the item's latest
+// started run is the role's and ended so. A failed, timed-out or over-budget run counts one
+// toward `failure` before the next run starts (`runFailed` in ./failures.ts, called by
+// flows/lib/builder-runs.ts), so the third failure escalates, and an over-budget run at once:
+// the escalation guard allows it for a run over budget in the current state (D-518). Such a run
+// is due for its count even when the escalation is already due, since the count is what asks
+// for the escalation; once counted, an escalation that is due starts nothing. A cancelled run
+// (the kill switch's cancel pass, D-202) counts nothing and starts again once the switch is off,
+// since admission refuses every run under it. A run that never started (no `dispatch_record`) is
+// not this run: the start path handles it as before. Nothing is due on an item a cancel covers: Didi's cancel or the Council's stop standing on it or its idea,
 // or a Council stop still waiting for Didi's word (./cancel.ts, D-308). A finished item (Done,
 // Cancelled) is in no building state, and an escalated, held, stale or not agent-ready item is not
 // dispatchable, so neither gets one.
@@ -263,6 +266,14 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
     return false;
   }
 
+  /** Whether a run's failure was counted (`runFailed`, ./failures.ts): its row exists. */
+  async function counted(nodeId: string, runId: string): Promise<boolean> {
+    const key = failureCountKey("run_failed", runId);
+    return (await store.listEvidence({ nodeId, kind: "failure_count" })).some(
+      (e) => e.ref === key,
+    );
+  }
+
   /** Whether the guards would let the item escalate now (`escalation_trigger_met`). */
   async function escalationDue(node: Node): Promise<boolean> {
     if (!escalationMove) return false;
@@ -332,7 +343,11 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
     if (after && (await cancelCovers(node))) {
       return { due: false, nodeId, reason: "cancel_stands" };
     }
-    if (await escalationDue(node)) {
+    // D-518: a failed run not yet counted is due for its count, which asks for the escalation.
+    // An over-budget run makes the escalation due before anything asked for it.
+    const toCount =
+      cause === "failed" && after !== null && !(await counted(nodeId, after));
+    if (!toCount && (await escalationDue(node))) {
       return { due: false, nodeId, reason: "escalation_due" };
     }
     return { due: true, nodeId, role, cause, ...(after ? { runId: after } : {}) };
