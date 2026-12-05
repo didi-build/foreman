@@ -941,7 +941,7 @@ describe("the GitHub Apps' tokens from the flow environment (unit: flow layer, D
     expect(f.secretsRead).toEqual([SECRET_PATHS.qaAppPrivateKey]);
     expect(f.valuesRead).toEqual([VALUE_NAMES.qaAppId]);
     expect(f.posts.map((p) => (p.body as { permissions: object }).permissions)).toEqual(
-      [{ checks: "write" }, { issues: "write" }],
+      [{ checks: "write" }, { pull_requests: "write" }],
     );
     for (const token of [...f.gets, ...f.posts].map((r) => r.token)) {
       const jwt = readJwt(token);

@@ -1,7 +1,7 @@
 // The QA App's two posts that show QA's verdict on a pull request (D-160, D-513,
 // ../../core/qa-report.ts): GitHub's "Create a check run" (`POST /repos/{owner}/{repo}/check-runs`,
 // Checks write) and "Create an issue comment" (`POST /repos/{owner}/{repo}/issues/{n}/comments`,
-// Issues write), each with its own token from ./qa-report-tokens.ts for the one repository. A
+// Pull requests write on a pull request, D-522), each with its own token from ./qa-report-tokens.ts for the one repository. A
 // repository that is not `didi-build/<name>`, a mint refused, a status other than 201 and a network
 // failure are each a fixed reason in the result, never an error: nothing waits on these posts. The
 // answer's body is not read past its status, the token is never kept or logged, and no text from

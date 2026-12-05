@@ -280,7 +280,7 @@ export interface FlowDeps extends ReconcileDeps {
   /**
    * QA's verdict shown on the pull request (D-160, D-513): a check run named QA and one comment
    * per verdict, each posted with the QA App's own token for one repository and one permission,
-   * `checks: write` or `issues: write` (src/adapters/github/qa-report-tokens.ts).
+   * `checks: write` or `pull_requests: write` (src/adapters/github/qa-report-tokens.ts, D-522).
    */
   qaReports: QaReportPoster;
   /**

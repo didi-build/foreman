@@ -1,7 +1,7 @@
 // Seam: the QA App's report tokens and its two posts (unit with fakes, D-160, D-513). A QA App key
 // is generated when the test runs, and fake HTTP ports stand in for GitHub with synthetic answers.
 // The tokens: the QA App finds its installation, then mints for the one repository with exactly
-// `checks: write` for the check or `issues: write` for the comment; a repository outside
+// `checks: write` for the check or `pull_requests: write` for the comment (D-522); a repository outside
 // `didi-build` is refused before anything is signed or sent. The posts: the exact paths and
 // bodies, 201 as posted, and every refusal a fixed reason, never an error. No network, no real key
 // or token.
@@ -63,7 +63,7 @@ function tokenFakes(permissions: Record<string, string>) {
 describe("the QA App's report tokens (unit with fakes, D-513)", () => {
   it.each([
     ["check", { checks: "write" }],
-    ["comment", { issues: "write" }],
+    ["comment", { pull_requests: "write" }],
   ] as const)(
     "the %s's token: the QA App finds its installation, then mints for the one repository with exactly that permission",
     async (post, permissions) => {
