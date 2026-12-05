@@ -7,51 +7,38 @@
 // moves to Rejected; an idea with work items is refused with fixed text. `askCouncil` asks the
 // Council instead, Didi's words as data (src/core/still-needed.ts), and starts its run. The close
 // run starts if due (D-318). The kill switch and dry run write nothing; dry run says what it does.
-import { createCancels, type DidiCancel } from "../src/core/cancel.ts";
-import { stillNeededTopic } from "../src/core/cancel.ts";
-import { createStillNeeded, type StillNeededOpen } from "../src/core/still-needed.ts";
+// Didi picks the node from a list of what the cancel would take (D-519), or pastes its id. The
+// steps are in ./lib/cancel-item.ts.
+import {
+  cancelItem,
+  cancelItemChoices,
+  type CancelItemChoice,
+  type CancelItemInput,
+  type CancelItemResult,
+} from "./lib/cancel-item.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";
-import { closePass } from "./lib/close-runs.ts";
-import { councilPass, type CouncilPassStep } from "./lib/council-runs.ts";
-import type { CloseRunStart } from "../src/core/pr-close.ts";
 import { windmillEnvironment } from "./lib/windmill.ts";
 
-export interface CancelItemInput {
-  /** The work item, as the daily check names it. */
-  nodeId: string;
-  /** Didi's reason, kept verbatim as data. */
-  reason: string;
-  /** Ask the Council whether the item is still needed instead of cancelling it now. */
-  askCouncil?: boolean;
+export type { CancelItemInput, CancelItemResult };
+
+export function run(deps: FlowDeps, input: CancelItemInput): Promise<CancelItemResult> {
+  return cancelItem(deps, input);
 }
 
-export type CancelItemResult =
-  | { mode: "cancel"; cancel: DidiCancel; closeRuns: CloseRunStart[] }
-  | { mode: "ask_council"; question: StillNeededOpen; council: CouncilPassStep[] };
+/**
+ * The item list (D-519), as the Answer a request form's request list (D-511): Windmill shows a
+ * parameter typed `DynSelect_<name>` as a list filled by the exported function `<name>`, run as a
+ * job of this same script, with its access. The chosen row's `value` is the node's id, so a
+ * pasted id still works.
+ */
+export type DynSelect_cancellableItems = string;
 
-export async function run(
-  deps: FlowDeps,
-  input: CancelItemInput,
-): Promise<CancelItemResult> {
-  if (input.askCouncil === true) {
-    const question = await createStillNeeded(deps).askByDidi(
-      input.nodeId,
-      input.reason,
-    );
-    return {
-      mode: "ask_council",
-      question,
-      council: question.opened
-        ? await councilPass(deps, [stillNeededTopic(input.nodeId)])
-        : [],
-    };
-  }
-  const cancel = await createCancels(deps).cancelByDidi(input.nodeId, input.reason);
-  return { mode: "cancel", cancel, closeRuns: await closePass(deps, [input.nodeId]) };
+export function cancellableItems(): Promise<CancelItemChoice[]> {
+  return withFlowDeps(windmillEnvironment(), (deps) => cancelItemChoices(deps));
 }
 
 export async function main(
-  nodeId: string,
+  nodeId: DynSelect_cancellableItems,
   reason: string,
   askCouncil: boolean = false,
 ): Promise<CancelItemResult> {

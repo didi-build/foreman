@@ -369,7 +369,7 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         ["collectsPersonalData", "boolean", true],
       ],
       "f/foreman/cancel_item": [
-        ["nodeId", "string", false],
+        ["nodeId", "DynSelect_cancellableItems", false],
         ["reason", "string", false],
         ["askCouncil", "boolean", true],
       ],
@@ -455,7 +455,7 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
     },
   );
 
-  it("exports, for each list a form's field is typed as, the string type and the function that fills it (D-511)", () => {
+  it("exports, for each list a form's field is typed as, the string type and the function that fills it (D-511, D-519)", () => {
     // Windmill's parser reads a parameter typed `DynSelect_<name>` as a list, and its form runs
     // the exported function `<name>` of the same script to fill it (its source, dynamic select).
     const lists = description.flows.flatMap((flow) =>
@@ -464,7 +464,10 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         .filter((name): name is string => name !== undefined)
         .map((name) => [flow.entry, name] as const),
     );
-    expect(lists).toEqual([["flows/answer-request.ts", "openRequests"]]);
+    expect(lists).toEqual([
+      ["flows/cancel-item.ts", "cancellableItems"],
+      ["flows/answer-request.ts", "openRequests"],
+    ]);
     for (const [entry, name] of lists) {
       const source = ts.createSourceFile(
         entry,

@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { run as resume } from "../../flows/approval-resume.ts";
 import { run as cancelItem } from "../../flows/cancel-item.ts";
+import { cancelItemChoices as cancellableItems } from "../../flows/lib/cancel-item.ts";
 import { runEndSteps } from "../../flows/lib/council-runs.ts";
 import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import { run as recordRunEnd } from "../../flows/record-run-end.ts";
@@ -375,6 +376,63 @@ describe("the called flow f/foreman/cancel_item (flow: fake adapters, D-308 (2))
     });
     expect((await f.store.getNode(planned.id))?.state).toBe("handed_off");
     expect((await f.store.getNode(item.id))?.state).toBe("ready_for_dev");
+  });
+
+  it("lists what the cancel would take now, the latest state change first, and cancels the row picked (D-519)", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    const older = await f.node("ready_for_dev", {
+      title: "Older work",
+      agentReady: false,
+    });
+    f.advanceMinutes(1);
+    const idea = await f.node("escalated_to_didi", {
+      type: "idea",
+      track: null,
+      ownerRole: "operator",
+      title: "Early copy",
+    });
+    f.advanceMinutes(1);
+    const escalated = await f.node("escalated_to_didi", { title: "Stuck in review" });
+    // Not listed: a finished item, a merged one (it finishes normally), an idea with work items,
+    // and an item that already carries Didi's cancel, waiting on its run.
+    await f.node("done");
+    await f.node("verifying_on_staging");
+    const planned = await f.node("handed_off", {
+      type: "idea",
+      track: null,
+      ownerRole: "runner",
+    });
+    await f.store.insertEdge({
+      id: f.deps.ids.next(),
+      fromNode: planned.id,
+      toNode: older.id,
+      type: "split_into",
+      createdAt: f.clock.now(),
+    });
+    const busy = await f.node("in_development", { title: "Busy" });
+    await f.run(busy.id, "developer");
+    expect(
+      await cancelItem(f.deps, { nodeId: busy.id, reason: "Not needed." }),
+    ).toMatchObject({ cancel: { recorded: true } });
+    expect((await f.store.getNode(busy.id))?.state).toBe("in_development");
+
+    expect(await cancellableItems(f.deps)).toEqual([
+      {
+        value: escalated.id,
+        label: `Rehearsal: item "Stuck in review", escalated to didi`,
+      },
+      { value: idea.id, label: `Rehearsal: idea "Early copy", escalated to didi` },
+      { value: older.id, label: `Rehearsal: item "Older work", ready for dev` },
+    ]);
+    // The row's value is what the form sends.
+    const [picked] = await cancellableItems(f.deps);
+    await cancelItem(f.deps, { nodeId: picked!.value, reason: "Not needed." });
+    expect((await f.store.getNode(escalated.id))?.state).toBe("cancelled");
+    expect((await cancellableItems(f.deps)).map((c) => c.value)).toEqual([
+      idea.id,
+      older.id,
+    ]);
   });
 
   it("writes nothing under the kill switch", async () => {

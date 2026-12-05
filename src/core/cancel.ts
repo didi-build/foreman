@@ -981,6 +981,23 @@ export function createCancels(deps: CancelDeps) {
       });
       return { ...written, step: await cancels.step(nodeId) };
     },
+
+    /**
+     * The nodes of a project Didi's cancel would record now (D-519), for the cancel form's list:
+     * each work item and idea `cancelByDidi` takes, by its own refusal rules, leaving out one
+     * that already carries Didi's cancel. Reads only.
+     */
+    async didiChoices(projectId: string): Promise<Node[]> {
+      const choices: Node[] = [];
+      for (const node of await store.listNodes({ projectId })) {
+        const refused =
+          node.type === "idea" ? await withdrawRefusal(node) : itemRefusal(node);
+        if (refused) continue;
+        if (didiCancelOf(node.id, await store.listDecisionsForNode(node.id))) continue;
+        choices.push(node);
+      }
+      return choices;
+    },
   };
 
   /** Why Didi's cancel of a work item records nothing, or null when it is recorded. */
