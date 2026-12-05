@@ -420,6 +420,8 @@ async function qaRun(
     ),
     // D-517: a verdict that breaks the check goes back once with the rule it broke.
     checkAnswer: (answer) => verdictProblem(answer, evidenceIds),
+    // D-520: the last allowed turn leaves QA only its verdict to give.
+    answerOnLastTurn: true,
   });
   if (result.status !== "success") return result;
   const parsed = parseVerdict(result.finalText, evidenceIds);

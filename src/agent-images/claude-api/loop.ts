@@ -42,6 +42,15 @@
 // The first answer that breaks a rule goes back to the model in the same conversation, once, with
 // the rule it broke (`retrySentence`, the sentence a Council chair's second try hears, D-496), and
 // the model answers again within the run's limits. Without it every request is today's.
+//
+// The last turn (D-520). With `answerOnLastTurn`, the request that is the run's last allowed turn
+// leaves the model nothing to do but answer, so a run that reaches its turn limit ends with an
+// answer rather than with none. In tool mode that request offers the answer tool alone (still
+// `tool_choice: any`); with structured outputs it keeps the tools and sends `tool_choice: none`.
+// No text is added. That one request misses the prompt cache for what changed: the tools in tool
+// mode, the conversation after the cached tools and system text otherwise. The dollar limit is
+// not foreseen this way, since a request's cost is known only after it. Without the option every
+// request is today's.
 import Anthropic from "@anthropic-ai/sdk";
 
 import type { RunTokens } from "../../core/runs.ts";
@@ -139,6 +148,11 @@ export interface LoopOptions {
    * check. QA's verdict check uses it (./image.ts).
    */
   checkAnswer?: (answer: string) => string | null;
+  /**
+   * The run's last allowed turn leaves the model only its answer (D-520): the answer tool alone in
+   * tool mode, `tool_choice: none` with structured outputs. QA's review sets it (./image.ts).
+   */
+  answerOnLastTurn?: boolean;
 }
 
 /**
@@ -322,9 +336,14 @@ export function firstMessage(
   ];
 }
 
+/**
+ * The request for the conversation so far. `lastTurn`: the run's last allowed turn under
+ * `answerOnLastTurn`, which leaves the model only its answer (D-520).
+ */
 export function buildRequest(
   options: LoopOptions,
   messages: Anthropic.MessageParam[],
+  lastTurn = false,
 ): Anthropic.MessageCreateParamsNonStreaming {
   const byTool = answersByTool(options);
   const outputConfig: Anthropic.OutputConfig = {
@@ -347,10 +366,16 @@ export function buildRequest(
     options.promptCacheKey === undefined
       ? {}
       : { prompt_cache_key: options.promptCacheKey };
-  // The answer tool goes after the role's own tools, so the order is the same on every turn.
+  // The answer tool goes after the role's own tools, so the order is the same on every turn, and
+  // is the only tool on the last turn (D-520).
   const tools = byTool
-    ? [...options.tools, answerTool(options.outputSchema)]
+    ? [...(lastTurn ? [] : options.tools), answerTool(options.outputSchema)]
     : options.tools;
+  const toolChoice: Anthropic.ToolChoice | undefined = byTool
+    ? { type: "any" }
+    : lastTurn && tools.length > 0
+      ? { type: "none" }
+      : undefined;
   return {
     model: options.model,
     ...tier,
@@ -360,7 +385,7 @@ export function buildRequest(
       { type: "text", text: options.system, cache_control: { type: "ephemeral" } },
     ],
     ...(tools.length > 0 ? { tools } : {}),
-    ...(byTool ? { tool_choice: { type: "any" } } : {}),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
     cache_control: { type: "ephemeral" },
     ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
@@ -420,9 +445,14 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
       return end("max_turns", "the run reached its turn limit");
     if (spend.costUsd >= options.maxUsd)
       return end("max_budget", "the run reached its dollar limit");
+    // D-520: the request that would reach the turn limit leaves the model only its answer.
+    const lastTurn =
+      options.answerOnLastTurn === true && spend.turns + 1 >= options.maxTurns;
     let response: Anthropic.Message;
     try {
-      response = await options.client.messages.create(buildRequest(options, messages));
+      response = await options.client.messages.create(
+        buildRequest(options, messages, lastTurn),
+      );
     } catch (error) {
       if (error instanceof Anthropic.APIError && typeof error.status === "number") {
         const providerError = providerErrorFromHttp(
