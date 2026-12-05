@@ -331,7 +331,7 @@ describe.skipIf(!adminUrl)(
       }
     });
 
-    it("seeds the routing policy, catalog, approved providers and output needs (migrations 0005, 0019, 0024 to 0027 and 0029)", async () => {
+    it("seeds the routing policy, catalog, approved providers and output needs (migrations 0005, 0019, 0024 to 0027, 0029 and 0038)", async () => {
       const value = async (key: string) => (await store.getSetting(key))?.value;
       expect(await value(ROUTING_SETTINGS.policy)).toEqual(SEEDED_ROUTING_POLICY);
       expect(await value(ROUTING_SETTINGS.catalog)).toEqual(SEEDED_MODEL_CATALOG);
@@ -361,8 +361,9 @@ describe.skipIf(!adminUrl)(
           provider: "deepinfra",
           modelFamily: "qwen",
           serviceTierRequested: "flex",
-          // 0026 has since moved QA, the Council and Triage (D-425), and 0029 moved Triage back
-          // and set QA independence to family (D-451, D-452), each with the policy's version.
+          // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
+          // set QA independence to family (D-451, D-452), and 0038 routed QA's visual comparison
+          // (D-525), each with the policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -403,8 +404,8 @@ describe.skipIf(!adminUrl)(
           modelFamily: "deepseek",
           serviceTierRequested: "flex",
           // 0029 has since moved Triage back and set QA independence to family (D-451, D-452),
-          // with the policy's version.
-          routingPolicyVersion: "2026-11-21.1",
+          // and 0038 routed QA's visual comparison (D-525), each with the policy's version.
+          routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
         expect((await store.getRun(result.run.id))?.modelPrice).toEqual(
@@ -441,7 +442,8 @@ describe.skipIf(!adminUrl)(
         provider: "anthropic",
         modelFamily: "claude",
         serviceTierRequested: "standard",
-        routingPolicyVersion: "2026-11-21.1",
+        // 0038 has since routed QA's visual comparison (D-525), with the policy's version.
+        routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
         modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
       });
       expect((await store.getRun(result.run.id))?.modelPrice).toEqual(

@@ -1,8 +1,10 @@
 // Test support for model routing (ADR 0114): the routing settings migrations 0005, 0019, 0024, 0025,
-// 0026, 0027 and 0029 seed, the task types in contracts/task-types.yaml and the bot files, and the route columns
-// of a run on an Anthropic route. Tests only. test/db/runs.test.ts checks the seeded settings equal these values, and
-// test/contracts-task-types.test.ts checks the files equal TEST_TASK_TYPES, so neither copy can
-// drift from the source it stands in for.
+// 0026, 0027, 0029 and 0038 seed, each earlier state as its own constant, the task types in
+// contracts/task-types.yaml and the bot files, and the route columns of a run on an Anthropic
+// route. Tests only. Tests seed the SEEDED_* settings; test/db/runs.test.ts and
+// test/db/schema.test.ts check they equal a migrated store, and test/contracts-task-types.test.ts
+// checks the files equal TEST_TASK_TYPES, so neither copy can drift from the source it stands in
+// for.
 import { ROUTING_SETTINGS, type RunPrice } from "./routing.ts";
 import type { Json, Run, StoreOps } from "./store.ts";
 import type { TaskTypes } from "./task-types.ts";
@@ -16,6 +18,8 @@ export const DEEPSEEK_PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
 /** The weekly model test's two other models, in the catalog since migration 0027 (D-429). */
 export const DEEPSEEK_FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 export const KIMI = "moonshotai/Kimi-K2.6";
+/** QA's visual comparison's model since migration 0038 (D-525). */
+export const NEMOTRON = "nvidia/NVIDIA-Nemotron-3.5-Super-VL";
 
 const anthropic = (model: string) => ({
   candidates: [{ provider: "anthropic", model, tier: "standard" }],
@@ -129,16 +133,34 @@ export const DEEPSEEK_PRO_ROUTING_POLICY = {
 /**
  * The routing policy as migration 0029 leaves it (D-451, D-452): Triage is back on the entry 0005
  * seeded, Claude Sonnet 5.5 on Anthropic at Standard, and QA independence is by model family. QA's
- * review and the Council stay on DeepSeek V4 Pro. This is what a migrated store holds, so the tests
- * seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * review and the Council stay on DeepSeek V4 Pro. The visual task types still have no route.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const TRIAGE_SONNET_ROUTING_POLICY = {
   ...DEEPSEEK_PRO_ROUTING_POLICY,
   version: "2026-11-21.1",
   qaIndependence: "family",
   taskTypes: {
     ...DEEPSEEK_PRO_ROUTING_POLICY.taskTypes,
     triage: FIRST_ROUTING_POLICY.taskTypes.triage,
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0038 leaves it (D-525): QA's visual comparison gets its first
+ * route, Nemotron 3.5 Super VL on DeepInfra at Standard, waiting on a capacity end. The Council's
+ * visual call still has no route, and every other entry is as 0029 left it. This is what a
+ * migrated store holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts
+ * check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...TRIAGE_SONNET_ROUTING_POLICY,
+  version: "2026-12-05.1",
+  taskTypes: {
+    ...TRIAGE_SONNET_ROUTING_POLICY.taskTypes,
+    "qa:visual": {
+      candidates: [{ provider: "deepinfra", model: NEMOTRON, tier: "standard" }],
+      onCapacity: "wait",
+    },
   },
 } satisfies Json;
 
@@ -249,16 +271,43 @@ export const KIMI_ENTRY = evalEntry(
 
 /**
  * The model catalog as migration 0027 leaves it (D-429): the weekly model test's two other
- * models added, a new version. This is what a migrated store holds, so the tests seed it;
- * test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * models added, a new version.
  */
-export const SEEDED_MODEL_CATALOG = {
+export const WEEKLY_TEST_MODEL_CATALOG = {
   version: "2026-11-19.1",
   models: {
     ...DEEPSEEK_PRO_MODEL_CATALOG.models,
     [DEEPSEEK_FLASH]: DEEPSEEK_FLASH_ENTRY,
     [KIMI]: KIMI_ENTRY,
   },
+} satisfies Json;
+
+/**
+ * Nemotron 3.5 Super VL's catalog entry from migration 0038 (D-525): DeepInfra's prices from its
+ * public model list, read on 2026-12-05 (0.15 input, 0.02 cached input, 0.50 output per million),
+ * Standard only (DeepInfra lists no Flex for it), no cache-write price, and the output cap of 16,384
+ * tokens the catalog records for DeepInfra.
+ */
+export const NEMOTRON_ENTRY = {
+  provider: "deepinfra",
+  family: "nemotron",
+  tiers: ["standard"],
+  pricePerMTok: { standard: { input: 0.15, cachedInput: 0.02, output: 0.5 } },
+  maxOutputTokens: 16384,
+  resold: false,
+  priceSource:
+    "DeepInfra public model list (api.deepinfra.com/models/list): input and output prices and the cached input rate",
+  priceReadOn: "2026-12-05",
+};
+
+/**
+ * The model catalog as migration 0038 leaves it (D-525): Nemotron 3.5 Super VL added, a new
+ * version. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_MODEL_CATALOG = {
+  version: "2026-12-05.1",
+  models: { ...WEEKLY_TEST_MODEL_CATALOG.models, [NEMOTRON]: NEMOTRON_ENTRY },
 } satisfies Json;
 
 /** The `model_eval` setting migration 0027 seeds (D-204, D-429, D-433). */
@@ -283,13 +332,30 @@ export const SEEDED_MODEL_EVAL = {
   keyPaths: { deepinfra: "eval/models/deepinfra", anthropic: "eval/models/anthropic" },
 } satisfies Json;
 
-export const SEEDED_OUTPUT_TOKEN_NEEDS = {
+/**
+ * The output needs as migration 0019 leaves the first ones (D-324): the close task types need
+ * what their role's own task type needs.
+ */
+export const CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS = {
   ...FIRST_OUTPUT_TOKEN_NEEDS,
   "developer:close": FIRST_OUTPUT_TOKEN_NEEDS["developer:code"],
   "designer:close": FIRST_OUTPUT_TOKEN_NEEDS.designer,
 } satisfies Json;
 
-/** Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027 and 0029 leave them. */
+/**
+ * The output needs as migration 0038 leaves them (D-525): QA's visual comparison needs 16000
+ * tokens, below Nemotron's cap of 16,384. This is what a migrated store holds, so the tests seed
+ * it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_OUTPUT_TOKEN_NEEDS = {
+  ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+  "qa:visual": 16000,
+} satisfies Json;
+
+/**
+ * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029 and 0038
+ * leave them.
+ */
 export async function seedRoutingSettings(store: StoreOps, at: Date): Promise<void> {
   for (const [key, value] of [
     [ROUTING_SETTINGS.policy, SEEDED_ROUTING_POLICY],
@@ -393,6 +459,14 @@ export function qwenCoderRunPrice(): RunPrice {
 /** The price a run on DeepSeek V4 Pro records (migration 0026): Standard and Flex. */
 export function deepSeekProRunPrice(): RunPrice {
   return deepInfraRunPrice(DEEPSEEK_PRO_ENTRY);
+}
+
+/** The price a run on Nemotron 3.5 Super VL records (migration 0038): Standard only. */
+export function nemotronRunPrice(): RunPrice {
+  return {
+    tiers: ["standard"],
+    pricePerMTok: { standard: { ...NEMOTRON_ENTRY.pricePerMTok.standard } },
+  };
 }
 
 /**

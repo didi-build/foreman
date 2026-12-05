@@ -1,12 +1,12 @@
 {
   "agentImages": {
     "opencode": "ghcr.io/didi-build/foreman-agent-opencode@sha256:ec78a065e2bf7b883bda5195ee99476e2e9be53577bb7d137182d0e238f5724c",
-    "claude-api": "ghcr.io/didi-build/foreman-agent-claude-api@sha256:20da989ed44c434c9503003e42155017fb542a44dd2e5d267023e3a9649c0d13"
+    "claude-api": "ghcr.io/didi-build/foreman-agent-claude-api@sha256:b77dfd4ca8f55e695046aa0baff56f7ec78aa8fdd4693d02bbae23a4c33d014a"
   },
   "runSettings": {
     "fetchImage": "ghcr.io/didi-build/foreman-qa-fetch@sha256:9c5f6e6da938bda1fe568aa91257cdd6e1cbe16f58e968fa0543e472e88e2a87",
     "repoMapImage": "ghcr.io/didi-build/foreman-repo-map@sha256:502484006a20c3a6462ad8d38f6480a1994f3be51ae710c0d9513485398deaaa",
-    "evalImage": "ghcr.io/didi-build/foreman-eval@sha256:21394be80033c1a04b0fc7675f319341f1e1537ddeb9ffd7bad38be5f0e0e25a",
+    "evalImage": "ghcr.io/didi-build/foreman-eval@sha256:715376a6e604f16cdf029ffa7be5f367d32a9cf8d3f42457648a1b389f524d6a",
     "proxyPort": 8080,
     "runAsUser": 1000,
     "resources": {

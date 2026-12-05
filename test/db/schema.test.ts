@@ -9,8 +9,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { parseModelEvalSettings } from "../../src/core/model-eval.ts";
 import { runCostUsd } from "../../src/core/run-cost.ts";
-import { chooseRoute, parseModelCatalog, runPriceOf } from "../../src/core/routing.ts";
 import {
+  chooseRoute,
+  parseModelCatalog,
+  runPriceOf,
+  type EarlierRun,
+} from "../../src/core/routing.ts";
+import {
+  CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
   CLOSE_ROUTES_POLICY,
   DEEPINFRA_MODEL_CATALOG,
   DEEPINFRA_ROUTING_POLICY,
@@ -21,9 +27,13 @@ import {
   DEEPSEEK_PRO_ROUTING_POLICY,
   deepSeekProRunPrice,
   FIRST_MODEL_CATALOG,
+  FIRST_OUTPUT_TOKEN_NEEDS,
   FIRST_ROUTING_POLICY,
   KIMI,
   KIMI_ENTRY,
+  NEMOTRON,
+  NEMOTRON_ENTRY,
+  nemotronRunPrice,
   QWEN_CODER,
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
@@ -32,6 +42,8 @@ import {
   SEEDED_ROUTING_POLICY,
   seededRunPrice,
   SONNET_CACHE_MODEL_CATALOG,
+  TRIAGE_SONNET_ROUTING_POLICY,
+  WEEKLY_TEST_MODEL_CATALOG,
 } from "../../src/core/routing-testing.ts";
 import { readTrustedDocsHosts } from "../../src/core/docs-sites.ts";
 import { readSharedModelKeys } from "../../src/core/model-keys.ts";
@@ -373,12 +385,24 @@ describe.skipIf(!adminUrl)(
             policyVersion: SEEDED_ROUTING_POLICY.version,
           });
         }
+        // The output needs as 0019 wrote them, from its log row: the first migration change of
+        // the row, which 0005 inserted.
+        const needs = sql(
+          "select json_build_object('old', old_value, 'new', new_value) from factory.settings_log where key = 'model_output_token_needs' and changed_by = 'migration' and old_value is not null order by id limit 1;",
+        );
+        expect(needs.ok, needs.err).toBe(true);
+        expect(JSON.parse(needs.out)).toEqual({
+          old: FIRST_OUTPUT_TOKEN_NEEDS,
+          new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+        });
+        // 0038 has since added QA's visual comparison to both settings (D-525) and left the close
+        // task types as 0019 made them.
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // 0019's change, then 0024's, then 0026's, then 0029's.
+        // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1",
         );
       });
 
@@ -464,12 +488,13 @@ describe.skipIf(!adminUrl)(
             tier: "flex",
             failFast: false,
             onCapacity: "wait",
-            // 0026 has since moved QA, the Council and Triage (D-425), and 0029 moved Triage back
-            // and set QA independence to family (D-451, D-452), each with the policy's version.
+            // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
+            // set QA independence to family (D-451, D-452), and 0038 routed QA's visual
+            // comparison (D-525), each with the policy's version.
             policyVersion: SEEDED_ROUTING_POLICY.version,
             // 0025 has since changed Sonnet's cache read price (O-150), 0026 added DeepSeek V4
-            // Pro (D-425) and 0027 the weekly test's two models (D-429), each with the catalog's
-            // version.
+            // Pro (D-425), 0027 the weekly test's two models (D-429) and 0038 Nemotron (D-525),
+            // each with the catalog's version.
             catalogVersion: SEEDED_MODEL_CATALOG.version,
             price: qwenCoderRunPrice(),
           });
@@ -508,11 +533,15 @@ describe.skipIf(!adminUrl)(
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
-        // Unchanged: 16000 for each task type, below the model's cap of 16,384.
-        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // 0024's change, then 0025's, then 0026's, then 0027's.
+        // Unchanged by 0024: 16000 for each task type, below the model's cap of 16,384. 0038 has
+        // since added QA's visual comparison's need (D-525) and changed no other.
+        expect(s.model_output_token_needs).toEqual({
+          ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+          "qa:visual": 16000,
+        });
+        // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's.
         expect(versionsLogged("model_catalog")).toBe(
-          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1",
+          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1",
         );
       });
 
@@ -805,11 +834,16 @@ describe.skipIf(!adminUrl)(
         expect(by0026.taskTypes["council:visual"]).toBeUndefined();
         expect(by0026.qaIndependence).toBe("model_id");
         const s = settings();
-        // QA's review and the Council are still where 0026 put them.
+        // QA's review and the Council are still where 0026 put them. 0038 has since routed QA's
+        // visual comparison (D-525).
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
-        // Unchanged: 16000 for each task type, below the model's cap of 16,384.
-        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
+        // Unchanged by 0026: 16000 for each task type, below the model's cap of 16,384. 0038 has
+        // since added QA's visual comparison's need (D-525) and changed no other.
+        expect(s.model_output_token_needs).toEqual({
+          ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+          "qa:visual": 16000,
+        });
         // Both changes logged, each from the value the migration before left.
         expect(change("model_routing_policy", "2026-11-18.2")).toEqual({
           old: DEEPINFRA_ROUTING_POLICY,
@@ -1167,17 +1201,29 @@ describe.skipIf(!adminUrl)(
       });
 
       it("adds the two models to the catalog at the prices read on 2026-11-19, under a new version, and routes nothing to them", () => {
+        // The catalog as 0027 wrote it, from its log row. The first row that wrote 2026-11-19.1
+        // is 0027's own; a test that later restores the catalog can log the same version again.
+        const written = sql(
+          "select json_build_object('old', old_value, 'new', new_value) from factory.settings_log where key = 'model_catalog' and changed_by = 'migration' and new_value ->> 'version' = '2026-11-19.1' order by id limit 1;",
+        );
+        expect(written.ok, written.err).toBe(true);
+        expect(JSON.parse(written.out)).toEqual({
+          old: DEEPSEEK_PRO_MODEL_CATALOG,
+          new: WEEKLY_TEST_MODEL_CATALOG,
+        });
+        expect(WEEKLY_TEST_MODEL_CATALOG.version).toBe("2026-11-19.1");
+        // 0038 has since added Nemotron (D-525), under a new version, and left these two entries
+        // as 0027 added them.
         const s = settings();
         const catalog = s.model_catalog as {
           version: string;
           models: Record<string, Json>;
         };
-        expect(catalog.version).toBe("2026-11-19.1");
         expect(catalog.models[DEEPSEEK_FLASH]).toEqual(DEEPSEEK_FLASH_ENTRY);
         expect(catalog.models[KIMI]).toEqual(KIMI_ENTRY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
-        // The routing policy (0026's, with 0029's change since) routes no task type to either
-        // model.
+        // The routing policy (0026's, with 0029's and 0038's changes since) routes no task type to
+        // either model.
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(JSON.stringify(s.model_routing_policy)).not.toMatch(/Flash-1017|Kimi/);
         // Each prices a run at Flex from the catalog, as the weekly plan takes it.
@@ -1515,7 +1561,16 @@ describe.skipIf(!adminUrl)(
       };
 
       it("routes Triage to Sonnet at Standard, keeps QA and the Council on DeepSeek V4 Pro, sets family, and logs one change", () => {
-        const triage = route("triage", "triage");
+        // The policy as 0029 wrote it, from its log row. The first row that wrote 2026-11-21.1 is
+        // 0029's own; a test that later restores the policy can log the same version again. 0038
+        // has since routed QA's visual comparison (D-525).
+        const written = sql(
+          "select json_build_object('old', old_value, 'new', new_value) from factory.settings_log where key = 'model_routing_policy' and changed_by = 'migration' and new_value ->> 'version' = '2026-11-21.1' order by id limit 1;",
+        );
+        expect(written.ok, written.err).toBe(true);
+        const change = JSON.parse(written.out) as { old: Json; new: Json };
+        const by0029 = change.new;
+        const triage = route("triage", "triage", by0029);
         if (!triage.routed) throw new Error(JSON.stringify(triage.noRoute));
         expect(triage.route).toEqual({
           taskType: "triage",
@@ -1534,7 +1589,7 @@ describe.skipIf(!adminUrl)(
           ["qa", "qa:review"],
           ["council", "council"],
         ] as const) {
-          const choice = route(role, taskType);
+          const choice = route(role, taskType, by0029);
           if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
           expect(choice.route).toMatchObject({
             provider: "deepinfra",
@@ -1543,26 +1598,42 @@ describe.skipIf(!adminUrl)(
             policyVersion: "2026-11-21.1",
           });
         }
+        // Today's policy routes the three the same way, under 0038's version.
+        for (const [role, taskType] of [
+          ["triage", "triage"],
+          ["qa", "qa:review"],
+          ["council", "council"],
+        ] as const) {
+          const then = route(role, taskType, by0029);
+          const today = route(role, taskType);
+          if (!then.routed || !today.routed) throw new Error("no route");
+          expect(today.route).toEqual({
+            ...then.route,
+            policyVersion: SEEDED_ROUTING_POLICY.version,
+          });
+        }
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(
           (s.model_routing_policy as { qaIndependence: string }).qaIndependence,
         ).toBe("family");
-        // The catalog and the output needs are as 0027 and 0019 left them: Sonnet has no output
-        // cap, and Triage needs 16000 tokens (hard rule 4).
+        // The catalog and the output needs are as 0027 and 0019 left them, with what 0038 has
+        // since added for QA's visual comparison (D-525): Sonnet has no output cap, and Triage
+        // needs 16000 tokens (hard rule 4).
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        expect((s.model_catalog as Catalog).models[SONNET]?.maxOutputTokens).toBeNull();
-        // One change, from the policy 0026 left: the only migration change from 2026-11-18.2,
-        // as the version chain in 0019's block shows. The first row that wrote 2026-11-21.1 is
-        // 0029's own; a test that later restores the policy can log the same version again.
-        const written = sql(
-          "select json_build_object('old', old_value, 'new', new_value) from factory.settings_log where key = 'model_routing_policy' and changed_by = 'migration' and new_value ->> 'version' = '2026-11-21.1' order by id limit 1;",
+        expect((s.model_catalog as Catalog).models[SONNET]).toEqual(
+          WEEKLY_TEST_MODEL_CATALOG.models[SONNET],
         );
-        expect(written.ok, written.err).toBe(true);
-        expect(JSON.parse(written.out)).toEqual({
+        expect((s.model_catalog as Catalog).models[SONNET]?.maxOutputTokens).toBeNull();
+        expect((s.model_output_token_needs as Record<string, Json>).triage).toBe(
+          CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS.triage,
+        );
+        // One change, from the policy 0026 left: the only migration change from 2026-11-18.2,
+        // as the version chain in 0019's block shows.
+        expect(change).toEqual({
           old: DEEPSEEK_PRO_ROUTING_POLICY,
-          new: SEEDED_ROUTING_POLICY,
+          new: TRIAGE_SONNET_ROUTING_POLICY,
         });
         expect(
           sql(
@@ -1904,6 +1975,279 @@ describe.skipIf(!adminUrl)(
               '{"form-trial": ["registry.npmjs.org"], "foreman-app": ["registry.npmjs.org"]}',
             ).ok,
           ).toBe(true);
+        }
+      });
+    });
+
+    describe("QA's visual comparison on Nemotron 3.5 Super VL at DeepInfra Standard (migration 0038, D-525)", () => {
+      const ROUTE = "db/migrations/0038_qa_visual_nemotron.sql";
+      const logged = (): string =>
+        sql(
+          "select count(*) from factory.settings_log where key in ('model_routing_policy', 'model_catalog', 'model_output_token_needs');",
+        ).out;
+      /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
+      const migrate = (): string => {
+        const again = sql(readFileSync(ROUTE, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+      /** Each migration change of `key` that `where` picks, as its value before and after. */
+      const migrationChanges = (key: string, where: string) => {
+        const read = sql(
+          `select coalesce(json_agg(json_build_object('old', old_value, 'new', new_value) order by id), '[]') from factory.settings_log where key = '${key}' and changed_by = 'migration' and ${where};`,
+        );
+        expect(read.ok, read.err).toBe(true);
+        return JSON.parse(read.out) as { old: Json; new: Json }[];
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+      type Catalog = { version: string; models: Record<string, Record<string, Json>> };
+      /** The route QA's visual comparison gets on the stored settings after `earlierRuns`. */
+      const visualAfter = (earlierRuns: EarlierRun[]) => {
+        const s = settings();
+        return chooseRoute({
+          role: "qa",
+          taskType: "qa:visual",
+          earlierRuns,
+          settings: {
+            policy: s.model_routing_policy ?? null,
+            catalog: s.model_catalog ?? null,
+            providers: s.model_providers_approved ?? null,
+            outputNeeds: s.model_output_token_needs ?? null,
+          },
+        });
+      };
+      /** `policy` without its "qa:visual" entry, under `version`. */
+      const withoutVisual = (policy: Policy, version: string): Policy => ({
+        ...policy,
+        version,
+        taskTypes: Object.fromEntries(
+          Object.entries(policy.taskTypes).filter(([t]) => t !== "qa:visual"),
+        ),
+      });
+      const own = {
+        candidates: [
+          { provider: "anthropic", model: "claude-opus-5-5", tier: "standard" },
+        ],
+        onCapacity: "wait",
+      };
+
+      it("routes qa:visual to Nemotron at Standard, priced at Standard, and logs one change of each setting", () => {
+        const choice = route("qa", "qa:visual");
+        if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
+        expect(choice.route).toEqual({
+          taskType: "qa:visual",
+          provider: "deepinfra",
+          model: NEMOTRON,
+          family: "nemotron",
+          tier: "standard",
+          failFast: false,
+          onCapacity: "wait",
+          policyVersion: "2026-12-05.1",
+          catalogVersion: "2026-12-05.1",
+          price: nemotronRunPrice(),
+        });
+        // A million of each token at Standard: 0.15 + 0.02 + 0.15 (a cache write at the input
+        // rate, as DeepInfra lists no cache-write price) + 0.50.
+        const million = {
+          uncachedInput: 1_000_000,
+          cachedInput: 1_000_000,
+          cacheWriteInput: 1_000_000,
+          output: 1_000_000,
+        };
+        expect(runCostUsd(choice.route.price, million, "standard")).toBe(0.82);
+        const s = settings();
+        expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
+        expect((s.model_catalog as Catalog).models[NEMOTRON]).toEqual(NEMOTRON_ENTRY);
+        // Hard rule 4: the need is below the model's cap of 16,384.
+        expect(SEEDED_OUTPUT_TOKEN_NEEDS["qa:visual"]).toBeLessThan(
+          NEMOTRON_ENTRY.maxOutputTokens,
+        );
+        // The Council's visual call still has no route (D-270).
+        const council = route("council", "council:visual");
+        expect(council.routed).toBe(false);
+        // One change of each setting, from the value 0029, 0027 and 0019 left. The versioned two
+        // are the only migration changes from those versions, as the version chains in 0019's and
+        // 0024's blocks show; the output needs' only other migration change is 0019's.
+        expect(
+          migrationChanges(
+            "model_routing_policy",
+            "old_value ->> 'version' = '2026-11-21.1'",
+          ),
+        ).toEqual([{ old: TRIAGE_SONNET_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY }]);
+        expect(
+          migrationChanges("model_catalog", "old_value ->> 'version' = '2026-11-19.1'"),
+        ).toEqual([{ old: WEEKLY_TEST_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
+        expect(
+          migrationChanges("model_output_token_needs", "old_value is not null"),
+        ).toEqual([
+          { old: FIRST_OUTPUT_TOKEN_NEEDS, new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS },
+          { old: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS, new: SEEDED_OUTPUT_TOKEN_NEEDS },
+        ]);
+      });
+
+      it("admits it after Designer and Developer runs on Qwen3 Coder, and refuses it after a builder run of the nemotron family", () => {
+        const admitted = visualAfter([
+          { bot: "designer", model: QWEN_CODER, modelFamily: "qwen" },
+          { bot: "developer", model: QWEN_CODER, modelFamily: "qwen" },
+        ]);
+        if (!admitted.routed) throw new Error(JSON.stringify(admitted.noRoute));
+        expect(admitted.route).toMatchObject({ model: NEMOTRON, family: "nemotron" });
+        // Another model id of the same family: refused by family (hard rule 1, D-452).
+        for (const [bot, label] of [
+          ["designer", "a Designer run"],
+          ["developer", "a Developer run"],
+        ] as const) {
+          expect(
+            visualAfter([
+              { bot, model: "test/another-nemotron", modelFamily: "nemotron" },
+            ]),
+          ).toMatchObject({
+            routed: false,
+            noRoute: {
+              rejected: [
+                {
+                  model: NEMOTRON,
+                  failed: [
+                    {
+                      rule: "qa_independence",
+                      detail: `the same model family as ${label} on the item`,
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        }
+      });
+
+      it("changes nothing and prints no NOTICE when it runs again", () => {
+        const before = settings();
+        const count = logged();
+        expect(migrate()).not.toContain("NOTICE");
+        expect(settings()).toEqual(before);
+        expect(logged()).toBe(count);
+      });
+
+      it("leaves an operator's own qa:visual entry with a NOTICE, and adds nothing to the policy", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: { ...policy.taskTypes, "qa:visual": own },
+        };
+        // Already the entry 0038 adds, under the operator's version: left with no NOTICE.
+        const same = { ...policy, version: "operator.2" };
+        try {
+          setByHand("model_routing_policy", byHand);
+          const notices = migrate();
+          expect(notices).toContain("model_routing_policy.taskTypes.qa:visual");
+          expect(notices).not.toContain("0038 added no route");
+          expect(settings().model_routing_policy).toEqual(byHand);
+          setByHand("model_routing_policy", same);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual(same);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("adds the entry under an operator's own policy or catalog version, marked", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const catalog = before.model_catalog as Catalog;
+        const ownPolicy = withoutVisual(policy, "operator.1");
+        const withoutNemotron = {
+          version: "operator.cat",
+          models: Object.fromEntries(
+            Object.entries(catalog.models).filter(([model]) => model !== NEMOTRON),
+          ),
+        };
+        try {
+          setByHand("model_routing_policy", ownPolicy);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual({
+            ...ownPolicy,
+            version: "operator.1+d525",
+            taskTypes: {
+              ...ownPolicy.taskTypes,
+              "qa:visual": SEEDED_ROUTING_POLICY.taskTypes["qa:visual"],
+            },
+          });
+          // The catalog already had the entry: it is left as it is, under its version.
+          expect(settings().model_catalog).toEqual(catalog);
+
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", withoutNemotron);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_catalog).toEqual({
+            version: "operator.cat+d525",
+            models: { ...withoutNemotron.models, [NEMOTRON]: NEMOTRON_ENTRY },
+          });
+          // The policy already routes qa:visual there, so it is left as it is.
+          expect(settings().model_routing_policy).toEqual(before.model_routing_policy);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
+        }
+      });
+
+      it("adds no route, with a NOTICE, while the catalog lists the model under another provider", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const catalog = before.model_catalog as Catalog;
+        const noVisual = withoutVisual(policy, TRIAGE_SONNET_ROUTING_POLICY.version);
+        const elsewhere = {
+          ...catalog,
+          models: {
+            ...catalog.models,
+            [NEMOTRON]: { ...(catalog.models[NEMOTRON] ?? {}), provider: "other" },
+          },
+        };
+        try {
+          setByHand("model_routing_policy", noVisual);
+          setByHand("model_catalog", elsewhere);
+          const notices = migrate();
+          expect(notices).toContain("0038 added no route");
+          expect(notices).toContain(NEMOTRON);
+          expect(settings().model_routing_policy).toEqual(noVisual);
+          expect(settings().model_catalog).toEqual(elsewhere);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
+        }
+      });
+
+      it("adds the output need only where it is absent, and keeps a value already set", () => {
+        const before = settings();
+        const needs = before.model_output_token_needs as Record<string, Json>;
+        const ownNeed = { ...needs, "qa:visual": 8000 };
+        const withoutNeed = {
+          ...Object.fromEntries(
+            Object.entries(needs).filter(([t]) => t !== "qa:visual"),
+          ),
+          triage: 12000,
+        };
+        try {
+          setByHand("model_output_token_needs", ownNeed);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_output_token_needs).toEqual(ownNeed);
+          // Absent: added, and every other need kept as it was set.
+          setByHand("model_output_token_needs", withoutNeed);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_output_token_needs).toEqual({
+            ...withoutNeed,
+            "qa:visual": 16000,
+          });
+          expect(settings().model_routing_policy).toEqual(before.model_routing_policy);
+          expect(settings().model_catalog).toEqual(before.model_catalog);
+        } finally {
+          setByHand(
+            "model_output_token_needs",
+            before.model_output_token_needs ?? null,
+          );
         }
       });
     });
