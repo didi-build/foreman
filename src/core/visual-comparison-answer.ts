@@ -92,7 +92,7 @@ export function readVisualAnswer(
     if (!Array.isArray(raw.findings))
       return { problem: `${at}.findings must be a list` };
     if (result === "match" && raw.findings.length > 0) {
-      return { problem: `${at}: a match lists no findings` };
+      return { problem: `${at}: a match must have no findings` };
     }
     if (
       result !== "match" &&

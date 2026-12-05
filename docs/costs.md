@@ -320,6 +320,17 @@ Paste each record into this section with the date. The routing policy gets a `qa
 - Qwen3.8 27B did not finish within the session's 30-minute limit: its answers were runaway whitespace that did not parse as JSON.
 - An unusable answer counts as neither a false pass nor a false fail, so those rates of 0 are read beside the unusable rate. A pair whose answers were all unusable counted as consistent then; D-524 fixed that and gave the model its second try before the next run.
 
+2026-12-05, after D-524 (one second try per run, a 16,000-token cap, 2 minutes per call), on the same endpoint. Cost from the record's tokens at the prices in the candidates table.
+
+| Model                                                      | False pass | False fail | Consistency | Cannot tell | Unusable | Calls failed | Second try | Tokens in / out (reasoning) | Cost   |
+| ---------------------------------------------------------- | ---------- | ---------- | ----------- | ----------- | -------- | ------------ | ---------- | --------------------------- | ------ |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017`                     | 0          | 0          | 0.40        | 0.133       | 0.083    | 0            | 0.433      | 131,151 / 5,796             | $0.030 |
+| `nvidia/NVIDIA-Nemotron-3.5-Super-VL`, old match rule      | 0          | 0          | 0.70        | 0           | 0.10     | 0            | 0.10       | 117,135 / 131,860 (93,904)  | $0.084 |
+| `nvidia/NVIDIA-Nemotron-3.5-Super-VL`, reworded match rule | 0          | 0          | 0.90        | 0           | 0.017    | 0.017        | 0.183      | 124,865 / 120,406 (97,875)  | $0.079 |
+
+- DeepSeek V4.1 Flash broke a rule in its first answer on 43% of runs, mostly a `differs` or `cannot_tell` with no findings; the second try fixed 21 of 26. Most of its inconsistency is `cannot_tell` on identical pairs where its other runs said `match`.
+- Nemotron's one broken rule was a `match` that listed findings, on identical pairs. With the runner's old sentence, "a match lists no findings", its second try repeated the fault all 5 times: the sentence reads as the fault itself. Reworded as "a match must have no findings" (D-524), the second try fixed 9 of 10. Two calls in the first run and one in the second stopped at the 16,000-token cap.
+
 ### Measured and guessed
 
 - Read directly on 2026-11-03: DeepInfra prices, Flex, tags and deprecations; DeepInfra's image limits; Haiku 5.5's prices and image token formula; the model-card numbers marked V without S.

@@ -38,6 +38,11 @@ describe("visualAnswerProblem", () => {
       "components[0]: differs needs 1 to 10 findings",
     );
     expect(check(answer([]))).toBe("the answer leaves out a compared pair");
+    // Worded as the rule, not the fault: "a match lists no findings" read as the fault, and a
+    // model's second try repeated it (D-524, docs/costs.md section 7).
+    expect(check(answer([{ ...pair, result: "match", findings: [finding] }]))).toBe(
+      "components[0]: a match must have no findings",
+    );
   });
 
   it("never quotes what the model wrote", () => {
