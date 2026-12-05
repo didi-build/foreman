@@ -282,6 +282,9 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         ...(start.approvedOptionFolder !== undefined
           ? { approvedOptionFolder: start.approvedOptionFolder }
           : {}),
+        ...(start.approvedOptionCommit !== undefined
+          ? { approvedOptionCommit: start.approvedOptionCommit }
+          : {}),
         ...(withImages
           ? {
               images: (start.images ?? []).map((image) => ({

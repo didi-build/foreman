@@ -180,6 +180,11 @@ export interface RunToStart {
    * other option folders before the pull request (D-515).
    */
   approvedOptionFolder?: string;
+  /**
+   * Designer, with the folder: the commit Didi's approval captured the option at, from the same
+   * record. The task file carries it so the wrapper puts the folder back as it was then (D-523).
+   */
+  approvedOptionCommit?: string;
   /** The Flex capacity bounds from the settings (ADR 0114 section 9). */
   capacity: RunCapacityLimits;
   stateApiToken: string;

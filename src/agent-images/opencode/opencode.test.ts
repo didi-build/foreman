@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import type { CheckoutOptions } from "./repo-checkout.ts";
 import type { FormatOptions } from "./format-changes.ts";
 import type { RemoveOptions } from "./unpicked-options.ts";
+import type { RestoreOptions } from "./approved-option.ts";
 
 import {
   mapRunEnd,
@@ -2057,6 +2058,8 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     const runSteps = async (
       removeOptions: (options: RemoveOptions) => Promise<unknown> = async () =>
         undefined,
+      restoreOption: (options: RestoreOptions) => Promise<unknown> = async () =>
+        undefined,
     ) => {
       const steps: { step: string; githubCallsBefore: number; options: unknown }[] = [];
       lines = [];
@@ -2080,6 +2083,14 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
             githubCallsBefore: github.calls.length,
             options,
           });
+        },
+        restoreOption: async (options) => {
+          steps.push({
+            step: "restore",
+            githubCallsBefore: github.calls.length,
+            options,
+          });
+          return restoreOption(options);
         },
       });
       return { code, steps, result: parseAgentResult(lines.join("\n")) };
@@ -2158,6 +2169,81 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(result?.status).toBe("error");
       expect(steps).toEqual([]);
       expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
+    });
+
+    describe("putting the approved option back as Didi approved it (D-523)", () => {
+      const CAPTURED = "c".repeat(40);
+
+      it("restores last, after the removal and the format step, before the PR opens", async () => {
+        gitWork();
+        env.FOREMAN_ROLE = "designer";
+        writeTask("scenario=success", {
+          approvedOptionFolder: APPROVED,
+          approvedOptionCommit: CAPTURED,
+        });
+        const { code, steps } = await runSteps();
+        expect(code).toBe(0);
+        expect(steps.map((s) => s.step)).toEqual(["remove", "format", "restore"]);
+        expect(steps[2]).toMatchObject({
+          githubCallsBefore: 0,
+          options: {
+            workDir: work,
+            approvedFolder: APPROVED,
+            approvedCommit: CAPTURED,
+          },
+        });
+        expect(github.pulls).toHaveLength(1);
+      });
+
+      it("does not restore on a task with no capture commit, and a restore that throws neither fails the run nor stops the PR", async () => {
+        gitWork();
+        env.FOREMAN_ROLE = "designer";
+        writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+        expect((await runSteps()).steps.map((s) => s.step)).toEqual([
+          "remove",
+          "format",
+        ]);
+
+        env.TMPDIR = join(dir, "tmp-2");
+        mkdirSync(env.TMPDIR);
+        writeTask("scenario=success", {
+          approvedOptionFolder: APPROVED,
+          approvedOptionCommit: CAPTURED,
+        });
+        const { code, steps, result } = await runSteps(undefined, () =>
+          Promise.reject(new Error("git went away")),
+        );
+        expect(code).toBe(0);
+        expect(result?.status).toBe("success");
+        expect(steps.map((s) => s.step)).toEqual(["remove", "format", "restore"]);
+        expect(github.pulls).toHaveLength(1);
+      });
+
+      it("never restores on the stopped form", async () => {
+        gitWork();
+        env.FOREMAN_ROLE = "designer";
+        writeTask(
+          withFinal(
+            'Needs a decision.\n```foreman-report\n{"stopped": "needs_decision", "reason": "r"}\n```',
+          ),
+          { approvedOptionFolder: APPROVED, approvedOptionCommit: CAPTURED },
+        );
+        expect((await runSteps()).steps).toEqual([]);
+      });
+
+      it("refuses a task whose capture commit has no folder, or is not a full commit id, before OpenCode starts", async () => {
+        env.FOREMAN_ROLE = "designer";
+        for (const extra of [
+          { approvedOptionCommit: CAPTURED },
+          { approvedOptionFolder: APPROVED, approvedOptionCommit: "HEAD~1" },
+        ]) {
+          writeTask("scenario=success", extra);
+          const { result, steps } = await runSteps();
+          expect(result?.status).toBe("error");
+          expect(steps).toEqual([]);
+        }
+        expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
+      });
     });
   });
 

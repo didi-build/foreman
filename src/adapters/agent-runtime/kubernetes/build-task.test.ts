@@ -151,6 +151,31 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
     );
   });
 
+  it("gives a Designer task the approved option's capture commit with its folder, and never without it (D-523)", () => {
+    const base = parts();
+    const designer = { ...base.run, bot: "designer", taskType: "designer" };
+    const folder = { approvedOptionFolder: "design/sign-up/options/option2" };
+    const commit = { approvedOptionCommit: "c".repeat(40) };
+    expect(
+      buildKubernetesTask(parts({ run: designer, ...folder, ...commit })).task,
+    ).toMatchObject({ ...folder, ...commit });
+    expect(
+      buildKubernetesTask(parts({ run: designer, ...commit })).task,
+    ).not.toHaveProperty("approvedOptionCommit");
+    expect(
+      buildKubernetesTask(
+        parts({
+          run: { ...designer, taskType: "designer:close", prNumber: 7 },
+          ...folder,
+          ...commit,
+        }),
+      ).task,
+    ).not.toHaveProperty("approvedOptionCommit");
+    expect(
+      buildKubernetesTask(parts({ ...folder, ...commit })).task,
+    ).not.toHaveProperty("approvedOptionCommit");
+  });
+
   it("passes the bot file's context tools into the task, never into a close run's (ADR 0119 slice 3c)", () => {
     const base = parts();
     const withTools = parts({

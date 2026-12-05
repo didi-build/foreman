@@ -3,7 +3,8 @@
 // run the pinned binary once, enforce the dollar cap and the turn limit from its events, and,
 // once OpenCode has ended with success, remove the option folders Didi did not pick from a
 // Designer run whose task names the approved one (./unpicked-options.ts, D-515), format the files
-// the run changed with the project's Prettier and push that (./format-changes.ts, D-507), then
+// the run changed with the project's Prettier and push that (./format-changes.ts, D-507), put the
+// approved option's folder back as Didi approved it (./approved-option.ts, D-523), then
 // open or reuse the run's PR and post its docs note from the final message (./finish.ts, N-44,
 // D-235). It prints one result line. Any failure before or around OpenCode is still one result
 // line with status `error`, so the runner always reads an end. Nothing is written before the
@@ -43,6 +44,7 @@ import { openCodeCommand } from "./command.ts";
 import { capTier, openCodeConfig } from "./config.ts";
 import { EMPTY_TALLY, addEventLine, type RunTally } from "./events.ts";
 import { finishRun } from "./finish.ts";
+import { restoreApprovedOption, type RestoreOptions } from "./approved-option.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
@@ -81,6 +83,8 @@ export interface OpenCodeImageDeps {
   format?: (options: FormatOptions) => Promise<unknown>;
   /** Removing the option folders Didi did not pick (D-515). Tests pass their own. */
   removeOptions?: (options: RemoveOptions) => Promise<unknown>;
+  /** Putting the approved option's folder back as Didi approved it (D-523). Tests pass their own. */
+  restoreOption?: (options: RestoreOptions) => Promise<unknown>;
 }
 
 export async function runOpenCodeImage(
@@ -204,6 +208,16 @@ export async function runOpenCodeImage(
               env,
               tmpDir,
             });
+          }
+          // Last, so neither step before it can change the approved folder again (D-523); one
+          // that throws still lets the pull request open.
+          if (task.approvedOptionCommit !== undefined) {
+            await (deps.restoreOption ?? restoreApprovedOption)({
+              workDir: settings.workDir,
+              approvedFolder: task.approvedOptionFolder,
+              approvedCommit: task.approvedOptionCommit,
+              env,
+            }).catch(() => undefined);
           }
         },
       },
