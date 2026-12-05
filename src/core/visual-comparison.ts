@@ -47,11 +47,6 @@ import {
 } from "./guards/escalation.ts";
 import { latest, readSpecPaths } from "./guards/evidence.ts";
 import type { Clock, IdSource } from "./library.ts";
-import {
-  OUT_OF_SCOPE_FINDINGS,
-  readOutOfScopeFindings,
-  type OutOfScopeFinding,
-} from "./out-of-scope-findings.ts";
 import { screenshotPipelineAt } from "./screenshot-pipeline.ts";
 import type { AgentRole, Json, Node, Store, StoreOps } from "./store.ts";
 import { cut, quoted, section, type ApprovedOption } from "./task-input.ts";
@@ -71,20 +66,35 @@ import {
   type Raster,
   type Region,
 } from "./visual-diff.ts";
+import {
+  VISUAL_LIMITS,
+  readVisualAnswer,
+  visualImageLabels,
+  visualOutcome,
+  type VisualOutcome,
+} from "./visual-comparison-answer.ts";
 
 /** The QA task type of the visual comparison (contracts/task-types.yaml). */
 export const VISUAL_TASK_TYPE = "qa:visual";
 /** The name of its answer schema in QA's bot file (`output_schemas`). */
 export const VISUAL_SCHEMA = "visual";
+// The answer's bounds, types and reader, and the images' labels, are ./visual-comparison-answer.ts, the one
+// place the Messages API image shares (D-524); the runner's readers take them from here as before.
+export {
+  VISUAL_LIMITS,
+  readVisualAnswer,
+  visualImageLabels,
+  visualOutcome,
+  visualPairsFromLabels,
+  type ComponentAnswer,
+  type ComponentResult,
+  type VisualAnswer,
+  type VisualFinding,
+  type VisualOutcome,
+  type VisualPairName,
+} from "./visual-comparison-answer.ts";
 /** At most this many component and variant pairs in one run: two images each. */
 export const MAX_VISUAL_PAIRS = 20;
-/** Bounds on the answer's text, checked when the answer is read. */
-export const VISUAL_LIMITS = {
-  findingsPerComponent: 10,
-  whatChars: 1000,
-  specLineChars: 500,
-  specSectionChars: 6000,
-} as const;
 
 /** Builder roles whose models QA must differ from (ADR 0112, D-158). */
 const BUILDER_BOTS: readonly string[] = ["developer", "designer"];
@@ -387,131 +397,6 @@ export interface VisualTask {
   outputSchema: OutputSchema;
 }
 
-// ---- The answer ----------------------------------------------------------------------------------
-
-export type ComponentResult = "match" | "differs" | "cannot_tell";
-
-export interface VisualFinding {
-  /** What differs, or what could not be told. */
-  what: string;
-  /** The spec line it breaks, quoted; empty when none applies. */
-  specLine: string;
-}
-
-export interface ComponentAnswer {
-  component: string;
-  variant: string;
-  result: ComponentResult;
-  findings: VisualFinding[];
-}
-
-export interface VisualAnswer {
-  components: ComponentAnswer[];
-  outOfScopeFindings: OutOfScopeFinding[];
-}
-
-export type VisualOutcome = "match" | "differs" | "cannot_tell";
-
-const RESULTS: readonly string[] = ["match", "differs", "cannot_tell"];
-
-/**
- * Reads an answer that already fits the bot file's schema, by the runner's own rules: exactly one
- * entry for each planned pair and no other; `match` lists no findings; `differs` and
- * `cannot_tell` list 1 to 10, each `what` trimmed to 1 to 1,000 characters and `specLine` at most
- * 500; the out-of-scope findings as every role's (D-244). Problems name the field, never a value.
- */
-export function readVisualAnswer(
-  value: unknown,
-  pairs: readonly Pick<VisualPair, "component" | "variant">[],
-): { answer: VisualAnswer } | { problem: string } {
-  if (!isObject(value) || !Array.isArray(value.components)) {
-    return { problem: "the answer has no components list" };
-  }
-  const expected = new Map(pairs.map((p, i) => [`${p.component}\n${p.variant}`, i]));
-  const seen = new Set<string>();
-  const components: ComponentAnswer[] = [];
-  for (const [i, raw] of value.components.entries()) {
-    const at = `components[${i}]`;
-    if (
-      !isObject(raw) ||
-      typeof raw.component !== "string" ||
-      typeof raw.variant !== "string"
-    ) {
-      return { problem: `${at} names no component and variant` };
-    }
-    const key = `${raw.component}\n${raw.variant}`;
-    if (!expected.has(key))
-      return { problem: `${at} names a pair that was not compared` };
-    if (seen.has(key)) return { problem: `${at} repeats a pair` };
-    seen.add(key);
-    if (typeof raw.result !== "string" || !RESULTS.includes(raw.result)) {
-      return { problem: `${at}.result must be match, differs or cannot_tell` };
-    }
-    const result = raw.result as ComponentResult;
-    if (!Array.isArray(raw.findings))
-      return { problem: `${at}.findings must be a list` };
-    if (result === "match" && raw.findings.length > 0) {
-      return { problem: `${at}: a match lists no findings` };
-    }
-    if (
-      result !== "match" &&
-      (raw.findings.length < 1 ||
-        raw.findings.length > VISUAL_LIMITS.findingsPerComponent)
-    ) {
-      return {
-        problem: `${at}: ${result} needs 1 to ${VISUAL_LIMITS.findingsPerComponent} findings`,
-      };
-    }
-    const findings: VisualFinding[] = [];
-    for (const [j, f] of raw.findings.entries()) {
-      if (
-        !isObject(f) ||
-        typeof f.what !== "string" ||
-        typeof f.specLine !== "string"
-      ) {
-        return { problem: `${at}.findings[${j}] needs what and specLine` };
-      }
-      const what = f.what.trim();
-      const specLine = f.specLine.trim();
-      if (what === "" || what.length > VISUAL_LIMITS.whatChars) {
-        return {
-          problem: `${at}.findings[${j}].what must be 1 to ${VISUAL_LIMITS.whatChars} characters`,
-        };
-      }
-      if (specLine.length > VISUAL_LIMITS.specLineChars) {
-        return {
-          problem: `${at}.findings[${j}].specLine must be at most ${VISUAL_LIMITS.specLineChars} characters`,
-        };
-      }
-      findings.push({ what, specLine });
-    }
-    components.push({
-      component: raw.component,
-      variant: raw.variant,
-      result,
-      findings,
-    });
-  }
-  if (seen.size !== expected.size)
-    return { problem: "the answer leaves out a compared pair" };
-  const extra = readOutOfScopeFindings(value[OUT_OF_SCOPE_FINDINGS]);
-  if ("problem" in extra) return { problem: extra.problem };
-  // In the plan's order, so the record does not depend on the model's order.
-  components.sort(
-    (p, q) =>
-      (expected.get(`${p.component}\n${p.variant}`) as number) -
-      (expected.get(`${q.component}\n${q.variant}`) as number),
-  );
-  return { answer: { components, outOfScopeFindings: extra.findings } };
-}
-
-/** `match` only when every component matches; any `differs` is `differs`; else `cannot_tell`. */
-export function visualOutcome(answer: Pick<VisualAnswer, "components">): VisualOutcome {
-  const results = answer.components.map((c) => c.result);
-  if (results.length > 0 && results.every((r) => r === "match")) return "match";
-  return results.includes("differs") ? "differs" : "cannot_tell";
-}
-
 // ---- The run's input -----------------------------------------------------------------------------
 
 /**
@@ -538,16 +423,10 @@ export function visualTaskInput(
   ];
   plan.pairs.forEach((pair, i) => {
     const first = images.length + 1;
-    const where = `component ${pair.component}, variant ${pair.variant}`;
+    const [approvedLabel, builtLabel] = visualImageLabels(first, pair);
     images.push(
-      {
-        label: `Image ${first}: the approved option, ${where}`,
-        png: codec.encode(pair.approved),
-      },
-      {
-        label: `Image ${first + 1}: the built component at the head commit, ${where}`,
-        png: codec.encode(pair.built),
-      },
+      { label: approvedLabel, png: codec.encode(pair.approved) },
+      { label: builtLabel, png: codec.encode(pair.built) },
     );
     const lines = [
       `Component: ${pair.component}. Variant: ${pair.variant}.`,

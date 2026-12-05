@@ -23,7 +23,9 @@ import {
   readVisualAnswer,
   regionFromMarker,
   specSection,
+  visualImageLabels,
   visualOutcome,
+  visualPairsFromLabels,
   visualRerunCheck,
 } from "../src/core/visual-comparison.ts";
 import { solidRaster } from "../src/core/visual-diff.ts";
@@ -342,6 +344,10 @@ describe("the plan and the run's input", () => {
     expect(task.images.map((i) => i.label)).toEqual([
       "Image 1: the approved option, component example-button, variant Primary",
       "Image 2: the built component at the head commit, component example-button, variant Primary",
+    ]);
+    // The image reads the compared pairs back from these labels for its second try (D-524).
+    expect(visualPairsFromLabels(task.images.map((i) => i.label))).toEqual([
+      { component: "example-button", variant: "Primary" },
     ]);
     expect(decodePng(task.images[0]?.png as Uint8Array).width).toBe(80);
     expect(task.input).toContain("## Pair 1 of 1");
@@ -710,5 +716,30 @@ describe("a comparison that does not pass, as the guards read it (D-252)", () =>
       due: false,
       reason: "active_run",
     });
+  });
+});
+
+describe("the images' labels, read back as the compared pairs (D-524)", () => {
+  it("reads each pair once, in order, from the approved option's label, whatever the variant holds", () => {
+    const pairs = [
+      { component: "status-button", variant: "Default" },
+      { component: "a1", variant: "Large v2.0_dark - hover" },
+    ];
+    const labels = pairs.flatMap((pair, i) => visualImageLabels(2 * i + 1, pair));
+    expect(labels[2]).toBe(
+      "Image 3: the approved option, component a1, variant Large v2.0_dark - hover",
+    );
+    expect(visualPairsFromLabels(labels)).toEqual(pairs);
+  });
+
+  it("finds no pair in labels of any other form", () => {
+    expect(
+      visualPairsFromLabels([
+        "Image 1: the approved option",
+        "Image 2: the built component at the head commit, component status-button, variant Default",
+        "Image 3: the approved option, component Status-Button, variant Default",
+        "the approved option, component status-button, variant Default",
+      ]),
+    ).toEqual([]);
   });
 });

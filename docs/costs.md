@@ -297,12 +297,28 @@ DiffSpot (a May 2026 paper, read through search only) is the closest published m
 
 ### How to run the test (D-242, D-249)
 
-The harness is `spikes/visual-model-test/`. It draws the 20 pairs in code (`pairs.ts`), builds each request exactly as the runner builds a `qa:visual` run's task (the same crops, pixel summary, input text, QA's `qa:visual` instructions and answer schema from `contracts/bots/qa.yaml`, and the Messages API image's frame), sends each pair 3 times, and scores the answers with the runner's own check: false-pass rate, then false-fail rate, then consistency, with the `cannot_tell` rate and unusable answers beside them. It prints one JSON record.
+The harness is `spikes/visual-model-test/`. It draws the 20 pairs in code (`pairs.ts`), builds each request exactly as the runner builds a `qa:visual` run's task (the same crops, pixel summary, input text, QA's `qa:visual` instructions and answer schema from `contracts/bots/qa.yaml`, and the Messages API image's frame), sends each pair 3 times, and scores the answers with the runner's own check: false-pass rate, then false-fail rate, then consistency, with the `cannot_tell` rate and unusable answers beside them. It prints one JSON record. Since D-524 each run is what a `qa:visual` run does: an answer the runner would refuse goes back once with the rule it broke, and the second answer is scored. Each call may write 16,000 tokens (the output need planned for `qa:visual`) within 2 minutes. The record also keeps failed calls apart from unusable answers, the second-try rate, the rules broken and how often, how calls failed, and the tokens used. A pair counts as consistent only when every run gave the same usable answer.
 
 - No network, no key: `node spikes/visual-model-test/run.ts` runs a fake model that answers from the pixel summary alone. Its record is the baseline the scaffolding gives for free.
 - A real model (Didi's credential gate): set `VISUAL_TEST_API_KEY` in the shell, never in a file, and run `node spikes/visual-model-test/run.ts --real --model <id>` for Anthropic's Messages API, or add `--api openai` and `VISUAL_TEST_BASE_URL` (for DeepInfra, `https://api.deepinfra.com/v1/openai`) for an OpenAI-compatible endpoint. Without `--real`, or without the key or a model, it refuses and names what is missing. The key is never printed.
+- Behind an HTTPS proxy, as in a cloud session, add `NODE_USE_ENV_PROXY=1`, or a real run refuses: without it Node's fetch ignores the proxy and every call fails. Where the proxy adds the key itself (a key saved on the session's environment), `VISUAL_TEST_API_KEY` can be any placeholder.
 
 Paste each record into this section with the date. The routing policy gets a `qa:visual` entry only after the test has picked a model (N-57).
+
+### Runs
+
+2026-12-05, before D-524 (one try per run, a 4,000-token cap, failed calls counted as unusable), on DeepInfra's OpenAI-compatible endpoint. Tokens and cost as the session that ran it counted them; the harness did not record usage then.
+
+| Model                                  | False pass | False fail | Consistency | Unusable | Tokens in / out                     | Cost    |
+| -------------------------------------- | ---------- | ---------- | ----------- | -------- | ----------------------------------- | ------- |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 0          | 0          | 0.55        | 0.40     | 90,096 / 6,332                      | $0.0035 |
+| `nvidia/NVIDIA-Nemotron-3.5-Super-VL`  | 0          | 0          | 0.45        | 0.233    | 105,885 / 91,564 (85,138 reasoning) | $0.062  |
+| `Qwen/Qwen3.8-27B`                     | n/a        | n/a        | n/a         | n/a      | n/a                                 | n/a     |
+
+- DeepSeek V4.1 Flash gave no usable answer at all on pair-04, pair-08, pair-10, pair-14 and pair-18, all with a planted difference. Most of its unusable answers were `differs` with no findings, which the runner refuses.
+- Nemotron spent most of its output reasoning and reached the 4,000-token cap.
+- Qwen3.8 27B did not finish within the session's 30-minute limit: its answers were runaway whitespace that did not parse as JSON.
+- An unusable answer counts as neither a false pass nor a false fail, so those rates of 0 are read beside the unusable rate. A pair whose answers were all unusable counted as consistent then; D-524 fixed that and gave the model its second try before the next run.
 
 ### Measured and guessed
 
