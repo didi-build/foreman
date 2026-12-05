@@ -4,12 +4,15 @@
 // own token from the QA App for one repository of `didi-build` and one permission:
 //
 //   the check:   {"repositories":["<name>"],"permissions":{"checks":"write"}}
-//   the comment: {"repositories":["<name>"],"permissions":{"issues":"write"}}
+//   the comment: {"repositories":["<name>"],"permissions":{"pull_requests":"write"}}
 //
 // A pull request's conversation comment is GitHub's issue comment ("Create an issue comment",
-// `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`), which takes Issues or Pull requests
-// write. Issues write is asked for because it cannot review, approve or merge a pull request.
-// Didi gave the QA App Checks and Issues read and write on 2026-12-02 (runbook step 13).
+// `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`). GitHub refuses it with 403 on a
+// pull request to a token with Issues write alone, so the comment's token asks for Pull requests
+// write (D-522). That permission could also review or close a pull request, never merge one
+// (merging needs Contents write, which the QA App does not have), and this token is used for the
+// one comment only, by the runner, never by the QA agent. Didi gave the QA App Checks read and
+// write on 2026-12-02 and Pull requests read and write on 2026-12-05 (runbook step 13).
 //
 // The QA App's installation is found as a run's token finds it (./installation-tokens.ts), and
 // the mint is the shared narrow mint (./narrow-tokens.ts): a refused mint, and a token granted
@@ -28,7 +31,7 @@ import type { GitHubHttp } from "./runner-app-tokens.ts";
 /** What each post's token asks for, exactly. */
 export const QA_REPORT_TOKEN_PERMISSIONS = {
   check: { checks: "write" },
-  comment: { issues: "write" },
+  comment: { pull_requests: "write" },
 } as const;
 
 export type QaReportPost = keyof typeof QA_REPORT_TOKEN_PERMISSIONS;
