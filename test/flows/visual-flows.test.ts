@@ -11,6 +11,7 @@ import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
 import {
   FIRST_OUTPUT_TOKEN_NEEDS,
   FIRST_ROUTING_POLICY,
+  SEEDED_ROUTING_POLICY,
 } from "../../src/core/routing-testing.ts";
 import { visualRerun } from "../../flows/lib/council-runs.ts";
 import { VISUAL_CANNOT_TELL_REASON } from "../../src/core/run-reports.ts";
@@ -148,6 +149,12 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
   it("finds no route while the routing policy names no model for qa:visual (D-249)", async () => {
     const f = await createFlowFixture();
     await f.live();
+    // The seeded policy routes qa:visual since migration 0038 (D-525); this one names no model.
+    const policy = structuredClone(SEEDED_ROUTING_POLICY) as {
+      taskTypes: Record<string, unknown>;
+    };
+    delete policy.taskTypes["qa:visual"];
+    await f.setting(ROUTING_SETTINGS.policy, policy as never);
     const v = await setupVisual(f, f.screenshots, f.repoFolders);
     expect(
       await dispatch(f.deps, {

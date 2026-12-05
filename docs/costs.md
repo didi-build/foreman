@@ -303,7 +303,7 @@ The harness is `spikes/visual-model-test/`. It draws the 20 pairs in code (`pair
 - A real model (Didi's credential gate): set `VISUAL_TEST_API_KEY` in the shell, never in a file, and run `node spikes/visual-model-test/run.ts --real --model <id>` for Anthropic's Messages API, or add `--api openai` and `VISUAL_TEST_BASE_URL` (for DeepInfra, `https://api.deepinfra.com/v1/openai`) for an OpenAI-compatible endpoint. Without `--real`, or without the key or a model, it refuses and names what is missing. The key is never printed.
 - Behind an HTTPS proxy, as in a cloud session, add `NODE_USE_ENV_PROXY=1`, or a real run refuses: without it Node's fetch ignores the proxy and every call fails. Where the proxy adds the key itself (a key saved on the session's environment), `VISUAL_TEST_API_KEY` can be any placeholder.
 
-Paste each record into this section with the date. The routing policy gets a `qa:visual` entry only after the test has picked a model (N-57).
+Paste each record into this section with the date. The test picked NVIDIA Nemotron 3.5 Super VL for `qa:visual` on 2026-12-05 (D-525), and migration 0038 routes it there.
 
 ### Runs
 
@@ -327,9 +327,12 @@ Paste each record into this section with the date. The routing policy gets a `qa
 | `deepseek-ai/DeepSeek-V4.1-Flash-1017`                     | 0          | 0          | 0.40        | 0.133       | 0.083    | 0            | 0.433      | 131,151 / 5,796             | $0.030 |
 | `nvidia/NVIDIA-Nemotron-3.5-Super-VL`, old match rule      | 0          | 0          | 0.70        | 0           | 0.10     | 0            | 0.10       | 117,135 / 131,860 (93,904)  | $0.084 |
 | `nvidia/NVIDIA-Nemotron-3.5-Super-VL`, reworded match rule | 0          | 0          | 0.90        | 0           | 0.017    | 0.017        | 0.183      | 124,865 / 120,406 (97,875)  | $0.079 |
+| `Qwen/Qwen3.8-27B`, old match rule                         | 0          | 0          | 0.60        | 0           | 0.033    | 0.117        | 0.15       | 89,946 / 104,108            | $0.28  |
 
 - DeepSeek V4.1 Flash broke a rule in its first answer on 43% of runs, mostly a `differs` or `cannot_tell` with no findings; the second try fixed 21 of 26. Most of its inconsistency is `cannot_tell` on identical pairs where its other runs said `match`.
 - Nemotron's one broken rule was a `match` that listed findings, on identical pairs. With the runner's old sentence, "a match lists no findings", its second try repeated the fault all 5 times: the sentence reads as the fault itself. Reworded as "a match must have no findings" (D-524), the second try fixed 9 of 10. Two calls in the first run and one in the second stopped at the 16,000-token cap.
+- Qwen3.8 27B ran with the old match rule, in 4 parts of 5 pairs at once to save time. Its second try fixed 6 of its 8 matches that listed findings. 7 of its 69 calls failed: 2 ran past the 2-minute limit and 5 got no answer from the endpoint. Its calls took about 40 seconds each. Its family is the Designer's, so QA independence would refuse it on the design track anyway.
+- The same 20 pairs, once each, through the Messages API image's own loop (`runLoop`), on the path a DeepInfra route takes: DeepInfra's Anthropic endpoint, the answer tool (O-152) and the second try. Nemotron gave the right answer on all 20, every one usable; 3 needed the second try, each for `components` sent as text instead of a list. About $0.026 in all.
 
 ### Measured and guessed
 

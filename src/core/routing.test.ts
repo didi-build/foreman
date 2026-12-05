@@ -11,6 +11,7 @@ import {
   type RouteInput,
 } from "./routing.ts";
 import {
+  CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
   FIRST_APPROVED_PROVIDERS,
   FIRST_MODEL_CATALOG,
   FIRST_OUTPUT_TOKEN_NEEDS,
@@ -19,12 +20,16 @@ import {
   DEEPSEEK_PRO,
   deepSeekProRunPrice,
   firstRunPrice,
+  NEMOTRON,
+  nemotronRunPrice,
   seededRunPrice,
   QWEN_CODER,
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
+  TRIAGE_SONNET_ROUTING_POLICY,
+  WEEKLY_TEST_MODEL_CATALOG,
 } from "./routing-testing.ts";
 import type { AgentRole, Json } from "./store.ts";
 
@@ -140,7 +145,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026 and 0029, D-324, D-421, O-150, D-425, D-451, D-452)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029 and 0038, D-324, D-421, O-150, D-425, D-451, D-452, D-525)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -159,8 +164,8 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026 and 0029, D-324, 
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-11-21.1",
-    catalogVersion: "2026-11-19.1",
+    policyVersion: "2026-12-05.1",
+    catalogVersion: "2026-12-05.1",
   };
 
   it.each([
@@ -221,19 +226,89 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026 and 0029, D-324, 
     },
   );
 
-  it.each([
-    ["qa", "qa:visual"],
-    ["council", "council:visual"],
-  ] as const)(
-    "still has no route for %s (%s): the vision model test picks it later",
-    (role, taskType) => {
-      const noRoute = refused(chooseRoute(seeded(role, taskType)));
-      expect(noRoute.rejected).toEqual([]);
-      expect(noRoute.settingsProblems).toContain(
+  // QA's visual comparison since 0038 (D-525), the model the vision model test picked (D-249).
+  it("routes qa (qa:visual) to Nemotron 3.5 Super VL on DeepInfra at Standard, which passes every hard rule", () => {
+    expect(routed(chooseRoute(seeded("qa", "qa:visual")))).toEqual({
+      taskType: "qa:visual",
+      provider: "deepinfra",
+      model: NEMOTRON,
+      family: "nemotron",
+      tier: "standard",
+      ...versions,
+      price: nemotronRunPrice(),
+    });
+  });
+
+  it("had no route for qa (qa:visual) under the policy 0029 left: neither setting named it", () => {
+    const noRoute = refused(
+      chooseRoute(
+        input({
+          role: "qa",
+          taskType: "qa:visual",
+          settings: {
+            policy: TRIAGE_SONNET_ROUTING_POLICY,
+            catalog: WEEKLY_TEST_MODEL_CATALOG,
+            outputNeeds: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+          },
+        }),
+      ),
+    );
+    expect(noRoute).toEqual({
+      settingsProblems: [
         "model_routing_policy.taskTypes has no entry for the run's task type",
-      );
-    },
-  );
+        "model_output_token_needs has no need for the run's task type",
+      ],
+      rejected: [],
+    });
+  });
+
+  it("still has no route for council (council:visual): the vision model test did not measure it (D-270)", () => {
+    const noRoute = refused(chooseRoute(seeded("council", "council:visual")));
+    expect(noRoute.rejected).toEqual([]);
+    expect(noRoute.settingsProblems).toEqual([
+      "model_routing_policy.taskTypes has no entry for the run's task type",
+      "model_output_token_needs has no need for the run's task type",
+    ]);
+  });
+
+  it("routes QA's visual comparison after Qwen3 Coder Designer and Developer runs and a Sonnet close run to Nemotron: another family", () => {
+    const choice = chooseRoute(
+      seeded("qa", "qa:visual", [
+        { bot: "designer", model: QWEN_CODER, modelFamily: "qwen" },
+        developerRun(QWEN_CODER, "qwen"),
+        { bot: "designer", model: "claude-sonnet-5-5", modelFamily: "claude" },
+      ]),
+    );
+    expect(routed(choice)).toMatchObject({ model: NEMOTRON, family: "nemotron" });
+  });
+
+  it("refuses QA's visual comparison after a Designer run of the nemotron family", () => {
+    expect(
+      refused(
+        chooseRoute(
+          seeded("qa", "qa:visual", [
+            { bot: "designer", model: "test/other-nemotron", modelFamily: "nemotron" },
+          ]),
+        ),
+      ),
+    ).toEqual({
+      settingsProblems: [],
+      rejected: [
+        {
+          index: 0,
+          provider: "deepinfra",
+          model: NEMOTRON,
+          tier: "standard",
+          failed: [
+            {
+              rule: "qa_independence",
+              detail: "the same model family as a Designer run on the item",
+            },
+          ],
+        },
+      ],
+    });
+  });
 
   it("routes QA after Qwen3 Coder Developer and Designer runs and a Sonnet close run to DeepSeek V4 Pro: another family", () => {
     const choice = chooseRoute(
