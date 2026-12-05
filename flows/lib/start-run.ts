@@ -240,9 +240,10 @@ export async function startRun(
         });
   // The option Didi approved, once recorded (D-242, D-243 rule 3): named in the Designer's input,
   // and its folder in the task file, so the wrapper removes the other option folders before the
-  // pull request (D-515). A close run gets neither.
+  // pull request (D-515). QA's review names it too, with the fact that the other folders are
+  // removed on purpose (D-521). A close run and the visual comparison get neither.
   const approved =
-    input.role === "designer" && !close
+    (input.role === "designer" || (input.role === "qa" && !isVisual)) && !close
       ? await approvedOptionRecord(deps.store, node.id)
       : null;
   const text = close
@@ -277,6 +278,8 @@ export async function startRun(
                     },
                   }
                 : {}),
+              // QA's review on a design item past Didi's pick (D-521); none before a pick.
+              ...(input.role === "qa" && approved ? { approvedOption: approved } : {}),
             });
 
   const starts = createRunStart(deps);
@@ -307,8 +310,9 @@ export async function startRun(
       input: text,
       branch,
       evidenceIds,
-      // A folder of another shape is left out: the task file's check would refuse the run.
-      ...(approved && isOptionFolder(approved.path)
+      // The Designer's alone. A folder of another shape is left out: the task file's check
+      // would refuse the run.
+      ...(input.role === "designer" && approved && isOptionFolder(approved.path)
         ? { approvedOptionFolder: approved.path }
         : {}),
       capacity,

@@ -178,11 +178,14 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     );
   });
 
-  it("tell QA never to fail a design item for removing the unpicked options, and Triage to keep its criteria off them (D-512)", () => {
+  it("tell QA never to fail a design item for removing the unpicked options, nor to report it, and Triage to keep its criteria off them (D-512, D-521)", () => {
     const bots = readBotFiles();
     const qa = bots.qa.instructions.replace(/\s+/g, " ");
     expect(qa).toContain(
-      "On a design item, the folders of the options Didi did not pick are deleted before merge, and the approved option's folder stays as it was: never fail a pull request for that.",
+      "On a design item, the folders of the options Didi did not pick are deleted before merge, and the approved option's folder stays as it was: never fail a pull request for that, and never report it in outOfScopeFindings.",
+    );
+    expect(qa).toContain(
+      "When your input names the approved option, its folder is the only option folder meant to remain.",
     );
     expect(qa).toContain(
       "An acceptance criterion about the exploration options themselves, such as how many there are or their notes, was met when Didi chose one; judge the pull request on its spec and its components.",

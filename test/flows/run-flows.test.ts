@@ -34,6 +34,8 @@ import { run as dispatch } from "../../flows/dispatch.ts";
 import { run as recordRunEnd } from "../../flows/record-run-end.ts";
 import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
+import { QA_REMOVED_OPTIONS_LINE } from "../../src/core/task-input.ts";
+import { optionScreenshotPayload } from "../../src/core/visual-comparison.ts";
 import { DEEPSEEK_PRO, QWEN_CODER } from "../../src/core/routing-testing.ts";
 import { hashRunToken } from "../../src/core/run-tokens.ts";
 import type { Store } from "../../src/core/store.ts";
@@ -318,6 +320,93 @@ describe("dispatch flow (flow: fake adapters, build plan M3.1 and M3.2)", () => 
     expect(after.handles).toHaveLength(1);
     expect(await dispatch(f.deps, input)).toMatchObject({ reason: "qa_duplicate" });
     expect(f.runtime.started).toHaveLength(1);
+  });
+
+  it("names the option Didi approved in QA's review of a design item, and gives QA no option folder to remove (D-521)", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    const node = await f.node("in_qa_review", { track: "design" });
+    const path = "design/gallery/questions/options/b";
+    const captured = "c".repeat(40);
+    // Option capture's screenshot of option b and Didi's approval naming it (D-243 rule 3).
+    await f.evidence(
+      node.id,
+      "screenshot",
+      optionScreenshotPayload({
+        option: "b",
+        path,
+        file: "options/b.png",
+        sha256: "e".repeat(64),
+        width: 300,
+        height: 200,
+        regions: [],
+      }),
+      { commitSha: captured },
+    );
+    await f.store.insertDecision({
+      id: f.deps.ids.next(),
+      projectId: f.projectId,
+      nodeId: node.id,
+      kind: "approval",
+      scope: {
+        topicKey: visualApprovalTopic(node.id),
+        outcome: "approved",
+        option: "b",
+      },
+      textVerbatim: "Option b, please.",
+      byActor: "didi",
+      recordedAt: f.clock.now(),
+    });
+    await f.evidence(
+      node.id,
+      "ci_run",
+      { conclusion: "success", pr: 7 },
+      { commitSha: HEAD },
+    );
+    f.github.setChange(REPO, 7, HEAD, {
+      headSha: HEAD,
+      mergeBaseSha: "a".repeat(40),
+      files: [
+        {
+          path: "src/components/Questions.tsx",
+          status: "added",
+          additions: 1,
+          deletions: 0,
+          previousPath: null,
+          patch: "@@ -0,0 +1 @@\n+export const Questions = () => null;",
+        },
+      ],
+      complete: true,
+    });
+    const input = { nodeId: node.id, role: "qa" as const, prNumber: 7, headSha: HEAD };
+    expect((await dispatch(f.deps, input)).outcome).toBe("started");
+    expect(f.tasksFor[0]?.input).toContain(
+      `## Head commit\n\n${HEAD}\n\n## The approved option\n\nDidi approved option b, from ${path}, as committed at commit ${captured}. ${QA_REMOVED_OPTIONS_LINE}\n\n`,
+    );
+    // Only the Designer's wrapper removes folders (D-515): QA's task carries none.
+    expect(f.tasksFor[0]).not.toHaveProperty("approvedOptionFolder");
+  });
+
+  it("gives QA's review of an item with no approved option no option section (D-521)", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    const node = await f.node("in_qa_review", { track: "design" });
+    await f.evidence(
+      node.id,
+      "ci_run",
+      { conclusion: "success", pr: 7 },
+      { commitSha: HEAD },
+    );
+    f.github.setChange(REPO, 7, HEAD, {
+      headSha: HEAD,
+      mergeBaseSha: "a".repeat(40),
+      files: [],
+      complete: true,
+    });
+    const input = { nodeId: node.id, role: "qa" as const, prNumber: 7, headSha: HEAD };
+    expect((await dispatch(f.deps, input)).outcome).toBe("started");
+    expect(f.tasksFor[0]?.input).toContain(`## Head commit\n\n${HEAD}`);
+    expect(f.tasksFor[0]?.input).not.toContain("approved option");
   });
 
   it("records a fresh dispatch record and no move for a Developer run resumed in In development", async () => {

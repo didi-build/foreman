@@ -123,7 +123,9 @@ export interface TaskInputContext {
   /**
    * Designer: the option Didi approved, from Didi's approval and the option's captured
    * screenshot (src/core/visual-comparison.ts, D-242, D-243 rule 3). Null when none is recorded
-   * yet. Left out for every other role.
+   * yet. QA's review on a design item gets it too, once one is recorded, with the fact that the
+   * other options' folders are removed on purpose (D-521); null there means no section. Left out
+   * for every other role.
    */
   approvedOption?: ApprovedOption | null;
   /**
@@ -525,14 +527,27 @@ function changeSection(change: PullRequestChange): string {
 const OPTION_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const OPTION_PATH = /^design\/(?!.*\.\.)[A-Za-z0-9._/-]{1,280}$/;
 
-/** The approved option's section: names only, each checked, so no item text reaches it. */
-function approvedOptionText(option: ApprovedOption | null): string {
-  if (option === null) return "Didi has not approved an option for this item yet.";
+/** "Didi approved option a, from <folder>, as committed at <commit>.", each name checked. */
+function approvedOptionLine(option: ApprovedOption): string {
   if (!OPTION_NAME.test(option.name) || !OPTION_PATH.test(option.path)) {
     throw new LibraryError("the approved option has a bad name or path");
   }
-  return `Didi approved option ${option.name}, from ${option.path}, as committed at ${commit(option.commitSha)}. Use it as your instructions say.`;
+  return `Didi approved option ${option.name}, from ${option.path}, as committed at ${commit(option.commitSha)}.`;
 }
+
+/** The approved option's section: names only, each checked, so no item text reaches it. */
+function approvedOptionText(option: ApprovedOption | null): string {
+  if (option === null) return "Didi has not approved an option for this item yet.";
+  return `${approvedOptionLine(option)} Use it as your instructions say.`;
+}
+
+/**
+ * The approved option's section in QA's review input (D-521): the same checked names, and the
+ * runner's fact that the other options' folders are removed on purpose (D-515), so QA does not
+ * report their absence.
+ */
+export const QA_REMOVED_OPTIONS_LINE =
+  "Foreman removes the folders of the options Didi did not pick from this pull request on purpose, so after the merge this option's folder is the only option folder left.";
 
 /**
  * The run's input (D-213). Every role gets the item: its title, description and acceptance
@@ -540,8 +555,9 @@ function approvedOptionText(option: ApprovedOption | null): string {
  * the Designer also get the paths in scope, the checks that must pass
  * before a push, and the repository and branch to push to, and on a fix round why the item came
  * back (a failed QA round's findings, or the failed staging check or deploy). QA gets the pull request and the head
- * commit to review, which the runner set (ADR 0107), and the pull request's change at that head:
- * its changed files and their diff (D-431). Triage gets the item only. A Council run
+ * commit to review, which the runner set (ADR 0107), on a design item past Didi's pick the
+ * option Didi approved (D-521), and the pull request's change at that head: its changed files
+ * and their diff (D-431). Triage gets the item only. A Council run
  * gets its question instead (src/core/council-input.ts, D-228). Last comes the short summary of
  * the project's records, when the run's task type gets one (ADR 0119 slice 3a).
  */
@@ -621,6 +637,16 @@ export function taskInput(context: TaskInputContext): string {
         throw new LibraryError("a qa input's no browser reason is unknown");
       }
       parts.push(section("Browser", noBrowserLine(context.noBrowser)));
+    }
+    // A design item past Didi's pick: which option Didi approved, and that the others' folders
+    // are removed on purpose (D-515, D-521). No line before a pick or on any other item.
+    if (context.approvedOption) {
+      parts.push(
+        section(
+          "The approved option",
+          `${approvedOptionLine(context.approvedOption)} ${QA_REMOVED_OPTIONS_LINE}`,
+        ),
+      );
     }
     parts.push(changeSection(context.change));
   } else if (context.noBrowser !== undefined) {
