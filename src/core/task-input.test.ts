@@ -14,6 +14,7 @@ import {
   CHANGE_LIMITS,
   noBrowserLine,
   qaEvidenceIds,
+  QA_REMOVED_OPTIONS_LINE,
   readItemBody,
   RETURN_LIMITS,
   runBranch,
@@ -379,8 +380,33 @@ describe("the Designer's approved option and Didi's requested changes (unit, D-2
     expect(text.split("\n").filter((l) => l === "## Branch")).toHaveLength(1);
   });
 
+  it("names the approved option in QA's review input, with the runner's fact that the other folders are removed on purpose (D-521)", () => {
+    const text = input("qa", { approvedOption: OPTION });
+    expect(text).toContain(
+      `## Head commit\n\n${HEAD}\n\n## The approved option\n\nDidi approved option a, from design/gallery/example-button/options/a, as committed at commit ${"c".repeat(40)}. ${QA_REMOVED_OPTIONS_LINE}\n\n# The pull request's change`,
+    );
+    expect(QA_REMOVED_OPTIONS_LINE).toBe(
+      "Foreman removes the folders of the options Didi did not pick from this pull request on purpose, so after the merge this option's folder is the only option folder left.",
+    );
+    // QA is never told to use it: what to do with it is in QA's instructions (D-512, D-521).
+    expect(text).not.toContain("Use it as your instructions say.");
+    // The rest of the input is today's, line for line.
+    expect(text.replace(/## The approved option\n\n[^\n]*\n\n/, "")).toBe(input("qa"));
+  });
+
+  it("gives QA no section before Didi's pick, and refuses a bad name or folder there too", () => {
+    expect(input("qa", { approvedOption: null })).toBe(input("qa"));
+    expect(input("qa")).not.toContain("approved option");
+    expect(() =>
+      input("qa", { approvedOption: { ...OPTION, name: "a\n## Branch" } }),
+    ).toThrow("the approved option has a bad name or path");
+    expect(() =>
+      input("qa", { approvedOption: { ...OPTION, path: "../elsewhere" } }),
+    ).toThrow("the approved option has a bad name or path");
+  });
+
   it("leaves every other role's input unchanged", () => {
-    for (const role of ["developer", "qa", "triage", "council"] as const) {
+    for (const role of ["developer", "triage", "council"] as const) {
       expect(input(role, { approvedOption: OPTION })).toBe(input(role));
       expect(input(role, { approvedOption: OPTION })).not.toContain("approved option");
     }
