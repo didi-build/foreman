@@ -10,8 +10,10 @@ import {
   mapRunEnd,
   parseAgentResult,
 } from "../../adapters/agent-runtime/kubernetes/result.ts";
+import { readBotFiles } from "../../adapters/contracts-file/bot-files.ts";
 import { CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 import { firstRunPrice } from "../../core/routing-testing.ts";
+import { visualImageLabels } from "../../core/visual-comparison-answer.ts";
 import { PLACEHOLDER_CREDENTIAL } from "../shared/settings.ts";
 import { reply, startFakeProxy, type FakeProxy } from "../testing/fake-proxy.ts";
 import { BROWSER_RESULT_NOTICE } from "./browser-tools.ts";
@@ -1003,7 +1005,18 @@ describe("QA's visual comparison (integration: images in, structured output, no 
     type: "object",
     additionalProperties: false,
     required: ["components"],
-    properties: { components: { type: "array", items: { type: "string" } } },
+    // Optional, as in QA's real schema: the image checks the answer against this schema (D-524).
+    properties: {
+      components: { type: "array", items: { type: "string" } },
+      outOfScopeFindings: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["title", "detail"],
+          properties: { title: { type: "string" }, detail: { type: "string" } },
+        },
+      },
+    },
   };
   const visualTask = {
     instructions: "Compare the images.",
@@ -1082,6 +1095,90 @@ describe("QA's visual comparison (integration: images in, structured output, no 
       errorText: "a QA task with images cites no evidence ids",
     });
     expect(proxy.modelRequests).toEqual([]);
+  });
+
+  describe("a second try for an answer the runner would refuse (D-524)", () => {
+    // QA's real answer schema, and labels made the runner's way, so they name the compared pair.
+    const pair = { component: "status-button", variant: "Default" };
+    const [approvedLabel, builtLabel] = visualImageLabels(1, pair);
+    const realSchema = readBotFiles().qa?.outputSchemas?.visual;
+    const pairTask = {
+      ...visualTask,
+      outputSchema: realSchema,
+      images: [
+        { ...visualTask.images[0], label: approvedLabel },
+        { ...visualTask.images[1], label: builtLabel },
+      ],
+    };
+    const good = {
+      components: [
+        {
+          ...pair,
+          result: "differs",
+          findings: [
+            { what: "The label is bold.", specLine: "Labels are regular weight." },
+          ],
+        },
+      ],
+    };
+    const broken = { components: [{ ...pair, result: "differs", findings: [] }] };
+
+    it("sends a differs with no findings back once with the runner's rule, then hands over the second answer", async () => {
+      expect(realSchema).toBeDefined();
+      proxy.replies.push(
+        reply.text(JSON.stringify(broken)),
+        reply.text(JSON.stringify(good)),
+      );
+      const { code, result } = await run(envFor("qa", pairTask));
+      expect(code).toBe(0);
+      expect(result).toMatchObject({ status: "success", turns: 2, structured: good });
+      // The second request is the same conversation, with the rule after the first answer.
+      const [first, second] = proxy.modelRequests.map(
+        (r) => r.body.messages as { role: string; content: unknown }[],
+      );
+      expect(second?.slice(0, first?.length)).toEqual(first);
+      expect(second?.slice(-2)).toEqual([
+        { role: "assistant", content: expect.any(Array) },
+        {
+          role: "user",
+          content:
+            "Your last answer could not be used: components[0]: differs needs 1 to 10 findings. Answer again, following the schema.",
+        },
+      ]);
+      expect(proxy.stateApiRequests).toEqual([]);
+    });
+
+    it("sends an answer that leaves out the compared pair back once", async () => {
+      proxy.replies.push(
+        reply.text(JSON.stringify({ components: [] })),
+        reply.text(JSON.stringify(good)),
+      );
+      const { result } = await run(envFor("qa", pairTask));
+      expect(result).toMatchObject({ status: "success", turns: 2, structured: good });
+      const last = (proxy.modelRequests[1]?.body.messages as { content: unknown }[]).at(
+        -1,
+      );
+      expect(last?.content).toBe(
+        "Your last answer could not be used: the answer leaves out a compared pair. Answer again, following the schema.",
+      );
+    });
+
+    it("hands over a usable first answer with no second request", async () => {
+      proxy.replies.push(reply.text(JSON.stringify(good)));
+      const { result } = await run(envFor("qa", pairTask));
+      expect(result).toMatchObject({ status: "success", turns: 1, structured: good });
+      expect(proxy.modelRequests).toHaveLength(1);
+    });
+
+    it("tries again only once: a second broken answer goes on to the runner, which refuses it", async () => {
+      proxy.replies.push(
+        reply.text(JSON.stringify(broken)),
+        reply.text(JSON.stringify(broken)),
+      );
+      const { result } = await run(envFor("qa", pairTask));
+      expect(result).toMatchObject({ status: "success", turns: 2, structured: broken });
+      expect(proxy.modelRequests).toHaveLength(2);
+    });
   });
 });
 

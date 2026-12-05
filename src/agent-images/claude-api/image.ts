@@ -25,10 +25,8 @@ import type { ServiceTier } from "../../core/store.ts";
 import { readConfig, type Setting } from "../../service-kit/config.ts";
 import { createLogger } from "../../service-kit/logger.ts";
 import { parseRunPrice } from "../shared/price.ts";
-import {
-  readOutOfScopeFindings,
-  withinFindingBounds,
-} from "../../core/out-of-scope-findings.ts";
+import { withinFindingBounds } from "../../core/out-of-scope-findings.ts";
+import { cleanVisualAnswer, visualAnswerProblem } from "./visual-comparison-answer.ts";
 import {
   errorResult,
   exitCode,
@@ -479,8 +477,10 @@ async function visualRun(
   deps: ApiImageDeps,
   secrets: readonly string[],
 ): Promise<AgentResult> {
-  if (!task.outputSchema)
+  const outputSchema = task.outputSchema;
+  if (!outputSchema)
     return errorResult("a visual comparison task needs its answer schema");
+  const images = task.images ?? [];
   const { result } = await runLoop({
     client,
     model: settings.model,
@@ -491,33 +491,21 @@ async function visualRun(
     system: systemText("qa", task.instructions, true, common.answerVia),
     tools: [],
     input: fencedInput(task.input),
-    images: task.images ?? [],
-    outputSchema: task.outputSchema,
+    images,
+    outputSchema,
+    // D-524: an answer the runner would refuse goes back once with the rule it broke, as QA's
+    // review verdict does (D-517). The check is the runner's own (./visual-comparison-answer.ts).
+    checkAnswer: (answer) =>
+      visualAnswerProblem(answer, { secrets, schema: outputSchema, images }),
   });
   if (result.status !== "success") return result;
-  let answer: unknown;
-  try {
-    answer = JSON.parse(result.finalText) as unknown;
-  } catch {
-    return { ...result, status: "error", errorText: "the answer is not JSON" };
-  }
   // The runner checks the answer against its schema and rules (src/core/visual-comparison.ts).
   // Here only credential values are removed, and the out-of-scope findings cut back to their
-  // bounds afterwards, as for QA's verdict (D-244, O-65).
-  const clean = redact(answer, secrets);
-  const listed =
-    typeof clean === "object" && clean !== null && !Array.isArray(clean)
-      ? (clean as Record<string, unknown>).outOfScopeFindings
-      : undefined;
-  const findings = readOutOfScopeFindings(listed);
-  const structured =
-    listed !== undefined && "findings" in findings
-      ? {
-          ...(clean as Record<string, unknown>),
-          outOfScopeFindings: findings.findings.map(withinFindingBounds),
-        }
-      : clean;
-  return { ...result, structured };
+  // bounds, as for QA's verdict (D-244, O-65).
+  const cleaned = cleanVisualAnswer(result.finalText, secrets);
+  if ("problem" in cleaned)
+    return { ...result, status: "error", errorText: cleaned.problem };
+  return { ...result, structured: cleaned.structured };
 }
 
 async function structuredRun(

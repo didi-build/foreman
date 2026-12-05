@@ -1,14 +1,24 @@
-// Seam: unit. The visual comparison model test (D-242, D-249) on fake model adapters only: the
-// synthetic set, the scoring, and the refusal to reach a real provider without the flag and the
-// key. No network and no real key.
+// Seam: unit. The visual comparison model test (D-242, D-249, D-524) on fake model adapters only:
+// the synthetic set, the scoring with its second try, the refusal to reach a real provider without
+// the flag, the key and the proxy setting, and the real adapters' requests against local fakes
+// (the image tests' fake Messages API, and a fake fetch). No network and no real key.
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { retrySentence } from "../../src/agent-images/claude-api/loop.ts";
+import {
+  reply,
+  startFakeProxy,
+  type FakeProxy,
+} from "../../src/agent-images/testing/fake-proxy.ts";
 import { compareRasters, crop } from "../../src/core/visual-diff.ts";
 import {
+  anthropicModel,
   API_KEY_ENV,
   constantModel,
+  MAX_OUTPUT_TOKENS,
+  ModelCallError,
   openAiCompatibleModel,
   pixelOracleModel,
   requestFor,
@@ -75,6 +85,9 @@ describe("the scoring", () => {
       consistency: 1,
       cannotTellRate: 0,
       unusableRate: 0,
+      callFailedRate: 0,
+      secondTryRate: 0,
+      usage: { calls: 60 },
     });
   });
 
@@ -84,37 +97,93 @@ describe("the scoring", () => {
     expect(record.falseFailRate).toBe(0);
   });
 
-  it("counts cannot_tell, inconsistency, unusable answers and failed calls", async () => {
-    const one = syntheticPairs().slice(0, 2);
-    const answer = (result: string) => ({
-      components: [
-        {
-          component: "status-button",
-          variant: "Default",
-          result,
-          findings: result === "match" ? [] : [{ what: "x", specLine: "" }],
-        },
-      ],
-    });
-    const record = await runModelTest(
-      scriptedModel([
+  const answer = (result: string) => ({
+    components: [
+      {
+        component: "status-button",
+        variant: "Default",
+        result,
+        findings: result === "match" ? [] : [{ what: "x", specLine: "" }],
+      },
+    ],
+  });
+  const leftOut = "the answer leaves out a compared pair";
+
+  it("gives a refused answer one second try with its rule, and counts every outcome apart", async () => {
+    const model = scriptedModel(
+      [
+        // Pair 1: a match, a cannot_tell, and a broken answer that is broken again.
         answer("match"),
         answer("cannot_tell"),
         { components: [] },
+        { components: [] },
+        // Pair 2: a differs, a failed call, and text that is not JSON, then a differs.
         answer("differs"),
-        new Error("down"),
+        new ModelCallError("the model call failed with status 500"),
+        "  \n  ",
         answer("differs"),
-      ]),
-      { pairs: one },
+      ],
+      { inputTokens: 1000, outputTokens: 100, reasoningTokens: 40 },
     );
-    expect(record.results.map((r) => r.answers)).toEqual([
-      ["match", "cannot_tell", "unusable"],
-      ["differs", "call_failed", "differs"],
+    const record = await runModelTest(model, { pairs: syntheticPairs().slice(0, 2) });
+    expect(record.results.map((r) => [r.answers, r.secondTries])).toEqual([
+      [["match", "cannot_tell", "unusable"], 1],
+      [["differs", "call_failed", "differs"], 1],
     ]);
-    expect(record.consistency).toBe(0);
-    expect(record.cannotTellRate).toBe(0.167);
-    expect(record.unusableRate).toBe(0.333);
-    expect(record.falsePassRate).toBe(0);
+    expect(record).toMatchObject({
+      consistency: 0,
+      cannotTellRate: 0.167,
+      unusableRate: 0.167,
+      callFailedRate: 0.167,
+      secondTryRate: 0.333,
+      problems: {
+        firstAnswers: { [leftOut]: 1, "the answer is not JSON": 1 },
+        secondAnswers: { [leftOut]: 1 },
+      },
+      callFailures: { "the model call failed with status 500": 1 },
+      // Eight calls, the failed one reporting no tokens.
+      usage: { calls: 8, inputTokens: 7000, outputTokens: 700, reasoningTokens: 280 },
+    });
+    // The second try carries the first answer's text as written, and the rule it broke.
+    expect(model.retries[3]).toEqual({
+      previous: '{"components":[]}',
+      problem: leftOut,
+    });
+    expect(model.retries[7]).toEqual({
+      previous: "  \n  ",
+      problem: "the answer is not JSON",
+    });
+    expect(model.retries.filter(Boolean)).toHaveLength(2);
+  });
+
+  it("scores a usable second answer as the run's answer", async () => {
+    const noFindings = {
+      components: [{ ...answer("differs").components[0], findings: [] }],
+    };
+    const record = await runModelTest(scriptedModel([noFindings, answer("differs")]), {
+      pairs: syntheticPairs().slice(1, 2),
+      runs: 1,
+    });
+    expect(record.results[0]?.answers).toEqual(["differs"]);
+    expect(record.problems.firstAnswers).toEqual({
+      "components[0]: differs needs 1 to 10 findings": 1,
+    });
+  });
+
+  it("never counts a pair whose calls all failed as consistent", async () => {
+    const record = await runModelTest(
+      scriptedModel([new Error("connect ECONNREFUSED 10.0.0.1:443")]),
+      { pairs: syntheticPairs().slice(0, 2) },
+    );
+    expect(record).toMatchObject({
+      consistency: 0,
+      callFailedRate: 1,
+      unusableRate: 0,
+      falsePassRate: 0,
+      falseFailRate: 0,
+      // A failure that is not the adapter's own names nothing from the error.
+      callFailures: { "the model call failed": 6 },
+    });
   });
 });
 
@@ -140,6 +209,27 @@ describe("the real provider guard", () => {
         [API_KEY_ENV]: FAKE_KEY,
       }),
     ).toMatchObject({ exitCode: 2 });
+  });
+
+  it("refuses a real run behind an HTTPS proxy unless Node's fetch is told to use it", () => {
+    const argv = ["--real", "--model", "m"];
+    for (const proxy of [
+      { HTTPS_PROXY: "http://proxy:3128" },
+      { https_proxy: "http://proxy:3128" },
+    ]) {
+      expect(selectModel(argv, { [API_KEY_ENV]: FAKE_KEY, ...proxy })).toEqual({
+        refused:
+          "--real behind HTTPS_PROXY needs NODE_USE_ENV_PROXY=1 in the environment",
+        exitCode: 2,
+      });
+      expect(
+        selectModel(argv, {
+          [API_KEY_ENV]: FAKE_KEY,
+          ...proxy,
+          NODE_USE_ENV_PROXY: "1",
+        }),
+      ).toMatchObject({ real: true });
+    }
   });
 
   it("builds a real adapter only with both, and never prints the key", async () => {
@@ -172,6 +262,98 @@ describe("the real provider guard", () => {
     );
     await model.answer(request).catch((error: Error) => {
       expect(error.message).not.toContain(FAKE_KEY);
+    });
+  });
+
+  it("names a timed-out OpenAI-compatible call as such", async () => {
+    const model = openAiCompatibleModel({
+      apiKey: FAKE_KEY,
+      model: "m",
+      baseUrl: "http://127.0.0.1:9",
+      fetchImpl: async () => {
+        throw new DOMException(
+          "The operation was aborted due to timeout",
+          "TimeoutError",
+        );
+      },
+    });
+    await expect(model.answer(request0())).rejects.toThrow("the model call timed out");
+  });
+});
+
+const request0 = () =>
+  requestFor(syntheticPairs()[0] as ReturnType<typeof syntheticPairs>[number]);
+
+describe("the real adapters' requests (against local fakes)", () => {
+  it("sends the OpenAI-compatible second try as the same conversation, with the output cap", async () => {
+    const bodies: { messages: unknown[]; max_tokens: number }[] = [];
+    const model = openAiCompatibleModel({
+      apiKey: FAKE_KEY,
+      model: "m",
+      baseUrl: "http://127.0.0.1:9/",
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(init?.body as string));
+        return Response.json({
+          choices: [{ message: { content: "{}" }, finish_reason: "length" }],
+          usage: {
+            prompt_tokens: 900,
+            completion_tokens: 16000,
+            completion_tokens_details: { reasoning_tokens: 15000 },
+          },
+        });
+      },
+    });
+    expect(await model.answer(request0())).toEqual({
+      text: "{}",
+      usage: { inputTokens: 900, outputTokens: 16000, reasoningTokens: 15000 },
+      atOutputCap: true,
+    });
+    await model.answer(request0(), { previous: "{}", problem: "the rule" });
+    const [first, second] = bodies;
+    expect(first?.max_tokens).toBe(MAX_OUTPUT_TOKENS);
+    expect(second?.messages.slice(0, first?.messages.length)).toEqual(first?.messages);
+    expect(second?.messages.slice(-2)).toEqual([
+      { role: "assistant", content: "{}" },
+      { role: "user", content: retrySentence("the rule") },
+    ]);
+  });
+
+  describe("Anthropic's Messages API", () => {
+    let proxy: FakeProxy;
+    beforeEach(async () => {
+      proxy = await startFakeProxy();
+    });
+    afterEach(async () => {
+      await proxy.close();
+    });
+
+    it("sends the second try as the image does with structured outputs, and reports the tokens", async () => {
+      proxy.replies.push(
+        reply.text("first", { input_tokens: 800, output_tokens: 30 }),
+        reply.text("second"),
+      );
+      const model = anthropicModel({
+        apiKey: FAKE_KEY,
+        model: "claude-test-model",
+        baseUrl: proxy.modelBaseUrl,
+      });
+      expect(await model.answer(request0())).toEqual({
+        text: "first",
+        usage: { inputTokens: 800, outputTokens: 30 },
+        atOutputCap: false,
+      });
+      expect(
+        (await model.answer(request0(), { previous: "first", problem: "the rule" }))
+          .text,
+      ).toBe("second");
+      const [first, second] = proxy.modelRequests.map((r) => r.body);
+      expect(first?.max_tokens).toBe(MAX_OUTPUT_TOKENS);
+      const messages = (body: typeof first) => body?.messages as unknown[];
+      expect(messages(second).slice(0, 1)).toEqual(messages(first));
+      expect(messages(second).slice(1)).toEqual([
+        { role: "assistant", content: "first" },
+        { role: "user", content: retrySentence("the rule") },
+      ]);
     });
   });
 

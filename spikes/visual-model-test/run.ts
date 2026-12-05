@@ -5,7 +5,10 @@
 //   VISUAL_TEST_API_KEY=... VISUAL_TEST_BASE_URL=https://api.deepinfra.com/v1/openai \
 //     node spikes/visual-model-test/run.ts --real --api openai --model <id>
 //
-// A real run is Didi's credential gate (docs/costs.md section 7). The key is never printed.
+// Behind an HTTPS proxy (a cloud session's) add NODE_USE_ENV_PROXY=1, or a real run refuses: Node's
+// fetch ignores the proxy without it. Where the proxy adds the key itself, VISUAL_TEST_API_KEY can
+// be any placeholder. A real run is Didi's credential gate (docs/costs.md section 7). The key is
+// never printed.
 import { isEntryPoint, redact } from "../lib/spike.ts";
 import { runModelTest, selectModel } from "./harness.ts";
 
