@@ -85,6 +85,9 @@ import { isCloseTaskType } from "../../src/core/task-types.ts";
 import type { FlowDeps } from "./compose.ts";
 import { dryRunOn } from "./switches.ts";
 
+/** A full commit id, as the task file takes it (D-523). */
+const COMMIT_ID = /^[0-9a-f]{40}$/;
+
 export interface StartRunInput {
   nodeId: string;
   role: AgentRole;
@@ -310,10 +313,15 @@ export async function startRun(
       input: text,
       branch,
       evidenceIds,
-      // The Designer's alone. A folder of another shape is left out: the task file's check
-      // would refuse the run.
+      // The Designer's alone, with the commit its approval captured (D-523). A folder or a
+      // commit of another shape is left out: the task file's check would refuse the run.
       ...(input.role === "designer" && approved && isOptionFolder(approved.path)
-        ? { approvedOptionFolder: approved.path }
+        ? {
+            approvedOptionFolder: approved.path,
+            ...(COMMIT_ID.test(approved.commitSha)
+              ? { approvedOptionCommit: approved.commitSha }
+              : {}),
+          }
         : {}),
       capacity,
       stateApiToken,

@@ -65,6 +65,14 @@ export interface AgentTaskFile {
    */
   approvedOptionFolder?: string;
   /**
+   * Designer only, with `approvedOptionFolder`: the commit Didi's approval captured the option
+   * at, from the runner's record (src/core/visual-comparison.ts). The OpenCode image's wrapper
+   * puts the folder back as it was at that commit before the pull request (D-523,
+   * src/agent-images/opencode/approved-option.ts). An image that does not know the field ignores
+   * it.
+   */
+  approvedOptionCommit?: string;
+  /**
    * Council and Triage, and QA's visual comparison: the JSON schema of the structured result,
    * from the bot file.
    */
@@ -148,6 +156,8 @@ export const TASK_FILE_PATH = `${TASK_MOUNT_PATH}/${TASK_FILE_KEY}`;
 export const MAX_TASK_BYTES = 900 * 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A full commit id, as git prints it. */
+const COMMIT_ID = /^[0-9a-f]{40}$/;
 /** One allowed tool: a name, optionally with a pattern, for example `Bash(git *)` (D-196). */
 export const TOOL = /^[A-Za-z][A-Za-z0-9_]*(?:\([^()\n]{1,200}\))?$/;
 /**
@@ -198,6 +208,18 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
     if (!isOptionFolder(task.approvedOptionFolder)) {
       throw new Error(
         "a designer task's approved option must be a design option folder",
+      );
+    }
+  }
+  if (task.approvedOptionCommit !== undefined) {
+    if (task.approvedOptionFolder === undefined) {
+      throw new Error(
+        "a task's approved option commit needs the approved option's folder",
+      );
+    }
+    if (!COMMIT_ID.test(task.approvedOptionCommit)) {
+      throw new Error(
+        "a designer task's approved option commit must be a full commit id",
       );
     }
   }

@@ -82,8 +82,10 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
     expect(input).toContain("## The item's state\n\nwriting_spec (Writing spec).");
     expect(input).toContain(`Didi approved option b, from ${path}, as committed at`);
     expect(input).not.toContain("Why the item came back");
-    // The wrapper removes the other option folders beside it before the pull request (D-515).
+    // The wrapper removes the other option folders beside it before the pull request (D-515),
+    // and puts it back as it was at the commit the approval captured (D-523).
     expect(f.tasksFor.at(-1)?.approvedOptionFolder).toBe(path);
+    expect(f.tasksFor.at(-1)?.approvedOptionCommit).toBe("c".repeat(40));
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",

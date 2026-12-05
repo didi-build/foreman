@@ -209,4 +209,40 @@ describe("a Designer task's approved option (unit: task file, D-515)", () => {
       check("designer", { ...DESIGNER, approvedOptionFolder: folder }),
     ).toThrow(/^a designer task's approved option must be a design option folder$/);
   });
+
+  // D-523: the commit the approval captured, so the wrapper puts the folder back as it was.
+  it("takes the capture commit with the folder, as a full commit id", () => {
+    const task = {
+      ...DESIGNER,
+      approvedOptionFolder: "design/sign-up/options/option2",
+      approvedOptionCommit: "0123456789abcdef0123456789abcdef01234567",
+    };
+    expect(JSON.parse(check("designer", task))).toEqual(task);
+  });
+
+  it("refuses a capture commit with no folder, on another role, or of another shape", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    expect(() =>
+      check("designer", { ...DESIGNER, approvedOptionCommit: commit }),
+    ).toThrow(/^a task's approved option commit needs the approved option's folder$/);
+    expect(() =>
+      check("developer", { ...DESIGNER, approvedOptionCommit: commit }),
+    ).toThrow(/^a task's approved option commit needs the approved option's folder$/);
+    for (const bad of [
+      commit.slice(0, 7),
+      commit.toUpperCase(),
+      `${commit}0`,
+      "HEAD~1",
+      "main",
+      "",
+    ]) {
+      expect(() =>
+        check("designer", {
+          ...DESIGNER,
+          approvedOptionFolder: "design/sign-up/options/option2",
+          approvedOptionCommit: bad,
+        }),
+      ).toThrow(/^a designer task's approved option commit must be a full commit id$/);
+    }
+  });
 });
