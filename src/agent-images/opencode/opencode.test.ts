@@ -18,6 +18,7 @@ import type { CheckoutOptions } from "./repo-checkout.ts";
 import type { FormatOptions } from "./format-changes.ts";
 import type { RemoveOptions } from "./unpicked-options.ts";
 import type { RestoreOptions } from "./approved-option.ts";
+import type { SaveOptions } from "./save-work.ts";
 
 import {
   mapRunEnd,
@@ -2060,6 +2061,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         undefined,
       restoreOption: (options: RestoreOptions) => Promise<unknown> = async () =>
         undefined,
+      saveWork: (options: SaveOptions) => Promise<unknown> = async () => undefined,
     ) => {
       const steps: { step: string; githubCallsBefore: number; options: unknown }[] = [];
       lines = [];
@@ -2069,6 +2071,14 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         now: () => NOW,
         secureTunnel: (socket) => socket,
         checkout: async () => undefined,
+        saveWork: async (options) => {
+          steps.push({
+            step: "save",
+            githubCallsBefore: github.calls.length,
+            options,
+          });
+          return saveWork(options);
+        },
         removeOptions: async (options) => {
           steps.push({
             step: "remove",
@@ -2117,14 +2127,14 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       );
     }
 
-    it("on a Designer task naming the approved option, removes the others first, then formats, then opens the PR", async () => {
+    it("on a Designer task naming the approved option, saves the work, removes the others, then formats, then opens the PR", async () => {
       gitWork();
       env.FOREMAN_ROLE = "designer";
       writeTask("scenario=success", { approvedOptionFolder: APPROVED });
       const { code, steps } = await runSteps();
       expect(code).toBe(0);
-      expect(steps.map((s) => s.step)).toEqual(["remove", "format"]);
-      expect(steps[0]).toMatchObject({
+      expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
+      expect(steps[1]).toMatchObject({
         githubCallsBefore: 0,
         options: { workDir: work, approvedFolder: APPROVED },
       });
@@ -2135,7 +2145,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       gitWork();
       env.FOREMAN_ROLE = "designer";
       writeTask("scenario=success");
-      expect((await runSteps()).steps.map((s) => s.step)).toEqual(["format"]);
+      expect((await runSteps()).steps.map((s) => s.step)).toEqual(["save", "format"]);
 
       // A new run is a new pod with a fresh temporary folder.
       env.TMPDIR = join(dir, "tmp-2");
@@ -2146,7 +2156,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       );
       expect(code).toBe(0);
       expect(result?.status).toBe("success");
-      expect(steps.map((s) => s.step)).toEqual(["remove", "format"]);
+      expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
     });
 
     it("never removes on the stopped form", async () => {
@@ -2183,8 +2193,13 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         });
         const { code, steps } = await runSteps();
         expect(code).toBe(0);
-        expect(steps.map((s) => s.step)).toEqual(["remove", "format", "restore"]);
-        expect(steps[2]).toMatchObject({
+        expect(steps.map((s) => s.step)).toEqual([
+          "save",
+          "remove",
+          "format",
+          "restore",
+        ]);
+        expect(steps[3]).toMatchObject({
           githubCallsBefore: 0,
           options: {
             workDir: work,
@@ -2200,6 +2215,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         env.FOREMAN_ROLE = "designer";
         writeTask("scenario=success", { approvedOptionFolder: APPROVED });
         expect((await runSteps()).steps.map((s) => s.step)).toEqual([
+          "save",
           "remove",
           "format",
         ]);
@@ -2215,7 +2231,12 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         );
         expect(code).toBe(0);
         expect(result?.status).toBe("success");
-        expect(steps.map((s) => s.step)).toEqual(["remove", "format", "restore"]);
+        expect(steps.map((s) => s.step)).toEqual([
+          "save",
+          "remove",
+          "format",
+          "restore",
+        ]);
         expect(github.pulls).toHaveLength(1);
       });
 
@@ -2243,6 +2264,48 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
           expect(steps).toEqual([]);
         }
         expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
+      });
+    });
+
+    describe("committing and pushing the Designer's work first (D-526)", () => {
+      it("saves first, from the run's starting head on the run's branch, before every other step and the PR", async () => {
+        gitWork();
+        const startSha = execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: work,
+          env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1" },
+          encoding: "utf8",
+        }).trim();
+        env.FOREMAN_ROLE = "designer";
+        writeTask("scenario=success");
+        const { code, steps } = await runSteps();
+        expect(code).toBe(0);
+        expect(steps.map((s) => s.step)).toEqual(["save", "format"]);
+        expect(steps[0]).toMatchObject({
+          githubCallsBefore: 0,
+          options: { workDir: work, branch: BRANCH, startSha },
+        });
+        expect(github.pulls).toHaveLength(1);
+      });
+
+      it("never saves a Developer run", async () => {
+        gitWork();
+        writeTask("scenario=success");
+        const { code, steps } = await runSteps();
+        expect(code).toBe(0);
+        expect(steps.map((s) => s.step)).toEqual(["format"]);
+      });
+
+      it("a save that throws neither stops the other steps nor fails the run", async () => {
+        gitWork();
+        env.FOREMAN_ROLE = "designer";
+        writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+        const { code, steps, result } = await runSteps(undefined, undefined, () =>
+          Promise.reject(new Error("git went away")),
+        );
+        expect(code).toBe(0);
+        expect(result?.status).toBe("success");
+        expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
+        expect(github.pulls).toHaveLength(1);
       });
     });
   });

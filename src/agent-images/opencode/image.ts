@@ -1,7 +1,8 @@
 // The OpenCode image's run (Developer and Designer, D-222, D-223): read the settings and the task,
 // refuse a checkout that would load repository code into OpenCode, write the per-run config,
 // run the pinned binary once, enforce the dollar cap and the turn limit from its events, and,
-// once OpenCode has ended with success, remove the option folders Didi did not pick from a
+// once OpenCode has ended with success, commit and push the work a Designer run left uncommitted
+// or unpushed (./save-work.ts, D-526), remove the option folders Didi did not pick from a
 // Designer run whose task names the approved one (./unpicked-options.ts, D-515), format the files
 // the run changed with the project's Prettier and push that (./format-changes.ts, D-507), put the
 // approved option's folder back as Didi approved it (./approved-option.ts, D-523), then
@@ -47,6 +48,7 @@ import { finishRun } from "./finish.ts";
 import { restoreApprovedOption, type RestoreOptions } from "./approved-option.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
+import { saveRunWork, type SaveOptions } from "./save-work.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
 import { limitStop, type LimitStop } from "./limits.ts";
 import { runOpenCode, SYSTEM_CLOCK, type StopClock } from "./process.ts";
@@ -79,6 +81,8 @@ export interface OpenCodeImageDeps {
   waitForProxy?: (urlOnProxy: string) => Promise<void>;
   /** The checkout of the run's repository into the work folder (O-134). Tests pass their own. */
   checkout?: (options: CheckoutOptions) => Promise<unknown>;
+  /** Committing and pushing the work a Designer run left behind (D-526). Tests pass their own. */
+  saveWork?: (options: SaveOptions) => Promise<unknown>;
   /** Formatting the run's changed files before the pull request (D-507). Tests pass their own. */
   format?: (options: FormatOptions) => Promise<unknown>;
   /** Removing the option folders Didi did not pick (D-515). Tests pass their own. */
@@ -192,7 +196,17 @@ export async function runOpenCodeImage(
         secrets,
         docsLookupHosts: task.docsLookupHosts ?? [],
         beforePullRequest: async () => {
-          // The removal first, so the pull request is in the shape the merge needs whatever the
+          // The Designer's work committed and pushed first, so every step after it and the pull
+          // request see it (D-526); a save that throws still lets the other steps run.
+          if (settings.role === "designer" && startSha) {
+            await (deps.saveWork ?? saveRunWork)({
+              workDir: settings.workDir,
+              branch,
+              startSha,
+              env,
+            }).catch(() => undefined);
+          }
+          // The removal next, so the pull request is in the shape the merge needs whatever the
           // model did (D-515); a removal that throws still lets the format step run.
           if (task.approvedOptionFolder !== undefined) {
             await (deps.removeOptions ?? removeUnpickedOptions)({
