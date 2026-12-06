@@ -15,6 +15,8 @@ import {
   DEEPSEEK_PRO,
   deepSeekProRunPrice,
   FIRST_APPROVED_PROVIDERS,
+  MINIMAX,
+  miniMaxRunPrice,
   QWEN_CODER,
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
@@ -331,7 +333,7 @@ describe.skipIf(!adminUrl)(
       }
     });
 
-    it("seeds the routing policy, catalog, approved providers and output needs (migrations 0005, 0019, 0024 to 0027, 0029 and 0038)", async () => {
+    it("seeds the routing policy, catalog, approved providers and output needs (migrations 0005, 0019, 0024 to 0027, 0029, 0038 and 0039)", async () => {
       const value = async (key: string) => (await store.getSetting(key))?.value;
       expect(await value(ROUTING_SETTINGS.policy)).toEqual(SEEDED_ROUTING_POLICY);
       expect(await value(ROUTING_SETTINGS.catalog)).toEqual(SEEDED_MODEL_CATALOG);
@@ -341,11 +343,10 @@ describe.skipIf(!adminUrl)(
       );
     });
 
-    // Each role's default task type, and developer:infra asked for by name.
+    // The Developer's default task type, and developer:infra asked for by name.
     it.each([
       ["developer", "developer:code", false],
       ["developer", "developer:infra", true],
-      ["designer", "designer", false],
     ] as const)(
       "routes a %s run (%s) to Qwen3 Coder on DeepInfra Flex and prices its Flex end at the Flex price (migration 0024, D-421)",
       async (role, taskType, asked) => {
@@ -362,8 +363,8 @@ describe.skipIf(!adminUrl)(
           modelFamily: "qwen",
           serviceTierRequested: "flex",
           // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
-          // set QA independence to family (D-451, D-452), and 0038 routed QA's visual comparison
-          // (D-525), each with the policy's version.
+          // set QA independence to family (D-451, D-452), 0038 routed QA's visual comparison
+          // (D-525), and 0039 moved the Designer (D-527), each with the policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -391,6 +392,42 @@ describe.skipIf(!adminUrl)(
       },
     );
 
+    it("routes a designer run (designer) to MiniMax M3 on DeepInfra Flex and prices its Flex end at the Flex price (migration 0039, D-527)", async () => {
+      const nodeId = await item(await project());
+      const result = await runs.dispatch(request(nodeId, "designer"), credential());
+      if (!result.admitted) throw new Error(result.reason);
+      expect(await store.getRun(result.run.id)).toMatchObject({
+        model: MINIMAX,
+        taskType: "designer",
+        provider: "deepinfra",
+        modelFamily: "minimax",
+        serviceTierRequested: "flex",
+        routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
+        modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
+      });
+      expect((await store.getRun(result.run.id))?.modelPrice).toEqual(
+        miniMaxRunPrice(),
+      );
+      await runs.recordEnd(result.run.id, {
+        outcome: "success",
+        turns: 3,
+        minutes: 2,
+        tokens: {
+          uncachedInput: 500,
+          cachedInput: 20000,
+          cacheWriteInput: 100,
+          output: 300,
+        },
+        serviceTierServed: "flex",
+      });
+      // 500 x 0.224 + 20000 x 0.0448 + 100 x 0.224 (no cache-write price, so the Flex input
+      // rate) + 300 x 0.88, per million.
+      expect(await store.getRun(result.run.id)).toMatchObject({
+        serviceTierServed: "flex",
+        costUsd: 0.0012944,
+      });
+    });
+
     it.each(["qa", "council"] as const)(
       "routes a %s run to DeepSeek V4 Pro on DeepInfra Flex and prices its Flex end at the Flex price (migration 0026, D-425)",
       async (role) => {
@@ -404,7 +441,8 @@ describe.skipIf(!adminUrl)(
           modelFamily: "deepseek",
           serviceTierRequested: "flex",
           // 0029 has since moved Triage back and set QA independence to family (D-451, D-452),
-          // and 0038 routed QA's visual comparison (D-525), each with the policy's version.
+          // 0038 routed QA's visual comparison (D-525) and 0039 moved the Designer (D-527), each
+          // with the policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -442,7 +480,8 @@ describe.skipIf(!adminUrl)(
         provider: "anthropic",
         modelFamily: "claude",
         serviceTierRequested: "standard",
-        // 0038 has since routed QA's visual comparison (D-525), with the policy's version.
+        // 0038 has since routed QA's visual comparison (D-525) and 0039 moved the Designer
+        // (D-527), each with the policy's version.
         routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
         modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
       });

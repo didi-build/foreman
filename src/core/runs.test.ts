@@ -14,6 +14,8 @@ import {
   FIRST_APPROVED_PROVIDERS,
   FIRST_MODEL_CATALOG,
   FIRST_ROUTING_POLICY,
+  MINIMAX,
+  miniMaxRunPrice,
   QWEN_CODER,
   SEEDED_MODEL_CATALOG,
   SEEDED_OUTPUT_TOKEN_NEEDS,
@@ -517,6 +519,13 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
     serviceTierRequested: "flex",
     modelPrice: qwenCoderRunPrice(),
   } as const;
+  const onMiniMax = {
+    model: MINIMAX,
+    provider: "deepinfra",
+    modelFamily: "minimax",
+    serviceTierRequested: "flex",
+    modelPrice: miniMaxRunPrice(),
+  } as const;
   const onDeepSeekPro = {
     model: DEEPSEEK_PRO,
     provider: "deepinfra",
@@ -533,12 +542,12 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
   } as const;
   it.each([
     ["developer", "developer:code", onQwenCoder],
-    ["designer", "designer", onQwenCoder],
+    ["designer", "designer", onMiniMax],
     ["qa", "qa:review", onDeepSeekPro],
     ["council", "council", onDeepSeekPro],
     ["triage", "triage", onSonnet],
   ] as const)(
-    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the builders (D-421), DeepSeek V4 Pro on DeepInfra Flex for QA and the Council (D-425), Claude Sonnet 5.5 on Anthropic for Triage (D-451)",
+    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the Developer (D-421), MiniMax M3 on DeepInfra Flex for the Designer (D-527), DeepSeek V4 Pro on DeepInfra Flex for QA and the Council (D-425), Claude Sonnet 5.5 on Anthropic for Triage (D-451)",
     async (role, taskType, route) => {
       const t = await setup();
       const runId = await t.started(t.request(await t.item(), role));
