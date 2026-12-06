@@ -31,9 +31,14 @@ import {
   FIRST_ROUTING_POLICY,
   KIMI,
   KIMI_ENTRY,
+  MINIMAX,
+  MINIMAX_ENTRY,
+  miniMaxRunPrice,
   NEMOTRON,
   NEMOTRON_ENTRY,
+  NEMOTRON_MODEL_CATALOG,
   nemotronRunPrice,
+  QA_VISUAL_ROUTING_POLICY,
   QWEN_CODER,
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
@@ -395,14 +400,14 @@ describe.skipIf(!adminUrl)(
           old: FIRST_OUTPUT_TOKEN_NEEDS,
           new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
         });
-        // 0038 has since added QA's visual comparison to both settings (D-525) and left the close
-        // task types as 0019 made them.
+        // 0038 has since added QA's visual comparison to both settings (D-525), and 0039 moved the
+        // Designer (D-527); both left the close task types as 0019 made them.
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's.
+        // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's, then 0039's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1",
         );
       });
 
@@ -473,12 +478,19 @@ describe.skipIf(!adminUrl)(
       const MOVED = ["developer:code", "developer:infra", "designer"] as const;
 
       it("routes the three task types to Qwen3 Coder at Flex, priced at Flex, logged under new versions", () => {
-        for (const [role, taskType] of [
-          ["developer", "developer:code"],
-          ["developer", "developer:infra"],
-          ["designer", "designer"],
+        // The policy as 0024 wrote it, from its log row: 0039 has since moved the Designer to
+        // MiniMax M3 (D-527), so the Designer is read under it.
+        const by0024Policy = JSON.parse(
+          sql(
+            "select new_value from factory.settings_log where key = 'model_routing_policy' and changed_by = 'migration' and new_value ->> 'version' = '2026-11-18.1' order by id limit 1;",
+          ).out,
+        ) as Json;
+        for (const [role, taskType, policy] of [
+          ["developer", "developer:code", undefined],
+          ["developer", "developer:infra", undefined],
+          ["designer", "designer", by0024Policy],
         ] as const) {
-          const choice = route(role, taskType);
+          const choice = route(role, taskType, policy);
           if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
           expect(choice.route).toEqual({
             taskType,
@@ -489,12 +501,13 @@ describe.skipIf(!adminUrl)(
             failFast: false,
             onCapacity: "wait",
             // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
-            // set QA independence to family (D-451, D-452), and 0038 routed QA's visual
-            // comparison (D-525), each with the policy's version.
-            policyVersion: SEEDED_ROUTING_POLICY.version,
+            // set QA independence to family (D-451, D-452), 0038 routed QA's visual comparison
+            // (D-525) and 0039 moved the Designer (D-527), each with the policy's version.
+            policyVersion:
+              policy === undefined ? SEEDED_ROUTING_POLICY.version : "2026-11-18.1",
             // 0025 has since changed Sonnet's cache read price (O-150), 0026 added DeepSeek V4
-            // Pro (D-425), 0027 the weekly test's two models (D-429) and 0038 Nemotron (D-525),
-            // each with the catalog's version.
+            // Pro (D-425), 0027 the weekly test's two models (D-429), 0038 Nemotron (D-525) and
+            // 0039 MiniMax M3 (D-527), each with the catalog's version.
             catalogVersion: SEEDED_MODEL_CATALOG.version,
             price: qwenCoderRunPrice(),
           });
@@ -539,16 +552,20 @@ describe.skipIf(!adminUrl)(
           ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
           "qa:visual": 16000,
         });
-        // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's.
+        // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's, then 0039's.
         expect(versionsLogged("model_catalog")).toBe(
-          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1",
+          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1,2026-12-05.1>2026-12-06.1",
         );
       });
 
-      it("changes nothing when it runs again", () => {
+      it("changes nothing when it runs again, and names the Designer's entry, which 0039 has since moved", () => {
         const before = settings();
         const count = logged();
-        expect(migrate()).not.toContain("NOTICE");
+        const notices = migrate();
+        // The Designer is no longer on the entry 0005 seeded nor on 0024's own (D-527).
+        expect(notices).toContain("model_routing_policy.taskTypes.designer");
+        expect(notices).not.toContain("developer:code");
+        expect(notices).not.toContain("developer:infra");
         expect(settings()).toEqual(before);
         expect(logged()).toBe(count);
       });
@@ -2042,8 +2059,9 @@ describe.skipIf(!adminUrl)(
           tier: "standard",
           failFast: false,
           onCapacity: "wait",
-          policyVersion: "2026-12-05.1",
-          catalogVersion: "2026-12-05.1",
+          // 0039 has since moved the Designer (D-527), under new versions of both.
+          policyVersion: SEEDED_ROUTING_POLICY.version,
+          catalogVersion: SEEDED_MODEL_CATALOG.version,
           price: nemotronRunPrice(),
         });
         // A million of each token at Standard: 0.15 + 0.02 + 0.15 (a cache write at the input
@@ -2075,10 +2093,12 @@ describe.skipIf(!adminUrl)(
             "model_routing_policy",
             "old_value ->> 'version' = '2026-11-21.1'",
           ),
-        ).toEqual([{ old: TRIAGE_SONNET_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY }]);
+        ).toEqual([
+          { old: TRIAGE_SONNET_ROUTING_POLICY, new: QA_VISUAL_ROUTING_POLICY },
+        ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-11-19.1'"),
-        ).toEqual([{ old: WEEKLY_TEST_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
+        ).toEqual([{ old: WEEKLY_TEST_MODEL_CATALOG, new: NEMOTRON_MODEL_CATALOG }]);
         expect(
           migrationChanges("model_output_token_needs", "old_value is not null"),
         ).toEqual([
@@ -2248,6 +2268,233 @@ describe.skipIf(!adminUrl)(
             "model_output_token_needs",
             before.model_output_token_needs ?? null,
           );
+        }
+      });
+    });
+
+    describe("the Designer on MiniMax M3 at DeepInfra Flex (migration 0039, D-527)", () => {
+      const ROUTE = "db/migrations/0039_designer_minimax.sql";
+      const logged = (): string =>
+        sql(
+          "select count(*) from factory.settings_log where key in ('model_routing_policy', 'model_catalog', 'model_output_token_needs');",
+        ).out;
+      /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
+      const migrate = (): string => {
+        const again = sql(readFileSync(ROUTE, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+      /** Each migration change of `key` that `where` picks, as its value before and after. */
+      const migrationChanges = (key: string, where: string) => {
+        const read = sql(
+          `select coalesce(json_agg(json_build_object('old', old_value, 'new', new_value) order by id), '[]') from factory.settings_log where key = '${key}' and changed_by = 'migration' and ${where};`,
+        );
+        expect(read.ok, read.err).toBe(true);
+        return JSON.parse(read.out) as { old: Json; new: Json }[];
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+      type Catalog = { version: string; models: Record<string, Record<string, Json>> };
+      /** The route `role` gets for `taskType` on the stored settings after `earlierRuns`. */
+      const routeAfter = (
+        role: AgentRole,
+        taskType: string,
+        earlierRuns: EarlierRun[],
+      ) => {
+        const s = settings();
+        return chooseRoute({
+          role,
+          taskType,
+          earlierRuns,
+          settings: {
+            policy: s.model_routing_policy ?? null,
+            catalog: s.model_catalog ?? null,
+            providers: s.model_providers_approved ?? null,
+            outputNeeds: s.model_output_token_needs ?? null,
+          },
+        });
+      };
+      /** `policy` with the Designer on the entry 0024 set, under `version`. */
+      const onQwen = (policy: Policy, version: string): Policy => ({
+        ...policy,
+        version,
+        taskTypes: {
+          ...policy.taskTypes,
+          designer: QA_VISUAL_ROUTING_POLICY.taskTypes.designer,
+        },
+      });
+      const own = {
+        candidates: [
+          { provider: "anthropic", model: "claude-opus-5-5", tier: "standard" },
+        ],
+        onCapacity: "wait",
+      };
+
+      it("routes the Designer to MiniMax M3 at Flex, priced at Flex, and logs one change of each versioned setting", () => {
+        const choice = route("designer", "designer");
+        if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
+        expect(choice.route).toEqual({
+          taskType: "designer",
+          provider: "deepinfra",
+          model: MINIMAX,
+          family: "minimax",
+          tier: "flex",
+          failFast: false,
+          onCapacity: "wait",
+          policyVersion: "2026-12-06.1",
+          catalogVersion: "2026-12-06.1",
+          price: miniMaxRunPrice(),
+        });
+        // A million of each token served at Flex: 0.224 + 0.0448 + 0.224 (a cache write at the
+        // input rate, as DeepInfra lists no cache-write price) + 0.88.
+        const million = {
+          uncachedInput: 1_000_000,
+          cachedInput: 1_000_000,
+          cacheWriteInput: 1_000_000,
+          output: 1_000_000,
+        };
+        expect(runCostUsd(choice.route.price, million, "flex")).toBe(1.3728);
+        const s = settings();
+        expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
+        expect((s.model_catalog as Catalog).models[MINIMAX]).toEqual(MINIMAX_ENTRY);
+        // Unchanged: the Designer needs 16000 tokens, below the model's cap of 16,384 (hard
+        // rule 4).
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
+        expect(SEEDED_OUTPUT_TOKEN_NEEDS.designer).toBeLessThan(
+          MINIMAX_ENTRY.maxOutputTokens,
+        );
+        // Left as they are: the Developer on Qwen3 Coder, and the close task types on Sonnet.
+        for (const [role, taskType, model] of [
+          ["developer", "developer:code", QWEN_CODER],
+          ["developer", "developer:infra", QWEN_CODER],
+          ["designer", "designer:close", "claude-sonnet-5-5"],
+        ] as const) {
+          const left = route(role, taskType);
+          if (!left.routed) throw new Error(JSON.stringify(left.noRoute));
+          expect(left.route.model).toBe(model);
+        }
+        // One change of each versioned setting, from the value 0038 left: the only migration
+        // changes from 2026-12-05.1, as the version chains in 0019's and 0024's blocks show.
+        expect(
+          migrationChanges(
+            "model_routing_policy",
+            "old_value ->> 'version' = '2026-12-05.1'",
+          ),
+        ).toEqual([{ old: QA_VISUAL_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY }]);
+        expect(
+          migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-05.1'"),
+        ).toEqual([{ old: NEMOTRON_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
+      });
+
+      it("admits QA's review and visual comparison after a Designer run on MiniMax M3: another family", () => {
+        const after: EarlierRun[] = [
+          { bot: "designer", model: MINIMAX, modelFamily: "minimax" },
+        ];
+        for (const [taskType, model, family] of [
+          ["qa:review", DEEPSEEK_PRO, "deepseek"],
+          ["qa:visual", NEMOTRON, "nemotron"],
+        ] as const) {
+          const choice = routeAfter("qa", taskType, after);
+          if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
+          expect(choice.route).toMatchObject({ model, family });
+        }
+      });
+
+      it("changes nothing and prints no NOTICE when it runs again", () => {
+        const before = settings();
+        const count = logged();
+        expect(migrate()).not.toContain("NOTICE");
+        expect(settings()).toEqual(before);
+        expect(logged()).toBe(count);
+      });
+
+      it("leaves an operator's own Designer entry with a NOTICE, and one already on MiniMax M3 with none", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: { ...policy.taskTypes, designer: own },
+        };
+        // Already the entry 0039 sets, under the operator's version: left with no NOTICE.
+        const same = { ...policy, version: "operator.2" };
+        try {
+          setByHand("model_routing_policy", byHand);
+          const notices = migrate();
+          expect(notices).toContain("model_routing_policy.taskTypes.designer");
+          expect(notices).not.toContain("0039 moved no route");
+          expect(settings().model_routing_policy).toEqual(byHand);
+          setByHand("model_routing_policy", same);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual(same);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("moves the entry 0024 set under an operator's own policy or catalog version, marked", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const catalog = before.model_catalog as Catalog;
+        const ownPolicy = onQwen(policy, "operator.1");
+        const withoutMiniMax = {
+          version: "operator.cat",
+          models: Object.fromEntries(
+            Object.entries(catalog.models).filter(([model]) => model !== MINIMAX),
+          ),
+        };
+        try {
+          setByHand("model_routing_policy", ownPolicy);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual({
+            ...ownPolicy,
+            version: "operator.1+d527",
+            taskTypes: {
+              ...ownPolicy.taskTypes,
+              designer: SEEDED_ROUTING_POLICY.taskTypes.designer,
+            },
+          });
+          // The catalog already had the entry: it is left as it is, under its version.
+          expect(settings().model_catalog).toEqual(catalog);
+
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", withoutMiniMax);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_catalog).toEqual({
+            version: "operator.cat+d527",
+            models: { ...withoutMiniMax.models, [MINIMAX]: MINIMAX_ENTRY },
+          });
+          // The policy already routes the Designer there, so it is left as it is.
+          expect(settings().model_routing_policy).toEqual(before.model_routing_policy);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
+        }
+      });
+
+      it("moves no route, with a NOTICE, while the catalog lists the model under another provider", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const catalog = before.model_catalog as Catalog;
+        const stillOnQwen = onQwen(policy, QA_VISUAL_ROUTING_POLICY.version);
+        const elsewhere = {
+          ...catalog,
+          models: {
+            ...catalog.models,
+            [MINIMAX]: { ...(catalog.models[MINIMAX] ?? {}), provider: "other" },
+          },
+        };
+        try {
+          setByHand("model_routing_policy", stillOnQwen);
+          setByHand("model_catalog", elsewhere);
+          const notices = migrate();
+          expect(notices).toContain("0039 moved no route for designer");
+          expect(notices).toContain(MINIMAX);
+          expect(settings().model_routing_policy).toEqual(stillOnQwen);
+          expect(settings().model_catalog).toEqual(elsewhere);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
         }
       });
     });

@@ -20,8 +20,12 @@ import {
   DEEPSEEK_PRO,
   deepSeekProRunPrice,
   firstRunPrice,
+  MINIMAX,
+  miniMaxRunPrice,
   NEMOTRON,
+  NEMOTRON_MODEL_CATALOG,
   nemotronRunPrice,
+  QA_VISUAL_ROUTING_POLICY,
   seededRunPrice,
   QWEN_CODER,
   qwenCoderRunPrice,
@@ -145,7 +149,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029 and 0038, D-324, D-421, O-150, D-425, D-451, D-452, D-525)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038 and 0039, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -164,14 +168,13 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029 and 0038, D
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-12-05.1",
-    catalogVersion: "2026-12-05.1",
+    policyVersion: "2026-12-06.1",
+    catalogVersion: "2026-12-06.1",
   };
 
   it.each([
     ["developer", "developer:code"],
     ["developer", "developer:infra"],
-    ["designer", "designer"],
   ] as const)(
     "routes %s (%s) to Qwen3 Coder on DeepInfra at Flex, which passes every hard rule",
     (role, taskType) => {
@@ -186,6 +189,61 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029 and 0038, D
       });
     },
   );
+
+  // The Designer since 0039 (D-527), the model the Designer bake-off picked (D-249).
+  it("routes designer (designer) to MiniMax M3 on DeepInfra at Flex, which passes every hard rule", () => {
+    expect(routed(chooseRoute(seeded("designer", "designer")))).toEqual({
+      taskType: "designer",
+      provider: "deepinfra",
+      model: MINIMAX,
+      family: "minimax",
+      tier: "flex",
+      ...versions,
+      price: miniMaxRunPrice(),
+    });
+  });
+
+  it("routed designer (designer) to Qwen3 Coder at Flex under the policy 0038 left", () => {
+    expect(
+      routed(
+        chooseRoute(
+          input({
+            role: "designer",
+            taskType: "designer",
+            settings: {
+              policy: QA_VISUAL_ROUTING_POLICY,
+              catalog: NEMOTRON_MODEL_CATALOG,
+              outputNeeds: SEEDED_OUTPUT_TOKEN_NEEDS,
+            },
+          }),
+        ),
+      ),
+    ).toEqual({
+      taskType: "designer",
+      provider: "deepinfra",
+      model: QWEN_CODER,
+      family: "qwen",
+      tier: "flex",
+      ...versions,
+      policyVersion: "2026-12-05.1",
+      catalogVersion: "2026-12-05.1",
+      price: qwenCoderRunPrice(),
+    });
+  });
+
+  it("routes QA's review and visual comparison after a MiniMax M3 Designer run: another family", () => {
+    const after = [
+      { bot: "designer" as const, model: MINIMAX, modelFamily: "minimax" },
+    ];
+    expect(routed(chooseRoute(seeded("qa", "qa:review", after)))).toMatchObject({
+      model: DEEPSEEK_PRO,
+      family: "deepseek",
+    });
+    expect(routed(chooseRoute(seeded("qa", "qa:visual", after)))).toMatchObject({
+      model: NEMOTRON,
+      family: "nemotron",
+    });
+  });
 
   it.each([
     ["qa", "qa:review"],

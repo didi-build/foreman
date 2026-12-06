@@ -357,7 +357,33 @@ The typical row also counts about 0.02 for the notes file written at the end (D-
 
 Nothing stops a chat for cost (D-011). Each chat shows its running cost, the Council mentions it once past 3, and chat spending counts toward the daily spend call (D-117). These are estimates: the output and thinking volume is a guess, and each chat's recorded usage replaces it once the chat is built.
 
-## 9. Caveats
+## 9. The Designer model (D-249, D-527)
+
+The Designer runs on MiniMax M3 (`MiniMaxAI/MiniMax-M3`) on DeepInfra at Flex, since migration 0039 (D-527). Prices read on 2026-12-06 from DeepInfra's public model list (api.deepinfra.com/models/list), per million tokens: 0.28 input, 0.056 cached input and 1.10 output at Standard; Flex is 0.8 times each, so 0.224, 0.0448 and 0.88. DeepInfra lists no cache-write price, so a cache write is priced at the input rate (O-26). DeepInfra hosts the model itself. Its output cap is 16,384 tokens per response; the Designer needs 16,000.
+
+### The bake-off (2026-12-06)
+
+Four models got the same design item, "the chat on a phone", with foreman-app's brief. Each ran through the real OpenCode image path (OpenCode 1.19.5) with production's config, permissions and instructions, at Standard. Each run had 80 turns, 30 minutes, 2 USD and 16,000 output tokens per response. Costs are at list price, at Standard. The bake-off spent about 2.67 USD in all.
+
+| Model                                       | Options | Turns      | Minutes       | Cost (USD)            |
+| ------------------------------------------- | ------- | ---------- | ------------- | --------------------- |
+| `MiniMaxAI/MiniMax-M3`                      | 3       | 80         | 11.1          | 0.1949                |
+| `Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo` | 3       | 16         | 2.9           | 0.0376                |
+| `zai-org/GLM-5.3`, three attempts           | 0       | 10, 13, 17 | 2.8, 4.1, 7.2 | 0.1346, 0.199, 0.2697 |
+| `moonshotai/Kimi-K2.7-Code`, two attempts   | 0       | 25, 17     | 8.0, 11.2     | 0.875, 0.9523         |
+
+- MiniMax M3 ended at the bake-off's limit of 80 turns: on step 80 OpenCode took the tools away and the model wrote its final answer. The bot file allows 100. Each page had the plan comment, light and dark phones and component marks; dark was a separate frame, not the phone's setting. 16 of its tool calls were refused by the permissions. Almost all its input was cached: 2.65 million of 2.70 million tokens.
+- Qwen3 Coder's pages had no dark version and no plan comment, and one page was 407 px wide on the 375 px phone.
+- GLM 5.3's reasoning used the whole output limit before a complete tool call, at 16,000 tokens and again at 32,000. DeepInfra's list shows a discount of 0.375 for it, which the costs above do not use.
+- Kimi K2.7 Code is deprecated on DeepInfra since 2026-09-29. Requests to it were answered by Kimi K3 and billed at Kimi K3's price (2.85 input, 0.285 cached input, 14.25 output), about 4.2 times Kimi K2.7's. Its runs are priced at that rate. Both ended the way GLM's did.
+- No run tried `git commit` or `git push` (D-526).
+- Didi judged the options blind and picked MiniMax M3 on 2026-12-06: "A by a long shot". Didi chose Flex the same day.
+
+### What a Designer run costs
+
+The MiniMax M3 run above, at Flex: 48,114 x 0.224 + 2,649,600 x 0.0448 + 30,059 x 0.88, per million, is about 0.156. The Qwen3 Coder run at Flex is about 0.030, so a run of this size costs about 5 times as much. Section 3's workload counts only Developer and QA runs, so the Designer is not in the monthly totals. Each 100 Designer runs of this size add about 16 at Flex.
+
+## 10. Caveats
 
 - **Cost per finished task is what counts**, not price per token. A cheaper model that needs more fix rounds, fails QA more often or escalates more can cost more per finished item. The scorecard measures this (ADR 0114 section 3).
 - **Cache hit rates drive the totals.** Most input is cached in the workload model. With worse cache hit rates, Qwen3 Coder could cost about 180 a quiet month instead of about 80. Prompt caching is required (D-185), and each run records cached and uncached tokens.

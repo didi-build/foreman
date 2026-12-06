@@ -1,5 +1,5 @@
 // Test support for model routing (ADR 0114): the routing settings migrations 0005, 0019, 0024, 0025,
-// 0026, 0027, 0029 and 0038 seed, each earlier state as its own constant, the task types in
+// 0026, 0027, 0029, 0038 and 0039 seed, each earlier state as its own constant, the task types in
 // contracts/task-types.yaml and the bot files, and the route columns of a run on an Anthropic
 // route. Tests only. Tests seed the SEEDED_* settings; test/db/runs.test.ts and
 // test/db/schema.test.ts check they equal a migrated store, and test/contracts-task-types.test.ts
@@ -11,7 +11,7 @@ import type { TaskTypes } from "./task-types.ts";
 
 const SONNET = "claude-sonnet-5-5";
 const OPUS = "claude-opus-5-5";
-/** The Developer's and Designer's model since migration 0024 (D-421). */
+/** The Developer's model since migration 0024 (D-421); the Designer's from 0024 to 0039. */
 export const QWEN_CODER = "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo";
 /** QA's review and the Council's model since migration 0026 (D-425); Triage's until 0029. */
 export const DEEPSEEK_PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
@@ -20,6 +20,8 @@ export const DEEPSEEK_FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 export const KIMI = "moonshotai/Kimi-K2.6";
 /** QA's visual comparison's model since migration 0038 (D-525). */
 export const NEMOTRON = "nvidia/NVIDIA-Nemotron-3.5-Super-VL";
+/** The Designer's model since migration 0039 (D-527). */
+export const MINIMAX = "MiniMaxAI/MiniMax-M3";
 
 const anthropic = (model: string) => ({
   candidates: [{ provider: "anthropic", model, tier: "standard" }],
@@ -148,11 +150,9 @@ export const TRIAGE_SONNET_ROUTING_POLICY = {
 /**
  * The routing policy as migration 0038 leaves it (D-525): QA's visual comparison gets its first
  * route, Nemotron 3.5 Super VL on DeepInfra at Standard, waiting on a capacity end. The Council's
- * visual call still has no route, and every other entry is as 0029 left it. This is what a
- * migrated store holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts
- * check it is equal.
+ * visual call still has no route, and every other entry is as 0029 left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const QA_VISUAL_ROUTING_POLICY = {
   ...TRIAGE_SONNET_ROUTING_POLICY,
   version: "2026-12-05.1",
   taskTypes: {
@@ -161,6 +161,21 @@ export const SEEDED_ROUTING_POLICY = {
       candidates: [{ provider: "deepinfra", model: NEMOTRON, tier: "standard" }],
       onCapacity: "wait",
     },
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0039 leaves it (D-527): the Designer moves to MiniMax M3 on
+ * DeepInfra Flex; every other entry is as 0038 left it, the Developer still on Qwen3 Coder. This is
+ * what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...QA_VISUAL_ROUTING_POLICY,
+  version: "2026-12-06.1",
+  taskTypes: {
+    ...QA_VISUAL_ROUTING_POLICY.taskTypes,
+    designer: deepInfraFlex(MINIMAX),
   },
 } satisfies Json;
 
@@ -302,12 +317,42 @@ export const NEMOTRON_ENTRY = {
 
 /**
  * The model catalog as migration 0038 leaves it (D-525): Nemotron 3.5 Super VL added, a new
- * version. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * version.
+ */
+export const NEMOTRON_MODEL_CATALOG = {
+  version: "2026-12-05.1",
+  models: { ...WEEKLY_TEST_MODEL_CATALOG.models, [NEMOTRON]: NEMOTRON_ENTRY },
+} satisfies Json;
+
+/**
+ * MiniMax M3's catalog entry from migration 0039 (D-527): DeepInfra's prices from its public model
+ * list, read on 2026-12-06 (0.28 input, 0.056 cached input, 1.10 output per million), with Flex at
+ * 0.8 times Standard and no cache-write price, and the output cap of 16,384 tokens the catalog
+ * records for DeepInfra.
+ */
+export const MINIMAX_ENTRY = {
+  provider: "deepinfra",
+  family: "minimax",
+  tiers: ["standard", "flex"],
+  pricePerMTok: {
+    standard: { input: 0.28, cachedInput: 0.056, output: 1.1 },
+    flex: { input: 0.224, cachedInput: 0.0448, output: 0.88 },
+  },
+  maxOutputTokens: 16384,
+  resold: false,
+  priceSource:
+    "DeepInfra public model list (api.deepinfra.com/models/list): input and output prices, the cached input rate and the Flex rate",
+  priceReadOn: "2026-12-06",
+};
+
+/**
+ * The model catalog as migration 0039 leaves it (D-527): MiniMax M3 added, a new version. This is
+ * what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
  * test/db/schema.test.ts check it is equal.
  */
 export const SEEDED_MODEL_CATALOG = {
-  version: "2026-12-05.1",
-  models: { ...WEEKLY_TEST_MODEL_CATALOG.models, [NEMOTRON]: NEMOTRON_ENTRY },
+  version: "2026-12-06.1",
+  models: { ...NEMOTRON_MODEL_CATALOG.models, [MINIMAX]: MINIMAX_ENTRY },
 } satisfies Json;
 
 /** The `model_eval` setting migration 0027 seeds (D-204, D-429, D-433). */
@@ -353,8 +398,8 @@ export const SEEDED_OUTPUT_TOKEN_NEEDS = {
 } satisfies Json;
 
 /**
- * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029 and 0038
- * leave them.
+ * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029, 0038 and
+ * 0039 leave them.
  */
 export async function seedRoutingSettings(store: StoreOps, at: Date): Promise<void> {
   for (const [key, value] of [
@@ -459,6 +504,11 @@ export function qwenCoderRunPrice(): RunPrice {
 /** The price a run on DeepSeek V4 Pro records (migration 0026): Standard and Flex. */
 export function deepSeekProRunPrice(): RunPrice {
   return deepInfraRunPrice(DEEPSEEK_PRO_ENTRY);
+}
+
+/** The price a run on MiniMax M3 records (migration 0039): Standard and Flex. */
+export function miniMaxRunPrice(): RunPrice {
+  return deepInfraRunPrice(MINIMAX_ENTRY);
 }
 
 /** The price a run on Nemotron 3.5 Super VL records (migration 0038): Standard only. */
