@@ -175,7 +175,7 @@ describe("regions from an option page's markers (D-255)", () => {
     });
   });
 
-  it("refuses a bad name, an element with no box, and a component variant marked twice", () => {
+  it("refuses a bad name and a component with no visible box", () => {
     expect(
       optionRegions([marked("Not A Name", undefined, [0, 0, 10, 10])], page),
     ).toEqual({
@@ -184,15 +184,64 @@ describe("regions from an option page's markers (D-255)", () => {
     expect(optionRegions([marked("hidden", undefined, [5, 5, 0, 0])], page)).toEqual({
       problem: expect.stringContaining("hidden has no visible box"),
     });
+    // A bad name on a later copy is still refused.
     expect(
       optionRegions(
         [
           marked("b", "Primary", [0, 0, 10, 10]),
-          marked("b", "Primary", [0, 20, 10, 10]),
+          marked("b", "Not A Name!", [0, 20, 10, 10]),
         ],
         page,
       ),
-    ).toEqual({ problem: expect.stringContaining("variant Primary twice") });
+    ).toEqual({ problem: expect.stringContaining("not a gallery name") });
+  });
+
+  it("keeps the first visible copy of a component and variant marked more than once (D-533)", () => {
+    // A conversation shows the same message component many times.
+    expect(
+      optionRegions(
+        [
+          marked("message-bubble", "council", [0, 0, 300, 40]),
+          marked("message-bubble", "didi", [0, 50, 300, 40]),
+          marked("message-bubble", "council", [0, 100, 300, 40]),
+          marked("message-bubble", "council", [0, 150, 300, 0]),
+        ],
+        page,
+      ),
+    ).toEqual({
+      regions: [
+        {
+          component: "message-bubble",
+          variant: "council",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 40,
+        },
+        {
+          component: "message-bubble",
+          variant: "didi",
+          x: 0,
+          y: 50,
+          width: 300,
+          height: 40,
+        },
+      ],
+    });
+    // A hidden first copy is passed over for a visible later one.
+    expect(
+      optionRegions(
+        [
+          marked("card", undefined, [0, 0, 0, 0]),
+          marked("card", undefined, [0, 20, 50, 30]),
+        ],
+        page,
+      ),
+    ).toEqual({
+      regions: [
+        { component: "card", variant: null, x: 0, y: 20, width: 50, height: 30 },
+      ],
+    });
   });
 });
 
