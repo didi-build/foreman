@@ -19,7 +19,10 @@ import {
   DEEPSEEK_FLASH,
   DEEPSEEK_PRO,
   deepSeekProRunPrice,
+  DESIGNER_MINIMAX_ROUTING_POLICY,
   firstRunPrice,
+  KIMI,
+  kimiRunPrice,
   MINIMAX,
   miniMaxRunPrice,
   NEMOTRON,
@@ -149,7 +152,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038 and 0039, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039 and 0040, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -168,7 +171,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038 and 0
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-12-06.1",
+    policyVersion: "2026-12-07.1",
     catalogVersion: "2026-12-06.1",
   };
 
@@ -266,8 +269,6 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038 and 0
   it.each([
     ["developer", "developer:close"],
     ["designer", "designer:close"],
-    // Back on the entry 0005 seeded since 0029 (D-451).
-    ["triage", "triage"],
   ] as const)(
     "routes %s (%s) to Claude Sonnet 5.5 on Anthropic at Standard",
     (role, taskType) => {
@@ -283,6 +284,47 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038 and 0
       });
     },
   );
+
+  // Triage since 0040 (D-531), the open model with the most correct Triage answers in the weekly
+  // model test (D-249).
+  it("routes triage (triage) to Kimi K2.6 on DeepInfra at Flex, which passes every hard rule", () => {
+    expect(routed(chooseRoute(seeded("triage", "triage")))).toEqual({
+      taskType: "triage",
+      provider: "deepinfra",
+      model: KIMI,
+      family: "kimi",
+      tier: "flex",
+      ...versions,
+      price: kimiRunPrice(),
+    });
+  });
+
+  it("routed triage (triage) to Claude Sonnet 5.5 at Standard under the policy 0039 left (D-451)", () => {
+    expect(
+      routed(
+        chooseRoute(
+          input({
+            role: "triage",
+            taskType: "triage",
+            settings: {
+              policy: DESIGNER_MINIMAX_ROUTING_POLICY,
+              catalog: SEEDED_MODEL_CATALOG,
+              outputNeeds: SEEDED_OUTPUT_TOKEN_NEEDS,
+            },
+          }),
+        ),
+      ),
+    ).toEqual({
+      taskType: "triage",
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      family: "claude",
+      tier: "standard",
+      ...versions,
+      policyVersion: "2026-12-06.1",
+      price: seededRunPrice("claude-sonnet-5-5"),
+    });
+  });
 
   // QA's visual comparison since 0038 (D-525), the model the vision model test picked (D-249).
   it("routes qa (qa:visual) to Nemotron 3.5 Super VL on DeepInfra at Standard, which passes every hard rule", () => {
