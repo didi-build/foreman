@@ -130,15 +130,18 @@ export interface MarkedElement {
 
 /**
  * The regions an option page marks (D-255), on a page of the given size. Each box is rounded out to
- * whole pixels and kept inside the page. A marker with a bad name, an element with no visible box,
- * or the same component and variant marked twice is a problem, so the step fails.
+ * whole pixels and kept inside the page. A page often shows a component more than once, such as
+ * each message of a conversation, so the first copy of each component and variant with a visible
+ * box is its region and the other copies are left out (D-533). A marker with a bad name, or a
+ * component and variant with no copy that has a visible box, is a problem, so the step fails.
  */
 export function optionRegions(
   marked: readonly MarkedElement[],
   page: { width: number; height: number },
 ): { regions: OptionRegion[] } | { problem: string } {
   const regions: OptionRegion[] = [];
-  const seen = new Set<string>();
+  const kept = new Set<string>();
+  const unseen = new Map<string, string>();
   for (const { attributes, box } of marked) {
     const x0 = Math.max(0, Math.floor(box.x));
     const y0 = Math.max(0, Math.floor(box.y));
@@ -152,19 +155,19 @@ export function optionRegions(
           "a data-component or data-variant marker is not a gallery name (lowercase letters, digits and hyphens for the component)",
       };
     }
-    if (rounded.width < 1 || rounded.height < 1) {
-      return {
-        problem: `the marked component ${region.component} has no visible box on the page`,
-      };
-    }
     const key = `${region.component}\n${region.variant ?? ""}`;
-    if (seen.has(key)) {
-      return {
-        problem: `the page marks component ${region.component}${region.variant === null ? "" : ` variant ${region.variant}`} twice`,
-      };
+    if (kept.has(key)) continue;
+    if (rounded.width < 1 || rounded.height < 1) {
+      unseen.set(key, region.component);
+      continue;
     }
-    seen.add(key);
+    kept.add(key);
+    unseen.delete(key);
     regions.push(region);
+  }
+  const [hidden] = unseen.values();
+  if (hidden !== undefined) {
+    return { problem: `the marked component ${hidden} has no visible box on the page` };
   }
   return { regions };
 }
