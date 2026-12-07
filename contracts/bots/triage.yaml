@@ -23,10 +23,11 @@ task_personas:
 # own token (slice 3b's routes, slice 3c's client). Never for qa:visual or a close run.
 context_tools: [search_decisions, find_similar_items, read_item_history]
 
-# D-185, ADR 0106 section 6.
+# D-185, ADR 0106 section 6. 30 minutes since Triage's first run on Kimi K2.6 took 16 of its 20
+# (D-532), and the same 3 USD.
 limits:
   max_turns: 40
-  max_minutes: 20
+  max_minutes: 30
   max_usd: 3
 
 # ADR 0106 section 3: the model provider and the state API only.

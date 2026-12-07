@@ -66,7 +66,8 @@ export const REHEARSAL_RUN_LIMITS: RoleRunLimits = {
   // QA's review with the browser (D-480, ADR 0119 slice 5e): 80 turns and 30 minutes.
   qa: { maxTurns: 80, maxMinutes: 30, maxUsd: 2 },
   council: { maxTurns: 40, maxMinutes: 20, maxUsd: 3 },
-  triage: { maxTurns: 40, maxMinutes: 20, maxUsd: 3 },
+  // Triage on Kimi K2.6 (D-531, D-532): 30 minutes, after its first run took 16 of 20.
+  triage: { maxTurns: 40, maxMinutes: 30, maxUsd: 3 },
 };
 
 /** Up to 3 Developer agents at once per project (spec section 2). */
