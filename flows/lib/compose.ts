@@ -185,6 +185,11 @@ export interface RunToStart {
    * record. The task file carries it so the wrapper puts the folder back as it was then (D-523).
    */
   approvedOptionCommit?: string;
+  /**
+   * Designer, when the item is in a spec step (Writing spec, from the contracts). The task file
+   * carries it so the wrapper saves only the run's work under design/ (D-535).
+   */
+  specStep?: true;
   /** The Flex capacity bounds from the settings (ADR 0114 section 9). */
   capacity: RunCapacityLimits;
   stateApiToken: string;

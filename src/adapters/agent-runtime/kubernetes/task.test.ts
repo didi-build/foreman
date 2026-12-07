@@ -245,4 +245,24 @@ describe("a Designer task's approved option (unit: task file, D-515)", () => {
       ).toThrow(/^a designer task's approved option commit must be a full commit id$/);
     }
   });
+
+  // D-535: the spec step, so the wrapper saves only the run's work under design/.
+  it("takes the spec step on a Designer task, as true", () => {
+    const task = { ...DESIGNER, specStep: true as const };
+    expect(JSON.parse(check("designer", task))).toEqual(task);
+  });
+
+  it("refuses the spec step on another role, of another value, or on a close run", () => {
+    expect(() => check("developer", { ...DESIGNER, specStep: true })).toThrow(
+      /^only a designer task names the spec step$/,
+    );
+    for (const bad of [false, "true", 1]) {
+      expect(() =>
+        check("designer", { ...DESIGNER, specStep: bad as unknown as true }),
+      ).toThrow(/^a designer task's spec step must be true$/);
+    }
+    expect(() =>
+      check("designer", { ...DESIGNER, mode: "close_pull_request", specStep: true }),
+    ).toThrow(/^a close run has no spec step$/);
+  });
 });

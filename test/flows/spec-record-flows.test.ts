@@ -125,6 +125,8 @@ describe("the spec step after a Designer run (flow: fake adapters, D-503, D-502)
     expect(f.tasksFor.at(-1)?.input).toContain(
       "## The item's state\n\nbuilding_components (Building components).",
     );
+    // The build step is no spec step: the wrapper saves all the run's work (D-535).
+    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
   });
 
   it("records nothing for a spec outside the feature folder, so the report is refused and counted, as before", async () => {

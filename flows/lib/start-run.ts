@@ -46,6 +46,7 @@
 // stall check reports the run. Nothing the agent does can move the item, since the move was never
 // written.
 import { isOptionFolder } from "../../src/core/option-folders.ts";
+import { specStates } from "../../src/core/spec-record.ts";
 import { createBuilderRuns } from "../../src/core/builder-runs.ts";
 import { createCouncil } from "../../src/core/council.ts";
 import {
@@ -322,6 +323,13 @@ export async function startRun(
               ? { approvedOptionCommit: approved.commitSha }
               : {}),
           }
+        : {}),
+      // The Designer's spec step, from the item's state (D-238): the wrapper then saves only the
+      // run's work under design/ (D-535). A close run is no step.
+      ...(input.role === "designer" &&
+      !close &&
+      specStates(deps.contracts).has(node.state)
+        ? { specStep: true as const }
         : {}),
       capacity,
       stateApiToken,

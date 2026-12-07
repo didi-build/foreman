@@ -73,6 +73,13 @@ export interface AgentTaskFile {
    */
   approvedOptionCommit?: string;
   /**
+   * Designer only: set when the run starts with the item in a spec step (Writing spec, from the
+   * contracts). The OpenCode image's wrapper then saves only the run's work under design/, since a
+   * spec pull request changes only files there (D-535, src/agent-images/opencode/save-work.ts). An
+   * image that does not know the field ignores it.
+   */
+  specStep?: true;
+  /**
    * Council and Triage, and QA's visual comparison: the JSON schema of the structured result,
    * from the bot file.
    */
@@ -222,6 +229,13 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
         "a designer task's approved option commit must be a full commit id",
       );
     }
+  }
+  if (task.specStep !== undefined) {
+    if (role !== "designer")
+      throw new Error("only a designer task names the spec step");
+    if (task.specStep !== true)
+      throw new Error("a designer task's spec step must be true");
+    if (task.mode !== undefined) throw new Error("a close run has no spec step");
   }
   if (role === "qa") {
     if (!UUID.test(task.nodeId ?? "")) throw new Error("a QA task needs its node id");

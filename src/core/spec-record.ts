@@ -74,6 +74,18 @@ export interface SpecRecordsOptions {
   github: Pick<GitHubReader, "getPullRequest" | "listChangedPaths" | "listPathCommits">;
 }
 
+/**
+ * The states a Designer run writes the spec in: those whose forward move needs the spec record
+ * (Writing spec, from the contracts). The run start tells the wrapper so (D-535).
+ */
+export function specStates(contracts: Contracts): Set<string> {
+  return new Set(
+    contracts.transitions
+      .filter((m) => !m.escalation && m.guards.includes(SPEC_GUARD))
+      .map((m) => m.from),
+  );
+}
+
 /** The feature folder of an option folder `design/<area>/<feature>/options/<name>`. */
 export function featureFolderOf(optionPath: string): string | null {
   const at = optionPath.lastIndexOf("/options/");
@@ -93,11 +105,7 @@ export function specPathsIn(feature: string, changed: readonly string[]): string
 
 export function createSpecRecords(options: SpecRecordsOptions) {
   const { store, contracts, clock, ids, github } = options;
-  const specStates = new Set(
-    contracts.transitions
-      .filter((m) => !m.escalation && m.guards.includes(SPEC_GUARD))
-      .map((m) => m.from),
-  );
+  const inSpecStep = specStates(contracts);
 
   /** The components the approved option's captured page marks, sorted and unique. */
   async function markedComponents(nodeId: string, option: string): Promise<string[]> {
@@ -119,7 +127,7 @@ export function createSpecRecords(options: SpecRecordsOptions) {
         return { runId, step: "not_designer_success" };
       }
       const node = run.nodeId ? await store.getNode(run.nodeId) : null;
-      if (!node || !specStates.has(node.state)) {
+      if (!node || !inSpecStep.has(node.state)) {
         return { runId, step: "not_writing_spec" };
       }
       if (run.startedAt.getTime() < node.stateSince.getTime()) {

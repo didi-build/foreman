@@ -168,6 +168,22 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     expect(text).toContain(OPTION_MARKERS.variant);
   });
 
+  it("tell the Designer to write Didi's pick into the brief on the spec step, and QA that it is part of the item (D-535)", () => {
+    const bots = readBotFiles();
+    const designer = bots.designer.instructions.replace(/\s+/g, " ");
+    expect(designer).toContain(
+      "When the project has design/BRIEF.md, write Didi's pick into it: each line marked Open that the approved option settles, such as its colours with their hex values and roles or its typefaces and what each is for, becomes Locked with those values and names the option it came from, and each pattern the option settles is added to the brief's patterns. Change nothing else in the brief.",
+    );
+    expect(designer).toContain(
+      "Edit only your item's feature directory under design/, and design/BRIEF.md when you write the spec; never another feature's spec.",
+    );
+    // The wrapper saves only design/ on the spec step, so the brief is always saved with it.
+    expect(designer).toContain("A spec pull request changes only files under design/.");
+    expect(bots.qa.instructions.replace(/\s+/g, " ")).toContain(
+      "Writing Didi's pick into the design brief, design/BRIEF.md, is part of a design item's spec step, never a change beyond the item.",
+    );
+  });
+
   it("tell Triage that one feature's design work is one design item, with its developer counterpart (D-509)", () => {
     const text = readBotFiles().triage.instructions.replace(/\s+/g, " ");
     expect(text).toContain(

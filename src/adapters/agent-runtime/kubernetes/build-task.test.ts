@@ -176,6 +176,27 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
     ).not.toHaveProperty("approvedOptionCommit");
   });
 
+  it("gives a Designer task the spec step, and never a close run or another role (D-535)", () => {
+    const base = parts();
+    const designer = { ...base.run, bot: "designer", taskType: "designer" };
+    const spec = { specStep: true as const };
+    expect(buildKubernetesTask(parts({ run: designer, ...spec })).task.specStep).toBe(
+      true,
+    );
+    expect(buildKubernetesTask(parts({ run: designer })).task).not.toHaveProperty(
+      "specStep",
+    );
+    expect(
+      buildKubernetesTask(
+        parts({
+          run: { ...designer, taskType: "designer:close", prNumber: 7 },
+          ...spec,
+        }),
+      ).task,
+    ).not.toHaveProperty("specStep");
+    expect(buildKubernetesTask(parts(spec)).task).not.toHaveProperty("specStep");
+  });
+
   it("passes the bot file's context tools into the task, never into a close run's (ADR 0119 slice 3c)", () => {
     const base = parts();
     const withTools = parts({

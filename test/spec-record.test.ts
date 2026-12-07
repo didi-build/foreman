@@ -11,10 +11,11 @@ import {
   createSpecRecords,
   featureFolderOf,
   specPathsIn,
+  specStates,
 } from "../src/core/spec-record.ts";
 import type { Run } from "../src/core/store.ts";
 import { optionScreenshotPayload } from "../src/core/visual-comparison.ts";
-import { createReconcileFixture, HEAD, REPO } from "./reconcile-fixture.ts";
+import { createReconcileFixture, HEAD, machine2, REPO } from "./reconcile-fixture.ts";
 
 const FEATURE = "design/gallery/how-it-works";
 const SPEC = `${FEATURE}/spec.md`;
@@ -278,6 +279,12 @@ describe("the runner's record of the Designer's spec (unit: D-503)", () => {
       runId: unapproved.run.id,
       step: "no_approved_option",
     });
+  });
+});
+
+describe("the spec step's states (unit: D-535)", () => {
+  it("is Writing spec alone in the real contracts: the state whose move needs the spec record", () => {
+    expect([...specStates(machine2())]).toEqual(["writing_spec"]);
   });
 });
 

@@ -2,15 +2,16 @@
 // refuse a checkout that would load repository code into OpenCode, write the per-run config,
 // run the pinned binary once, enforce the dollar cap and the turn limit from its events, and,
 // once OpenCode has ended with success, commit and push the work a Designer run left uncommitted
-// or unpushed (./save-work.ts, D-526), remove the option folders Didi did not pick from a
-// Designer run whose task names the approved one (./unpicked-options.ts, D-515), format the files
-// the run changed with the project's Prettier and push that (./format-changes.ts, D-507), put the
-// approved option's folder back as Didi approved it (./approved-option.ts, D-523), then
-// open or reuse the run's PR and post its docs note from the final message (./finish.ts, N-44,
-// D-235). It prints one result line. Any failure before or around OpenCode is still one result
-// line with status `error`, so the runner always reads an end. Nothing is written before the
-// settings and the task are read. Prompts, keys and tokens are never logged: the result line is
-// the only output, with every credential value removed.
+// or unpushed, only under design/ on the spec step (./save-work.ts, D-526, D-535), remove the
+// option folders Didi did not pick from a Designer run whose task names the approved one
+// (./unpicked-options.ts, D-515), format the files the run changed with the project's Prettier
+// and push that (./format-changes.ts, D-507), put the approved option's folder back as Didi
+// approved it (./approved-option.ts, D-523), then open or reuse the run's PR and post its docs
+// note from the final message (./finish.ts, N-44, D-235). It prints one result line. Any failure
+// before or around OpenCode is still one result line with status `error`, so the runner always
+// reads an end. Nothing is written before the settings and the task are read. Prompts, keys and
+// tokens are never logged: the result line is the only output, with every credential value
+// removed.
 //
 // A task that lists context tools (ADR 0119 slice 3c) gets the local MCP server `foreman` in its
 // config: OpenCode starts ./context-mcp.ts with this Node and the listed tools, and the server
@@ -204,6 +205,8 @@ export async function runOpenCodeImage(
               branch,
               startSha,
               env,
+              // On the spec step only design/ is saved (D-535).
+              ...(task.specStep === true ? { specStep: true } : {}),
             }).catch(() => undefined);
           }
           // The removal next, so the pull request is in the shape the merge needs whatever the

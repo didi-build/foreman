@@ -87,6 +87,8 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
     // and puts it back as it was at the commit the approval captured (D-523).
     expect(f.tasksFor.at(-1)?.approvedOptionFolder).toBe(path);
     expect(f.tasksFor.at(-1)?.approvedOptionCommit).toBe("c".repeat(40));
+    // The spec step, from the item's state: the wrapper saves only design/ (D-535).
+    expect(f.tasksFor.at(-1)?.specStep).toBe(true);
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",
@@ -136,6 +138,8 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
       },
     ]);
     expect((await f.store.getNode(node.id))?.state).toBe("in_design_exploration");
+    // Back to exploring: no spec step (D-535).
+    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
   });
 
   it("drops blank option rows and the spaces around a name", async () => {
