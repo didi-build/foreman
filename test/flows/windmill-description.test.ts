@@ -392,11 +392,12 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         ["ideaId", "string", true],
       ],
       // D-501: the approval page's own fields; its two choices are written out as unions. D-511:
-      // the request is picked from a list of Didi's open requests.
+      // the request is picked from a list of Didi's open requests. D-534: the options from a list
+      // of that request's own.
       [ANSWER_REQUEST_FLOW_PATH]: [
         ["gateRequestId", "DynSelect_openRequests", false],
         ["decision", '"Approve" | "Request changes" | "Reject"', false],
-        ["options", "string[]", true],
+        ["options", "DynMultiselect_requestOptions", true],
         ["feedback", "string", true],
         ["smallTweak", '"" | "Yes, a small tweak" | "No, not a small tweak"', true],
       ],
@@ -455,20 +456,31 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
     },
   );
 
-  it("exports, for each list a form's field is typed as, the string type and the function that fills it (D-511, D-519)", () => {
-    // Windmill's parser reads a parameter typed `DynSelect_<name>` as a list, and its form runs
-    // the exported function `<name>` of the same script to fill it (its source, dynamic select).
-    const lists = description.flows.flatMap((flow) =>
-      mainOf(flow.entry)
-        .fields.map(([, type]) => /^DynSelect_(\w+)$/.exec(type)?.[1])
-        .filter((name): name is string => name !== undefined)
-        .map((name) => [flow.entry, name] as const),
-    );
-    expect(lists).toEqual([
-      ["flows/cancel-item.ts", "cancellableItems"],
-      ["flows/answer-request.ts", "openRequests"],
+  it("exports, for each list a form's field is typed as, the type and the function that fills it (D-511, D-519, D-534)", () => {
+    // Windmill's parser reads a parameter typed `DynSelect_<name>` as a list to pick one row from,
+    // and `DynMultiselect_<name>` as one to pick several from, and its form runs the exported
+    // function `<name>` of the same script to fill it (its source, dynamic select). The function's
+    // parameters get the form's values of the fields they are named after, so each one must name
+    // another of the form's fields.
+    const lists = description.flows.flatMap((flow) => {
+      const { fields } = mainOf(flow.entry);
+      return fields
+        .map(([, type]) => /^(DynSelect|DynMultiselect)_(\w+)$/.exec(type))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => ({
+          entry: flow.entry,
+          kind: m[1] as string,
+          name: m[2] as string,
+          fieldNames: fields.map(([field]) => field),
+        }));
+    });
+    expect(lists.map(({ entry, kind, name }) => [entry, kind, name])).toEqual([
+      ["flows/cancel-item.ts", "DynSelect", "cancellableItems"],
+      ["flows/answer-request.ts", "DynSelect", "openRequests"],
+      ["flows/answer-request.ts", "DynMultiselect", "requestOptions"],
     ]);
-    for (const [entry, name] of lists) {
+    const read = new Map<string, string[]>();
+    for (const { entry, kind, name, fieldNames } of lists) {
       const source = ts.createSourceFile(
         entry,
         readFileSync(entry, "utf8"),
@@ -481,17 +493,29 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
         ) ?? false;
       const alias = source.statements.find(
         (s): s is ts.TypeAliasDeclaration =>
-          ts.isTypeAliasDeclaration(s) && s.name.text === `DynSelect_${name}`,
+          ts.isTypeAliasDeclaration(s) && s.name.text === `${kind}_${name}`,
       );
       expect(alias && exported(alias), entry).toBe(true);
-      expect(alias?.type.getText(source)).toBe("string");
+      expect(alias?.type.getText(source)).toBe(
+        kind === "DynSelect" ? "string" : "string[]",
+      );
       const fill = source.statements.find(
         (s): s is ts.FunctionDeclaration =>
           ts.isFunctionDeclaration(s) && s.name?.text === name,
       );
       expect(fill && exported(fill), entry).toBe(true);
-      expect(fill?.parameters).toHaveLength(0);
+      const parameters = (fill?.parameters ?? []).map((p) => p.name.getText(source));
+      for (const parameter of parameters) {
+        expect(fieldNames, `${entry} ${name}`).toContain(parameter);
+      }
+      read.set(name, parameters);
     }
+    // The two request lists read nothing; the Options list reads the chosen request.
+    expect(Object.fromEntries(read)).toEqual({
+      cancellableItems: [],
+      openRequests: [],
+      requestOptions: ["gateRequestId"],
+    });
   });
 
   it("names Didi's six forms, each a called entry no service or schedule starts (D-376, D-383, O-163, D-501)", () => {

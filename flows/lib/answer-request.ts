@@ -81,6 +81,24 @@ export async function openRequestChoices(deps: FlowDeps): Promise<OpenRequestCho
     .map(({ gate, label }) => ({ value: gate.id, label }));
 }
 
+/**
+ * The chosen request's own option names, for the form's Options list (D-534): Windmill runs it
+ * again with the request field's value each time that field changes. Read only. Empty while no
+ * request is chosen, and for an id that is no request, a request that is not Didi's or no longer
+ * open, or one that lists no options. Each row's value and label are the option's name, which is
+ * what the answer names.
+ */
+export async function requestOptionChoices(
+  deps: FlowDeps,
+  gateRequestId: string | null | undefined,
+): Promise<OpenRequestChoice[]> {
+  const id = (gateRequestId ?? "").trim();
+  if (!UUID.test(id)) return [];
+  const gate = await deps.store.getGateRequest(id);
+  if (!gate || gate.status !== "open" || gate.owner !== "didi") return [];
+  return requestOptions(gate).map((name) => ({ value: name, label: name }));
+}
+
 /** "16 min", "3 h", "2 d": how long a request has waited, in its largest whole unit. */
 function waited(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;

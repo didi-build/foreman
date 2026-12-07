@@ -10,6 +10,7 @@ import { run as answerRequest } from "../../flows/answer-request.ts";
 import {
   MAX_REQUEST_CHOICES,
   openRequestChoices,
+  requestOptionChoices,
   type AnswerRequestFields,
 } from "../../flows/lib/answer-request.ts";
 import { visualAnswerPass } from "../../flows/lib/live-passes.ts";
@@ -350,5 +351,62 @@ describe("the form's list of Didi's open requests (flow: fake adapters, D-511)",
       });
     }
     expect(await openRequestChoices(f.deps)).toHaveLength(MAX_REQUEST_CHOICES);
+  });
+});
+
+describe("the form's list of the chosen request's options (flow: fake adapters, D-534)", () => {
+  it("lists the chosen request's own option names, each row named and valued by the name the answer takes", async () => {
+    const { f, gate, form } = await waiting();
+    const choices = await requestOptionChoices(f.deps, gate.id);
+    expect(choices).toEqual([
+      { value: "a", label: "a" },
+      { value: "b", label: "b" },
+      { value: "c", label: "c" },
+    ]);
+    // The picked rows' values are what the form sends, and the answer records them as before.
+    expect(
+      await answerRequest(f.deps, form({ options: [choices[1]?.value ?? ""] })),
+    ).toMatchObject({ outcome: "recorded" });
+  });
+
+  it("takes the id with the spaces a copy can bring", async () => {
+    const { f, gate } = await waiting();
+    expect(await requestOptionChoices(f.deps, ` ${gate.id}\n`)).toHaveLength(3);
+  });
+
+  it.each([
+    ["no request chosen yet", undefined],
+    ["an empty field", ""],
+    ["text that is not an id", "not-a-request-id"],
+    ["an id that is no request", "60000000-0000-4000-8000-000000000999"],
+  ])("lists nothing for %s", async (_case, gateRequestId) => {
+    const { f } = await waiting();
+    expect(await requestOptionChoices(f.deps, gateRequestId)).toEqual([]);
+  });
+
+  it("lists nothing for a request that is not Didi's, no longer open, or lists no options", async () => {
+    const { f, node, gate, form } = await waiting();
+    const councils = await f.openGate(node.id, `council-question:${node.id}`, {
+      kind: "council_question",
+      owner: "council",
+      payload: { options: ["a", "b"] },
+    });
+    expect(await requestOptionChoices(f.deps, councils.id)).toEqual([]);
+    const escalation = await f.openGate(node.id, `escalation:${node.id}`, {
+      kind: "escalation",
+      owner: "didi",
+    });
+    expect(await requestOptionChoices(f.deps, escalation.id)).toEqual([]);
+    expect(await answerRequest(f.deps, form({ options: ["a"] }))).toMatchObject({
+      outcome: "recorded",
+    });
+    expect(await requestOptionChoices(f.deps, gate.id)).toEqual([]);
+  });
+
+  it("writes nothing", async () => {
+    const { f, node, gate } = await waiting();
+    const before = await f.footprint(node.id);
+    await requestOptionChoices(f.deps, gate.id);
+    expect(await f.footprint(node.id)).toBe(before);
   });
 });
