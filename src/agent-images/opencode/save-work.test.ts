@@ -95,14 +95,16 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const save = (gitRunner?: GitRunner, start: string = startSha) =>
+const save = (gitRunner?: GitRunner, start: string = startSha, specStep = false) =>
   saveRunWork({
     workDir: work,
     branch: BRANCH,
     startSha: start,
     env: RUN_ENV,
     ...(gitRunner ? { git: gitRunner } : {}),
+    ...(specStep ? { specStep: true } : {}),
   });
+const saveSpecStep = (gitRunner?: GitRunner) => save(gitRunner, startSha, true);
 
 describe("saveRunWork (integration with real git, D-526)", () => {
   it("commits everything the model left uncommitted and pushes the run's branch to GitHub", async () => {
@@ -210,6 +212,86 @@ describe("saveRunWork (integration with real git, D-526)", () => {
     expect(await save(failing("push"))).toEqual({
       saved: false,
       reason: "push_failed",
+    });
+    expect(remoteBranch()).toBeNull();
+  });
+});
+
+describe("saveRunWork on the spec step (integration with real git, D-535)", () => {
+  it("commits only what the model left under design/, and leaves every other file uncommitted", async () => {
+    // As the chat item's spec run left it (2026-12-07): the spec and the brief, with half-built
+    // component files beside them.
+    write(work, {
+      "design/chat/spec.md": "# Spec, written\n",
+      "design/BRIEF.md": "# Brief, with the pick\n",
+      "components/message-bubble/MessageBubble.tsx": "export {};\n",
+      "components/question/Question.css": ".q {}\n",
+    });
+    rmSync(join(work, "README.md"));
+
+    expect(await saveSpecStep()).toEqual({ saved: true, committed: true });
+    expect(remoteBranch()).toBe(modelGit(work, "rev-parse", "HEAD"));
+    expect(remoteFiles()).toEqual([
+      ".gitignore",
+      "README.md",
+      "design/BRIEF.md",
+      "design/chat/spec.md",
+    ]);
+    expect(remoteGit("show", `${BRANCH}:design/chat/spec.md`)).toBe("# Spec, written");
+    expect(remoteGit("log", "-1", "--format=%s", BRANCH)).toBe(SAVE_COMMIT_MESSAGE);
+    expect(remoteGit("rev-parse", `${BRANCH}~1`)).toBe(startSha);
+    // The rest is still in the work folder, uncommitted, and nothing is staged.
+    expect(modelGit(work, "diff", "--cached", "--name-only")).toBe("");
+    expect(
+      modelGit(work, "status", "--porcelain", "--untracked-files=all")
+        .split("\n")
+        .sort(),
+    ).toEqual([
+      "?? components/message-bubble/MessageBubble.tsx",
+      "?? components/question/Question.css",
+      "D README.md",
+    ]);
+  });
+
+  it("unstages what the model staged outside design/, so no later commit holds it", async () => {
+    write(work, {
+      "design/chat/spec.md": "# Spec, written\n",
+      "components/plan-card/PlanCard.css": ".card {}\n",
+    });
+    modelGit(work, "add", "-A");
+
+    expect(await saveSpecStep()).toEqual({ saved: true, committed: true });
+    expect(remoteFiles()).toEqual([".gitignore", "README.md", "design/chat/spec.md"]);
+    expect(modelGit(work, "diff", "--cached", "--name-only")).toBe("");
+  });
+
+  it("commits nothing when the model left work only outside design/, and unstages it", async () => {
+    write(work, { "components/plan-card/PlanCard.css": ".card {}\n" });
+    modelGit(work, "add", "-A");
+
+    expect(await saveSpecStep()).toEqual({ saved: false, reason: "nothing_to_save" });
+    expect(remoteBranch()).toBeNull();
+    expect(modelGit(work, "diff", "--cached", "--name-only")).toBe("");
+  });
+
+  it("still pushes the model's own commits, as on any run", async () => {
+    write(work, { "design/chat/spec.md": "# Spec, written\n" });
+    modelGit(work, "add", "-A");
+    modelGit(work, "commit", "--quiet", "-m", "Write the chat spec");
+    const modelHead = modelGit(work, "rev-parse", "HEAD");
+
+    expect(await saveSpecStep()).toEqual({ saved: true, committed: false });
+    expect(remoteBranch()).toBe(modelHead);
+  });
+
+  it("reports an unstage that fails, by name, and commits nothing", async () => {
+    write(work, { "design/chat/spec.md": "# Spec, written\n" });
+    const failing: GitRunner = async (args, options) =>
+      args[0] === "reset" ? { code: 1, stdout: "" } : execGit(args, options);
+
+    expect(await saveSpecStep(failing)).toEqual({
+      saved: false,
+      reason: "unstage_failed",
     });
     expect(remoteBranch()).toBeNull();
   });

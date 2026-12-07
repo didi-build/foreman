@@ -40,11 +40,12 @@ export interface FinishContext {
   docsLookupHosts?: readonly string[];
   /**
    * Runs once the report is read and is not the stopped form, before the pull request is opened:
-   * on a Designer run, the work the model left uncommitted or unpushed committed and pushed
-   * (./save-work.ts, D-526), then, past Didi's pick, the option folders Didi did not pick removed
-   * (./unpicked-options.ts, D-515), then the run's changed files formatted with the project's
-   * Prettier (./format-changes.ts, D-507), then, last, the approved option's folder put back as
-   * Didi approved it (./approved-option.ts, D-523). It never fails the run.
+   * on a Designer run, the work the model left uncommitted or unpushed committed and pushed,
+   * only under design/ on the spec step (./save-work.ts, D-526, D-535), then, past Didi's pick,
+   * the option folders Didi did not pick removed (./unpicked-options.ts, D-515), then the run's
+   * changed files formatted with the project's Prettier (./format-changes.ts, D-507), then,
+   * last, the approved option's folder put back as Didi approved it (./approved-option.ts,
+   * D-523). It never fails the run.
    */
   beforePullRequest?: () => Promise<unknown>;
   fetchImpl?: typeof fetch;

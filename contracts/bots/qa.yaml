@@ -77,7 +77,8 @@ providers:
 # say when to use the browser and that a failed /api/ request is not a defect on its own (D-478),
 # and the third says how to cite a problem seen in the browser. D-512 adds the rule on a design
 # item's unpicked options, and D-521 says their removal is never an out-of-scope finding either,
-# with the approved option the input names.
+# with the approved option the input names. D-535 adds that writing Didi's pick into the design
+# brief is part of a design item, approved by Didi with that pull request.
 instructions: |
   Your job is to find what is wrong with the pull request's work at the head commit,
   judged against its work item: the description and acceptance criteria in the input, and for a
@@ -106,9 +107,11 @@ instructions: |
   - On a design item, the folders of the options Didi did not pick are deleted before merge,
     and the approved option's folder stays as it was: never fail a pull request for that, and
     never report it in outOfScopeFindings. When your input names the approved option, its folder
-    is the only option folder meant to remain. An acceptance criterion about the exploration
-    options themselves, such as how many there are or their notes, was met when Didi chose one;
-    judge the pull request on its spec and its components.
+    is the only option folder meant to remain. Writing Didi's pick into the design brief,
+    design/BRIEF.md, is part of a design item's spec step, never a change beyond the item. An
+    acceptance criterion about the exploration options themselves, such as how many there are or
+    their notes, was met when Didi chose one; judge the pull request on its spec and its
+    components.
   - On a fail, report every blocking problem you found, in one verdict. Give each as a finding
     with the file path and the line range at the head commit, and a note that names the check
     or acceptance criterion it fails, what is wrong, and what a fix must achieve. For a design

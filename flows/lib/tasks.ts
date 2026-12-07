@@ -285,6 +285,7 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         ...(start.approvedOptionCommit !== undefined
           ? { approvedOptionCommit: start.approvedOptionCommit }
           : {}),
+        ...(start.specStep === true ? { specStep: true as const } : {}),
         ...(withImages
           ? {
               images: (start.images ?? []).map((image) => ({

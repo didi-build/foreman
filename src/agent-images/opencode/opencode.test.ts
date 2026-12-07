@@ -2307,6 +2307,33 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
         expect(github.pulls).toHaveLength(1);
       });
+
+      it("on the spec step, tells the save to keep to design/, and never on another task (D-535)", async () => {
+        gitWork();
+        env.FOREMAN_ROLE = "designer";
+        writeTask("scenario=success", {
+          approvedOptionFolder: APPROVED,
+          specStep: true,
+        });
+        const spec = await runSteps();
+        expect(spec.code).toBe(0);
+        expect(spec.steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
+        expect(spec.steps[0]?.options).toMatchObject({ specStep: true });
+
+        env.TMPDIR = join(dir, "tmp-2");
+        mkdirSync(env.TMPDIR);
+        writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+        const build = await runSteps();
+        expect(build.steps[0]?.options).not.toHaveProperty("specStep");
+      });
+
+      it("refuses a Developer task that names the spec step before OpenCode starts", async () => {
+        writeTask("scenario=success", { specStep: true });
+        const { result, steps } = await runSteps();
+        expect(result?.status).toBe("error");
+        expect(steps).toEqual([]);
+        expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
+      });
     });
   });
 
