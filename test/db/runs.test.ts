@@ -15,6 +15,8 @@ import {
   DEEPSEEK_PRO,
   deepSeekProRunPrice,
   FIRST_APPROVED_PROVIDERS,
+  KIMI,
+  kimiRunPrice,
   MINIMAX,
   miniMaxRunPrice,
   QWEN_CODER,
@@ -22,7 +24,6 @@ import {
   SEEDED_MODEL_CATALOG,
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
-  seededRunPrice,
   TEST_TASK_TYPES,
 } from "../../src/core/routing-testing.ts";
 import {
@@ -364,7 +365,8 @@ describe.skipIf(!adminUrl)(
           serviceTierRequested: "flex",
           // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
           // set QA independence to family (D-451, D-452), 0038 routed QA's visual comparison
-          // (D-525), and 0039 moved the Designer (D-527), each with the policy's version.
+          // (D-525), 0039 moved the Designer (D-527) and 0040 Triage (D-531), each with the
+          // policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -441,8 +443,8 @@ describe.skipIf(!adminUrl)(
           modelFamily: "deepseek",
           serviceTierRequested: "flex",
           // 0029 has since moved Triage back and set QA independence to family (D-451, D-452),
-          // 0038 routed QA's visual comparison (D-525) and 0039 moved the Designer (D-527), each
-          // with the policy's version.
+          // 0038 routed QA's visual comparison (D-525), 0039 moved the Designer (D-527) and 0040
+          // Triage (D-531), each with the policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -470,24 +472,20 @@ describe.skipIf(!adminUrl)(
       },
     );
 
-    it("routes a triage run to Claude Sonnet 5.5 on Anthropic at Standard and prices its end at the Standard price (migration 0029, D-451)", async () => {
+    it("routes a triage run to Kimi K2.6 on DeepInfra Flex and prices its Flex end at the Flex price (migration 0040, D-531)", async () => {
       const nodeId = await item(await project());
       const result = await runs.dispatch(request(nodeId, "triage"), credential());
       if (!result.admitted) throw new Error(result.reason);
       expect(await store.getRun(result.run.id)).toMatchObject({
-        model: "claude-sonnet-5-5",
+        model: KIMI,
         taskType: "triage",
-        provider: "anthropic",
-        modelFamily: "claude",
-        serviceTierRequested: "standard",
-        // 0038 has since routed QA's visual comparison (D-525) and 0039 moved the Designer
-        // (D-527), each with the policy's version.
+        provider: "deepinfra",
+        modelFamily: "kimi",
+        serviceTierRequested: "flex",
         routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
         modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
       });
-      expect((await store.getRun(result.run.id))?.modelPrice).toEqual(
-        seededRunPrice("claude-sonnet-5-5"),
-      );
+      expect((await store.getRun(result.run.id))?.modelPrice).toEqual(kimiRunPrice());
       await runs.recordEnd(result.run.id, {
         outcome: "success",
         turns: 3,
@@ -498,12 +496,13 @@ describe.skipIf(!adminUrl)(
           cacheWriteInput: 100,
           output: 300,
         },
-        serviceTierServed: "standard",
+        serviceTierServed: "flex",
       });
-      // 500 x 2 + 20000 x 0.1 (0025's cache read price) + 100 x 2.5 + 300 x 10, per million.
+      // 500 x 0.6 + 20000 x 0.12 + 100 x 0.6 (no cache-write price, so the Flex input rate) +
+      // 300 x 2.8, per million.
       expect(await store.getRun(result.run.id)).toMatchObject({
-        serviceTierServed: "standard",
-        costUsd: 0.00625,
+        serviceTierServed: "flex",
+        costUsd: 0.0036,
       });
     });
 

@@ -14,6 +14,8 @@ import {
   FIRST_APPROVED_PROVIDERS,
   FIRST_MODEL_CATALOG,
   FIRST_ROUTING_POLICY,
+  KIMI,
+  kimiRunPrice,
   MINIMAX,
   miniMaxRunPrice,
   QWEN_CODER,
@@ -21,7 +23,6 @@ import {
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
   qwenCoderRunPrice,
-  seededRunPrice,
   seedRoutingSettings,
   TEST_TASK_TYPES,
 } from "./routing-testing.ts";
@@ -533,21 +534,21 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
     serviceTierRequested: "flex",
     modelPrice: deepSeekProRunPrice(),
   } as const;
-  const onSonnet = {
-    model: "claude-sonnet-5-5",
-    provider: "anthropic",
-    modelFamily: "claude",
-    serviceTierRequested: "standard",
-    modelPrice: seededRunPrice("claude-sonnet-5-5"),
+  const onKimi = {
+    model: KIMI,
+    provider: "deepinfra",
+    modelFamily: "kimi",
+    serviceTierRequested: "flex",
+    modelPrice: kimiRunPrice(),
   } as const;
   it.each([
     ["developer", "developer:code", onQwenCoder],
     ["designer", "designer", onMiniMax],
     ["qa", "qa:review", onDeepSeekPro],
     ["council", "council", onDeepSeekPro],
-    ["triage", "triage", onSonnet],
+    ["triage", "triage", onKimi],
   ] as const)(
-    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the Developer (D-421), MiniMax M3 on DeepInfra Flex for the Designer (D-527), DeepSeek V4 Pro on DeepInfra Flex for QA and the Council (D-425), Claude Sonnet 5.5 on Anthropic for Triage (D-451)",
+    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the Developer (D-421), MiniMax M3 on DeepInfra Flex for the Designer (D-527), DeepSeek V4 Pro on DeepInfra Flex for QA and the Council (D-425), Kimi K2.6 on DeepInfra Flex for Triage (D-531)",
     async (role, taskType, route) => {
       const t = await setup();
       const runId = await t.started(t.request(await t.item(), role));

@@ -166,16 +166,28 @@ export const QA_VISUAL_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0039 leaves it (D-527): the Designer moves to MiniMax M3 on
- * DeepInfra Flex; every other entry is as 0038 left it, the Developer still on Qwen3 Coder. This is
- * what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
- * test/db/schema.test.ts check it is equal.
+ * DeepInfra Flex; every other entry is as 0038 left it, the Developer still on Qwen3 Coder.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const DESIGNER_MINIMAX_ROUTING_POLICY = {
   ...QA_VISUAL_ROUTING_POLICY,
   version: "2026-12-06.1",
   taskTypes: {
     ...QA_VISUAL_ROUTING_POLICY.taskTypes,
     designer: deepInfraFlex(MINIMAX),
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0040 leaves it (D-531): Triage moves to Kimi K2.6 on DeepInfra
+ * Flex; every other entry is as 0039 left it. This is what a migrated store holds, so the tests
+ * seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...DESIGNER_MINIMAX_ROUTING_POLICY,
+  version: "2026-12-07.1",
+  taskTypes: {
+    ...DESIGNER_MINIMAX_ROUTING_POLICY.taskTypes,
+    triage: deepInfraFlex(KIMI),
   },
 } satisfies Json;
 
@@ -509,6 +521,11 @@ export function deepSeekProRunPrice(): RunPrice {
 /** The price a run on MiniMax M3 records (migration 0039): Standard and Flex. */
 export function miniMaxRunPrice(): RunPrice {
   return deepInfraRunPrice(MINIMAX_ENTRY);
+}
+
+/** The price a run on Kimi K2.6 records (catalog 0027, Triage's route since 0040): Standard and Flex. */
+export function kimiRunPrice(): RunPrice {
+  return deepInfraRunPrice(KIMI_ENTRY);
 }
 
 /** The price a run on Nemotron 3.5 Super VL records (migration 0038): Standard only. */
