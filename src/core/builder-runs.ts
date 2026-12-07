@@ -290,6 +290,15 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
   async function check(nodeId: string): Promise<BuilderRunCheck> {
     const node = await store.getNode(nodeId);
     if (!node) return { due: false, nodeId, reason: "no_node" };
+    return checkNode(node);
+  }
+
+  /**
+   * `check` on a node the caller has just read, so a pass over every node reads each one once
+   * (D-530): most nodes, a Done one among them, are in no building state and need no read at all.
+   */
+  async function checkNode(node: Node): Promise<BuilderRunCheck> {
+    const nodeId = node.id;
     const role = buildingRole(node);
     if (!role) return { due: false, nodeId, reason: "not_building" };
     if (!library.canDispatch(node)) {
@@ -491,12 +500,13 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
   return {
     /** Whether a builder run is due on the node now, and for which role. Reads only. */
     check,
+    checkNode,
 
     /** Every node a builder run is due on now, in the store's node order. Reads only. */
     async listDue(): Promise<Extract<BuilderRunCheck, { due: true }>[]> {
       const due: Extract<BuilderRunCheck, { due: true }>[] = [];
       for (const node of await store.listNodes({})) {
-        const result = await check(node.id);
+        const result = await checkNode(node);
         if (result.due) due.push(result);
       }
       return due;

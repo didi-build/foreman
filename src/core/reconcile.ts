@@ -717,7 +717,7 @@ export async function reconcile(
     // A builder run due with no move: the item came back from a failed QA round or staging
     // check (O-41), or its builder run ended `fail`, `timeout` or `cancelled` (D-413). It is
     // planned like a queued dispatch.
-    const builderRun = dispatchMove ? null : await builderRuns.check(node.id);
+    const builderRun = dispatchMove ? null : await builderRuns.checkNode(node);
     const builderRole = builderRun?.due ? builderRun.role : null;
     if (!dispatchMove && queuedBot === null && builderRole === null) continue;
 

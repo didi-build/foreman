@@ -280,7 +280,7 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
     const nodeRuns = await store.listRuns({ nodeId: node.id });
     const latestRun = nodeRuns.at(-1);
     const queuedBot = latestRun?.outcome === "usage_exhausted" ? latestRun.bot : null;
-    const builderRun = dispatchMove ? null : await builderRuns.check(node.id);
+    const builderRun = dispatchMove ? null : await builderRuns.checkNode(node);
     const builderRole = builderRun?.due ? builderRun.role : null;
     if (!dispatchMove && queuedBot === null && builderRole === null) continue;
     // Not ready to start: held, not agent-ready or stale; blocked; or behind a blocking gate.

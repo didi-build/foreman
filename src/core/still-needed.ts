@@ -230,8 +230,17 @@ export function createStillNeeded(deps: StillNeededDeps) {
     /** `afterMerge` for every merged work item: the reconcile flow's safety net. */
     async mergedChangePass(): Promise<StillNeededOpen[]> {
       const steps: StillNeededOpen[] = [];
-      for (const node of await store.listNodes({})) {
-        if (node.type !== "work_item") continue;
+      const nodes = await store.listNodes({});
+      // `afterMerge` asks only about an open work item of the merged item's project, so a merged
+      // item of a project with none needs no read (D-530): every pass would otherwise read each
+      // merged item's evidence again, however long ago it merged.
+      const withOpenItems = new Set(
+        nodes
+          .filter((n) => n.type === "work_item" && !ITEM_END_STATES.includes(n.state))
+          .map((n) => n.projectId),
+      );
+      for (const node of nodes) {
+        if (node.type !== "work_item" || !withOpenItems.has(node.projectId)) continue;
         if (
           (await store.listEvidence({ nodeId: node.id, kind: "merge_commit" }))
             .length === 0
