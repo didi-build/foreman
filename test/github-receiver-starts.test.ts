@@ -210,16 +210,6 @@ describe("the receiver hands deliveries that need GitHub to the ingest flow (in-
           headSha: HEAD,
         },
       ],
-      [
-        "workflow_run",
-        checkCompletedEvent("workflow_run", REPO, HEAD, [NUMBER]),
-        {
-          event: "workflow_run",
-          action: "completed",
-          pullRequests: [NUMBER],
-          headSha: HEAD,
-        },
-      ],
     ];
     let n = 0;
     for (const [event, payload, input] of deliveries) {
@@ -267,6 +257,12 @@ describe("the receiver hands deliveries that need GitHub to the ingest flow (in-
         "ignored",
       ],
       ["workflow_run", checkCompletedEvent("workflow_run", REPO, HEAD, []), "ignored"],
+      // The same CI end's check suite is handed on instead (D-529).
+      [
+        "workflow_run",
+        checkCompletedEvent("workflow_run", REPO, HEAD, [NUMBER]),
+        "ignored",
+      ],
       [
         "deployment_status",
         deploymentStatusEvent(REPO, MERGE_SHA, "staging", "success"),

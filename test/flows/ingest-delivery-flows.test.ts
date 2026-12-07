@@ -352,9 +352,11 @@ describe("option capture follows CI's end in the ingest flow, when it was due be
       optionScreenshotRef(HEAD, "a"),
       optionScreenshotRef(HEAD, "b"),
     ]);
-    // A replay starts no run; the same CI end from a workflow_run records nothing new.
+    // A replay starts no run; the same CI end from another check suite records nothing new; the
+    // run's own workflow_run delivery starts no run at all (D-529).
     await h.send("check_suite", "d-1", ciEnd(HEAD, DESIGN_PR));
-    await h.send("workflow_run", "d-2", ciEnd(HEAD, DESIGN_PR, "workflow_run"));
+    await h.send("check_suite", "d-2", ciEnd(HEAD, DESIGN_PR));
+    await h.send("workflow_run", "d-3", ciEnd(HEAD, DESIGN_PR, "workflow_run"));
     expect(await h.runStarted()).toMatchObject([
       { deliveryId: "d-2", outcome: "ignored", afterCi: [] },
     ]);
@@ -477,8 +479,10 @@ describe("the advance follows CI's end in the ingest flow, when it was due befor
     expect(await qaRuns(h)).toMatchObject([
       { headSha: CODE_HEAD, prNumber: CODE_PR, taskType: "qa:review" },
     ]);
-    // The same CI end from another delivery records nothing and takes nothing again.
-    await h.send("workflow_run", "a-2", ciEnd(CODE_HEAD, CODE_PR, "workflow_run"));
+    // The same CI end from another check suite records nothing and takes nothing again; the
+    // run's own workflow_run delivery starts no run at all (D-529).
+    await h.send("check_suite", "a-2", ciEnd(CODE_HEAD, CODE_PR));
+    await h.send("workflow_run", "a-3", ciEnd(CODE_HEAD, CODE_PR, "workflow_run"));
     expect(await h.runStarted()).toMatchObject([{ outcome: "ignored", afterCi: [] }]);
     expect(await qaRuns(h)).toHaveLength(1);
     expect(h.f.runtime.started).toHaveLength(1);

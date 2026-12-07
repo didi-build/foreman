@@ -93,6 +93,13 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 export const HANDED_ON = "handed to the ingest flow";
 
 /**
+ * The reason a `workflow_run` completion naming pull requests is recorded with, and not handed on
+ * (D-529): the run's own check suite completes with it, and that `check_suite` delivery is the one
+ * handed to the ingest flow, so one CI end starts one ingest run, not two.
+ */
+export const CI_END_FROM_CHECK_SUITE = "CI's end is handed on from its check suite";
+
+/**
  * What the receiver hands the ingest flow for a delivery that needs GitHub (D-381, O-128), and so
  * what crosses into Windmill: the identifiers ingestion needs to read GitHub again, and nothing
  * else. Never a title, a body, a branch name, a login or the payload (ADR 0113 section 8).
@@ -305,7 +312,8 @@ function evidence(
 /**
  * A `ci_run` for `sha` on a PR, as GitHub reports the PR now.
  * - `pending`: checks have started on a new head (a `pull_request` event).
- * - `final`: checks finished (a `check_suite` or `workflow_run` event); nothing while any still run.
+ * - `final`: checks finished (a `check_suite` event, or a `workflow_run` one handed on before
+ *   D-529); nothing while any still run.
  * - `current`: whatever the checks say now (the polling backstop).
  * A pending row is skipped when the commit already has a `ci_run`, so a late or repeated
  * pending event never hides a finished result. With a final result, the preview check's job is
@@ -496,13 +504,19 @@ function decide(id: string, event: string, repo: string, payload: unknown): Deci
     // GitHub lists only PRs whose head is in this repository, so a fork's run lists none.
     if (pulls.length === 0) return ignored(null, "no pull request for this commit");
     const numbers = [...new Set(pulls.map((pull) => prNumber(field(pull, "number"))))];
+    const headSha = fullSha(sha);
+    // One CI end, one ingest run (D-529): every GitHub Actions run has a check suite of its own,
+    // whose `check_suite` completion names the same commit and pull requests and covers other
+    // apps' checks too. The `workflow_run` delivery still starts the staging deploy and the
+    // bootstrap access removal (src/github-receiver/staging-starts.ts and bootstrap-starts.ts).
+    if (event === "workflow_run") return ignored(numbers[0]!, CI_END_FROM_CHECK_SUITE);
     return handedOn({
       deliveryId: id,
       event,
       action,
       repo,
       pullRequests: numbers,
-      headSha: fullSha(sha),
+      headSha,
     });
   }
   // deployment_status and push: not evidence by themselves; the runner checks staging itself
