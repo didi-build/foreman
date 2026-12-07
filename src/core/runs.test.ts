@@ -219,7 +219,7 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
     ["designer", { maxTurns: 100, maxMinutes: 50, maxUsd: 5 }],
     ["qa", { maxTurns: 80, maxMinutes: 30, maxUsd: 2 }],
     ["council", { maxTurns: 40, maxMinutes: 20, maxUsd: 3 }],
-    ["triage", { maxTurns: 40, maxMinutes: 20, maxUsd: 3 }],
+    ["triage", { maxTurns: 40, maxMinutes: 30, maxUsd: 3 }],
   ] as const)("records the %s budget", async (role, budget) => {
     const t = await setup();
     const runId = await t.started(t.request(await t.item(), role));

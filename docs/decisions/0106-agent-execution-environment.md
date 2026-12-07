@@ -198,9 +198,9 @@ Rehearsal values (D-185). They are settings in each bot file. The dollar caps ar
 | Designer  | 100   | 50      | 5       |
 | QA        | 80    | 30      | 2       |
 | Council   | 40    | 20      | 3       |
-| Triage    | 40    | 20      | 3       |
+| Triage    | 40    | 30      | 3       |
 
-QA's were 50 turns and 20 minutes until ADR 0119's slice 5e gave its review the browser, which takes more turns and time for the same 2 dollars (D-480).
+QA's were 50 turns and 20 minutes until ADR 0119's slice 5e gave its review the browser, which takes more turns and time for the same 2 dollars (D-480). Triage's were 20 minutes until its first run on Kimi K2.6 took 16 of them, for the same 3 dollars (D-532).
 
 **Models.** Runs start on the lower-cost models (D-185): Claude Sonnet 5.5 by default, and Claude Haiku 5.5 for a role where a rehearsal comparison shows it holds quality (Triage is the first candidate). The model is a setting in each bot file. QA runs on Claude Opus 5.5 (D-186): its model must differ from the Developer's (D-158), and a reviewer stronger than the coder catches more. QA runs are short and capped at 2 USD, so a review costs about 0.50 to 1 USD.
 
