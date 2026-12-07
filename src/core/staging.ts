@@ -819,13 +819,22 @@ export function createStaging(deps: StagingDeps) {
     async verifyReady(): Promise<StagingResult[]> {
       if ((await store.getSetting("kill_switch"))?.value === true) return [];
       const results: StagingResult[] = [];
-      for (const node of await store.listNodes({})) {
+      const nodes = await store.listNodes({});
+      // `releaseDependents` moves only a dependent in Blocked (a state that needs a blocked
+      // reason, not escalated), so with none listed no Done node's edges need a read (D-530). A
+      // node this pass verifies into Done releases its dependents in `verify` itself.
+      const anyBlocked = nodes.some((n) => {
+        const state = stateOf(n.state);
+        return state?.requiresBlockedReason === true && !state.escalated;
+      });
+      for (const node of nodes) {
         if (stagingMovesFor(node)) {
           results.push(await verify(node.id));
           continue;
         }
         if (stateOf(node.state)?.escalated) continue;
         if (doneStates.has(node.state)) {
+          if (!anyBlocked) continue;
           const released = await releaseDependents(node.id);
           if (released.some((r) => r.move.outcome !== "noop")) {
             results.push({ nodeId: node.id, step: "checked", released });

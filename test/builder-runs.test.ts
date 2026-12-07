@@ -319,6 +319,28 @@ describe("a builder run due after QA's fail (unit, O-41)", () => {
   });
 });
 
+describe("a pass over every node (unit, D-530)", () => {
+  it("reads nothing more of a listed node in no building state", async () => {
+    const { f, node } = await qaFailed();
+    const finished = [(await f.node("done")).id, (await f.node("cancelled")).id];
+    const reads: string[] = [];
+    const store = new Proxy(f.store, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown;
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          reads.push(`${String(key)} ${JSON.stringify(args[0] ?? null)}`);
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    expect(await createBuilderRuns({ ...f.deps, store }).listDue()).toMatchObject([
+      { nodeId: node.id, cause: "returned" },
+    ]);
+    expect(reads.filter((r) => finished.some((id) => r.includes(id)))).toEqual([]);
+  });
+});
+
 describe("a builder run due after a staging fail (unit, O-41)", () => {
   it("is due for the Developer after a failed check, and says what failed on which commit", async () => {
     const { t, builderRuns } = await stagingFailed();

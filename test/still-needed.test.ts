@@ -151,6 +151,41 @@ describe("a merged change touching the same feature (unit: D-308 (3))", () => {
     expect(await t.stillNeeded.mergedChangePass()).toEqual([]);
   });
 
+  it("reads no evidence of a merged item whose project has no open work item (D-530)", async () => {
+    const f = await createReconcileFixture();
+    await f.setting("dry_run", false);
+    await f.node("cancelled", { body: { pathsInScope: [FOLDER_PATH] } });
+    f.advanceMinutes(10);
+    const merged = await f.node("done");
+    await f.evidence(
+      merged.id,
+      "ci_run",
+      { conclusion: "success", pr: 7, changedPaths: [FOLDER_PATH] },
+      { commitSha: HEAD },
+    );
+    await f.evidence(
+      merged.id,
+      "merge_commit",
+      { pr: 7 },
+      { commitSha: "e".repeat(40) },
+    );
+    const reads: string[] = [];
+    const store = new Proxy(f.store, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown;
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          reads.push(String(key));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    expect(await createStillNeeded({ ...f.deps, store }).mergedChangePass()).toEqual(
+      [],
+    );
+    expect(reads).toEqual(["listNodes"]);
+  });
+
   it("leaves out items created after the merge, finished items and merged items", async () => {
     const t = await setup();
     t.advanceMinutes(5);

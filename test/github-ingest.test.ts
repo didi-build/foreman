@@ -19,6 +19,7 @@ import {
   ciRunKey,
   conclude,
   decideDelivery,
+  CI_END_FROM_CHECK_SUITE,
   HANDED_ON,
   ingestHandedOn,
   mergeCommitKey,
@@ -184,7 +185,18 @@ describe("webhook deliveries to evidence (unit: GitHub ingestion, ADR 0113)", ()
     expect(guard.pass).toBe(true);
   });
 
-  it("records a failure when any counted check run fails, from a workflow_run event too", async () => {
+  it("records a failure when any counted check run fails, from the check suite's end", async () => {
+    const f = await createIngestFixture();
+    f.github.setCheckRuns(REPO, SHA_A, [
+      ...passing("build"),
+      check("test", "completed", "failure"),
+    ]);
+    const result = await checksDone(f, SHA_A);
+    expect(result.outcome).toBe("recorded");
+    expect((await head(f))?.payload).toMatchObject({ conclusion: "failure" });
+  });
+
+  it("reads nothing and records no fact for the same CI end's workflow_run delivery (D-529)", async () => {
     const f = await createIngestFixture();
     f.github.setCheckRuns(REPO, SHA_A, [
       ...passing("build"),
@@ -195,8 +207,9 @@ describe("webhook deliveries to evidence (unit: GitHub ingestion, ADR 0113)", ()
       "workflow_run",
       checkCompletedEvent("workflow_run", REPO, SHA_A, [PR]),
     );
-    expect(result.outcome).toBe("recorded");
-    expect((await head(f))?.payload).toMatchObject({ conclusion: "failure" });
+    expect(result).toMatchObject({ outcome: "ignored", finishedCi: [] });
+    expect(f.github.reads).toBe(0);
+    expect(await f.evidence("ci_run")).toHaveLength(0);
   });
 
   it("names the head whose CI just ended, once: never a pending result, a replay or a fact already recorded (O-101)", async () => {
@@ -639,21 +652,36 @@ describe("what the receiver decides from the signed payload alone, and what it h
   });
 
   it("hands on CI's end on a commit with each pull request GitHub lists, once, and the commit", () => {
-    for (const event of ["check_suite", "workflow_run"] as const) {
-      expect(decide(event, completed(event, SHA_B, [PR, 9, PR]))).toEqual({
+    expect(decide("check_suite", completed("check_suite", SHA_B, [PR, 9, PR]))).toEqual(
+      {
         kind: "handed_on",
         repo: REPO,
         pr: PR,
         delivery: {
           deliveryId: "delivery-x",
-          event,
+          event: "check_suite",
           action: "completed",
           repo: REPO,
           pullRequests: [PR, 9],
           headSha: SHA_B,
         },
-      });
-    }
+      },
+    );
+  });
+
+  it("hands on CI's end once: from the check suite, never again from the same run's workflow_run (D-529)", () => {
+    expect(
+      decide("workflow_run", completed("workflow_run", SHA_B, [PR, 9, PR])),
+    ).toEqual({
+      kind: "ignored",
+      repo: REPO,
+      pr: PR,
+      reason: CI_END_FROM_CHECK_SUITE,
+    });
+    // A commit that is not a full commit id is still rejected, as before.
+    expect(
+      decide("workflow_run", completed("workflow_run", "a".repeat(41), [PR])).kind,
+    ).toBe("rejected");
   });
 
   it("decides alone, as ingestion did before, every delivery that needs no GitHub read", async () => {

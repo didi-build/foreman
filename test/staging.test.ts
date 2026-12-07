@@ -493,6 +493,31 @@ describe("recovery of the release (unit: M3.4, O-37)", () => {
   });
 });
 
+describe("a Done item while no item is Blocked (unit: D-530)", () => {
+  it("reads none of its edges, and still releases a dependent once one is Blocked", async () => {
+    const t = await setup();
+    const done = await t.addNode("done");
+    let edgeReads = 0;
+    const counting: Store = {
+      ...t.store,
+      listEdges: async (filter) => {
+        edgeReads++;
+        return t.store.listEdges(filter);
+      },
+    };
+    const results = await t.staging(counting).verifyReady();
+    expect(results.map((r) => r.nodeId)).not.toContain(done.id);
+    expect(edgeReads).toBe(0);
+
+    const dependent = await t.addNode("blocked");
+    await t.blocks(done.id, dependent.id);
+    expect(
+      (await t.staging(counting).verifyReady()).find((r) => r.nodeId === done.id),
+    ).toMatchObject({ released: [{ nodeId: dependent.id }] });
+    expect((await t.store.getNode(dependent.id))?.state).toBe("ready_for_dev");
+  });
+});
+
 const LATER = "b".repeat(40);
 const LATEST = "c".repeat(40);
 const BEFORE = "e".repeat(40);
