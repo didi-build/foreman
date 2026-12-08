@@ -76,8 +76,11 @@ export interface VisualSetup {
   designerRun: Run;
   /** Starts the QA visual run on the head, on a model other than the designer's by default. */
   visualRun(model?: string): Promise<Run>;
-  /** Puts the head's gallery bundle, with a red button when `differs`. */
-  putGallery(options?: { differs?: boolean; sha?: string }): void;
+  /**
+   * Puts the head's gallery bundle, with a red button when `differs`; `variants` adds more shots of
+   * the same component after Primary, each the same picture.
+   */
+  putGallery(options?: { differs?: boolean; sha?: string; variants?: string[] }): void;
   /**
    * Puts the head's render of the approved option (`head-options`, D-281) and the option folder's
    * tree id at that head, unchanged unless `tree` says otherwise; `regions` replaces the marked
@@ -217,32 +220,35 @@ export async function setupVisual(
   }
   putHeadOption();
 
-  function putGallery(options: { differs?: boolean; sha?: string } = {}) {
+  function putGallery(
+    options: { differs?: boolean; sha?: string; variants?: string[] } = {},
+  ) {
     const sha = options.sha ?? HEAD;
     const built = encodePng(buttonRaster(options.differs ? RED : BLUE));
     const spec = new TextEncoder().encode(SPEC);
+    const variants = ["Primary", ...(options.variants ?? [])];
+    const file = (variant: string) =>
+      `gallery/example-button--${variant.toLowerCase()}.png`;
     screenshots.put(REPO, sha, "gallery", {
       manifest: {
         foremanScreenshots: 1,
         kind: "gallery",
         commit: sha,
-        shots: [
-          {
-            component: "example-button",
-            variant: "Primary",
-            file: "gallery/example-button--primary.png",
-            sha256: sha256(built),
-            width: 120,
-            height: 60,
-            specPath: SPEC_PATH,
-          },
-        ],
+        shots: variants.map((variant) => ({
+          component: "example-button",
+          variant,
+          file: file(variant),
+          sha256: sha256(built),
+          width: 120,
+          height: 60,
+          specPath: SPEC_PATH,
+        })),
         specs: [
           { path: SPEC_PATH, file: "specs/example-button.md", sha256: sha256(spec) },
         ],
       },
       files: new Map<string, Uint8Array>([
-        ["gallery/example-button--primary.png", built],
+        ...variants.map((variant): [string, Uint8Array] => [file(variant), built]),
         ["specs/example-button.md", spec],
       ]),
     });

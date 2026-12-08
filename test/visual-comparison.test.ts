@@ -17,7 +17,11 @@ import {
   APPROVED_OPTION_CHANGED_REASON,
   approvedOption,
   approvedOptionRecord,
+  comparedShots,
   createVisualComparisons,
+  MAX_VISUAL_PAIRS,
+  type GalleryShot,
+  type OptionRegion,
   readScreenshotManifest,
   OPTION_MARKERS,
   readVisualAnswer,
@@ -302,6 +306,106 @@ describe("the plan and the run's input", () => {
     if (!plan.ready) throw new Error(plan.reason);
     expect(plan.pairs[0]?.located).toBe(true);
     expect(plan.pairs[0]?.summary?.changedPixels).toBe(0);
+  });
+
+  it("compares only the variants the approved option marks, so a gallery with more states than the cap still plans (D-536)", async () => {
+    const { v, visual } = await setup();
+    // foreman-app PR 10's shape: many gallery states of one component, the option showing one.
+    const states = Array.from({ length: MAX_VISUAL_PAIRS + 5 }, (_, i) => `State${i}`);
+    v.putGallery({ variants: states });
+    const marked = regionFromMarker(
+      { "data-component": "example-button", "data-variant": "Primary" },
+      { x: 30, y: 40, width: 100, height: 50 },
+    );
+    if (!marked) throw new Error("not a marker");
+    v.putHeadOption({ regions: [marked] });
+    const plan = await visual.plan(v.nodeId, HEAD);
+    if (!plan.ready) throw new Error(plan.reason);
+    expect(plan.pairs.map((p) => [p.component, p.variant, p.located])).toEqual([
+      ["example-button", "Primary", true],
+    ]);
+    expect(plan.pairs[0]?.summary?.changedPixels).toBe(0);
+  });
+
+  it("still refuses when the option marks more variants than the cap (D-536)", async () => {
+    const { v, visual } = await setup();
+    const states = Array.from({ length: MAX_VISUAL_PAIRS }, (_, i) => `State${i}`);
+    v.putGallery({ variants: states });
+    const regions = ["Primary", ...states].map((variant, i) => {
+      const region = regionFromMarker(
+        { "data-component": "example-button", "data-variant": variant },
+        { x: 0, y: i * 5, width: 10, height: 5 },
+      );
+      if (!region) throw new Error("not a marker");
+      return region;
+    });
+    v.putHeadOption({ regions });
+    expect(await visual.taskFor(v.nodeId, HEAD)).toEqual({
+      refused: "too_many_components",
+    });
+  });
+
+  it("picks each marked variant's shot, else the component's first, once each; an unmarked component gets its first shot on the whole page (D-536)", () => {
+    const shot = (component: string, variant: string): GalleryShot => ({
+      component,
+      variant,
+      file: `gallery/${component}--${variant}.png`,
+      sha256: "0".repeat(64),
+      width: 10,
+      height: 10,
+      specPath: "design/gallery/chat/spec.md",
+    });
+    const region = (component: string, variant: string | null): OptionRegion => ({
+      component,
+      variant,
+      x: 0,
+      y: 0,
+      width: 5,
+      height: 5,
+    });
+    const shots = [
+      shot("bubble", "council"),
+      shot("bubble", "didi"),
+      shot("bubble", "didi-draft"),
+      shot("bubble", "very-long"),
+      shot("bubble", "empty"),
+      shot("question", "with-recommendation"),
+      shot("question", "loading"),
+      shot("card", "compact"),
+    ];
+    const pick = (component: string, regions: OptionRegion[]) =>
+      comparedShots(component, shots, regions).map((c) => [
+        c.shot.variant,
+        c.region?.variant,
+      ]);
+    // The variants the option shows, and none of the states it does not.
+    expect(
+      pick("bubble", [
+        region("bubble", "council"),
+        region("bubble", "didi"),
+        region("bubble", "didi-draft"),
+      ]),
+    ).toEqual([
+      ["council", "council"],
+      ["didi", "didi"],
+      ["didi-draft", "didi-draft"],
+    ]);
+    // A region with no variant takes the first shot; an exact variant wins over it.
+    expect(pick("question", [region("question", null)])).toEqual([
+      ["with-recommendation", null],
+    ]);
+    expect(
+      pick("bubble", [region("bubble", null), region("bubble", "council")]),
+    ).toEqual([["council", "council"]]);
+    // A variant the gallery lacks takes the first shot, once.
+    expect(pick("card", [region("card", "full"), region("card", "pinned")])).toEqual([
+      ["compact", "full"],
+    ]);
+    // Not marked: the first shot on the whole page. Not in the gallery: nothing.
+    expect(pick("question", [region("bubble", "council")])).toEqual([
+      ["with-recommendation", undefined],
+    ]);
+    expect(pick("missing", [])).toEqual([]);
   });
 
   it("reads a marked element as a region, and no other element", () => {

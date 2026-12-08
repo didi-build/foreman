@@ -17,6 +17,11 @@
 // (D-252). A `cannot_tell` gets one more run on the same head (`visualRerunCheck`), and a second
 // one escalates the item to the Council (`escalation_trigger_met`).
 //
+// Only what the approved option shows is compared (D-536, `comparedShots`): per variant the option
+// marks for a component, the gallery's shot of that variant, and the component's first shot for an
+// unmarked component. The gallery's other states have no picture to compare with; QA's review checks
+// them against the spec. A plan over `MAX_VISUAL_PAIRS` pairs is still refused.
+//
 // Neither bundle is read when the item's PR changes the screenshot pipeline at the head or at the
 // option's capture commit (D-279, ./screenshot-pipeline.ts): the plan refuses with a fixed
 // reason, so no run starts and nothing is recorded, and a run that ends after such a change
@@ -54,6 +59,7 @@ import {
   MANIFEST_FIELDS,
   readScreenshotManifest,
   type BundleKind,
+  type GalleryShot,
   type OptionRegion,
   type OptionShot,
 } from "./screenshot-manifest.ts";
@@ -95,6 +101,46 @@ export {
 } from "./visual-comparison-answer.ts";
 /** At most this many component and variant pairs in one run: two images each. */
 export const MAX_VISUAL_PAIRS = 20;
+
+/** One gallery shot the comparison holds, with the approved option's region it is cropped to. */
+export interface ComparedShot {
+  shot: GalleryShot;
+  /** Null when the option marks no region for the component: the whole page (D-255). */
+  region: OptionRegion | null;
+}
+
+/**
+ * The gallery shots compared for one of the spec's components (D-536). The approved option is the
+ * picture the build is held to, so only what it shows is compared: for each variant the option
+ * marks for the component, the gallery's shot of that variant, cropped to that region; a region
+ * with no variant, or a variant the gallery does not have, takes the component's first shot. A
+ * component the option does not mark gets its first shot against the whole page. Each shot is
+ * compared once, with the first region that names its variant. The gallery's other states
+ * (loading, empty and the like) have no picture in the option, so they are QA's review's to check
+ * against the spec, not this comparison's.
+ */
+export function comparedShots(
+  component: string,
+  shots: readonly GalleryShot[],
+  regions: readonly OptionRegion[],
+): ComparedShot[] {
+  const own = shots.filter((s) => s.component === component);
+  const first = own[0];
+  if (!first) return [];
+  const marked = regions.filter((r) => r.component === component);
+  if (marked.length === 0) return [{ shot: first, region: null }];
+  const compared: ComparedShot[] = [];
+  const add = (shot: GalleryShot, region: OptionRegion) => {
+    if (!compared.some((c) => c.shot === shot)) compared.push({ shot, region });
+  };
+  const exact = (region: OptionRegion) => own.find((s) => s.variant === region.variant);
+  for (const region of marked) {
+    const shot = exact(region);
+    if (shot) add(shot, region);
+  }
+  for (const region of marked) if (!exact(region)) add(first, region);
+  return compared;
+}
 
 /** Builder roles whose models QA must differ from (ADR 0112, D-158). */
 const BUILDER_BOTS: readonly string[] = ["developer", "designer"];
@@ -583,18 +629,20 @@ export function createVisualComparisons(options: VisualComparisonOptions) {
       return { ready: false, reason: "gallery_bundle_invalid" };
     }
     const gallery = read.manifest;
-    const shots = specPaths.components.flatMap((c) =>
-      gallery.shots.filter((s) => s.component === c),
-    );
-    if (specPaths.components.some((c) => !shots.some((s) => s.component === c))) {
+    if (
+      specPaths.components.some((c) => !gallery.shots.some((s) => s.component === c))
+    ) {
       return { ready: false, reason: "component_not_captured" };
     }
-    if (shots.length > MAX_VISUAL_PAIRS)
+    const compared = specPaths.components.flatMap((c) =>
+      comparedShots(c, gallery.shots, fresh.regions),
+    );
+    if (compared.length > MAX_VISUAL_PAIRS)
       return { ready: false, reason: "too_many_components" };
 
     const specTexts = new Map<string, string>();
     const pairs: VisualPair[] = [];
-    for (const shot of shots) {
+    for (const { shot, region } of compared) {
       if (!specTexts.has(shot.specPath)) {
         const entry = gallery.specs.find((s) => s.path === shot.specPath);
         const bytes = entry
@@ -608,11 +656,6 @@ export function createVisualComparisons(options: VisualComparisonOptions) {
       if (!built || built.width !== shot.width || built.height !== shot.height) {
         return { ready: false, reason: "image_unreadable" };
       }
-      const region =
-        fresh.regions.find(
-          (r) => r.component === shot.component && r.variant === shot.variant,
-        ) ??
-        fresh.regions.find((r) => r.component === shot.component && r.variant === null);
       const sectionText = specSection(
         specTexts.get(shot.specPath) as string,
         shot.component,
@@ -622,7 +665,7 @@ export function createVisualComparisons(options: VisualComparisonOptions) {
           shot.component,
           shot.variant,
           optionPage,
-          region ?? null,
+          region,
           built,
           sectionText,
         ),
