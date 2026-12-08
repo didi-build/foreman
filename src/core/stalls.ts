@@ -14,8 +14,13 @@
 //   run is due with no move (src/core/builder-runs.ts, O-41), the run after a builder run that
 //   ended `fail`, `timeout` or `cancelled` included (D-413); and the library would dispatch it
 //   (`canDispatch`: not escalated, not held, agent-ready and not stale);
-// - left out: an item with an open blocker (the `blockers_done` guard fails), the subject of an
-//   open blocking gate request, held, or with an active run;
+// - in review (the state QA owns, In QA review), QA's check decides alone, as in the pass (D-537):
+//   ready to start when QA's next run on the head is due (`qaCheckNode`, ./ready-runs.ts: the
+//   review, then on the design track the visual comparison) or waits after a `usage_exhausted`
+//   end. Ready since is then also no earlier than the newest `ci_run`, which names the head;
+// - left out: held or with an active run; outside review also an item with an open blocker (the
+//   `blockers_done` guard fails) or the subject of an open blocking gate request, which QA's
+//   check does not read either;
 // - stalled: ready to start for at least one reconcile cycle (`reconcile_interval_minutes`, the
 //   setting the pass reads; flows/windmill.yaml keeps the schedule equal to it). Ready since is
 //   the later of when the item entered its state and when its latest run ended.
@@ -25,11 +30,19 @@
 // refusal (`runs.planDispatch`, read only). Runs admitted earlier in the same check count as
 // active, as in the pass, so the cluster and Developer limits are counted. When nothing would
 // stop it: "nothing found: the runner should have started it".
+//
+// QA's visual comparison refuses to start, before admission, when the runner cannot build it (a
+// screenshot missing, too many pairs, ./visual-comparison.ts), and the refusal writes nothing
+// (D-537). Given the visual plan (`visualPlans`), the check builds it for a due visual run once
+// the item is stalled, and names the refusal. The plan reads CI's screenshot bundles from GitHub,
+// so only the daily check gives it (flows/daily-check.ts). The reconcile flow does not: its result
+// names the start's own refusal next to the list, and it runs every cycle.
 import type { Contracts, GuardRegistry, TransitionContract } from "./contracts.ts";
 import { createBuilderRuns } from "./builder-runs.ts";
 import { blockersDone } from "./guards/dispatch.ts";
-import { readCiRun } from "./guards/evidence.ts";
+import { latest, readCiRun } from "./guards/evidence.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
+import { createReadyRuns, type QaRunCheck } from "./ready-runs.ts";
 import { DISPATCH_GUARD } from "./run-start.ts";
 import {
   createRuns,
@@ -40,6 +53,7 @@ import {
 } from "./runs.ts";
 import type { AgentRole, Node, Run, Store, StoreOps } from "./store.ts";
 import type { TaskTypes } from "./task-types.ts";
+import { VISUAL_TASK_TYPE, type VisualComparisons } from "./visual-comparison.ts";
 
 /** The setting the reconcile pass and its schedule use for one cycle (D-164). */
 export const RECONCILE_INTERVAL_SETTING = "reconcile_interval_minutes";
@@ -81,6 +95,7 @@ export type StallWaitCode =
   | "guard_failed"
   | "no_head"
   | "qa_newer_head"
+  | "visual_refused"
   | "nothing_found"
   | Exclude<DispatchRefusal, "kill_switch">;
 
@@ -88,7 +103,10 @@ export interface StallWait {
   code: StallWaitCode;
   /** For `guard_failed`: the failing guard's name. */
   guard?: string;
-  /** The failing guard's own note, the usage-exhausted cause, or why no route passed. */
+  /**
+   * The failing guard's own note, the usage-exhausted cause, why no route passed, or why the
+   * visual comparison cannot be built (its plan's refusal, or "its reads failed").
+   */
   detail: string | null;
   /** When a usage-exhausted wait ends; null while its setting is missing. */
   until?: Date | null;
@@ -111,6 +129,7 @@ export const STALL_WAIT_TEXT: Record<StallWaitCode, string> = {
   cluster_full: "the cluster's active-run limit is reached",
   no_route: "no model route passes for its task type",
   close_already_run: "a close run for its pull request was already started",
+  visual_refused: "QA's visual comparison cannot be built, so its run does not start",
   nothing_found: "nothing found: the runner should have started it",
 };
 
@@ -150,7 +169,15 @@ export interface StalledItemsDeps {
   /** What a dispatch names from each role's bot file. */
   bots: Record<AgentRole, { runtime: string; botVersion: string }>;
   taskTypes: TaskTypes;
+  /**
+   * The visual comparison's plan, to name why a due visual run cannot be built (D-537). It reads
+   * CI's screenshot bundles from GitHub, so only the daily check gives it. Without it, not read.
+   */
+  visualPlans?: Pick<VisualComparisons, "plan">;
 }
+
+/** What a visual plan that throws gives as the refusal: no GitHub error text is kept. */
+export const VISUAL_READS_FAILED = "its reads failed";
 
 /** The stall check writes nothing, so nothing it calls may ask for an id. */
 const NO_IDS: IdSource = {
@@ -232,6 +259,7 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
   const library = createLibrary(readDeps);
   const runs = createRuns(readDeps);
   const builderRuns = createBuilderRuns(readDeps);
+  const ready = createReadyRuns(readDeps);
 
   const cycleMinutes = await reconcileCycleMinutes(store);
   if (cycleMinutes === null) {
@@ -274,23 +302,44 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
   const items: StalledItem[] = [];
   for (const node of await store.listNodes({})) {
     if (stateOf(node.state)?.escalated || activeNodeIds.has(node.id)) continue;
-    const dispatchMove = movesFrom(node).find((move) =>
-      move.guards.includes(DISPATCH_GUARD),
-    );
     const nodeRuns = await store.listRuns({ nodeId: node.id });
     const latestRun = nodeRuns.at(-1);
-    const queuedBot = latestRun?.outcome === "usage_exhausted" ? latestRun.bot : null;
-    const builderRun = dispatchMove ? null : await builderRuns.checkNode(node);
+    // In review, QA's check decides alone, its resume after `usage_exhausted` included, as in the
+    // pass (D-537): ready when QA's next run on the head is due or waits after that end.
+    const inReview = ready.ownerRole(node) === "qa";
+    const qa: QaRunCheck | null = inReview ? await ready.qaCheckNode(node) : null;
+    if (qa && !qa.due && qa.reason !== "waiting") continue;
+    const dispatchMove = inReview
+      ? undefined
+      : movesFrom(node).find((move) => move.guards.includes(DISPATCH_GUARD));
+    const queuedBot =
+      !inReview && latestRun?.outcome === "usage_exhausted" ? latestRun.bot : null;
+    const builderRun =
+      inReview || dispatchMove ? null : await builderRuns.checkNode(node);
     const builderRole = builderRun?.due ? builderRun.role : null;
-    if (!dispatchMove && queuedBot === null && builderRole === null) continue;
-    // Not ready to start: held, not agent-ready or stale; blocked; or behind a blocking gate.
+    if (!qa && !dispatchMove && queuedBot === null && builderRole === null) continue;
+    // Not ready to start: held, not agent-ready or stale; blocked; or behind a blocking gate. QA's
+    // check reads no blocker or gate, so neither leaves out an item in review.
     if (!library.canDispatch(node)) continue;
-    if (!(await blockersDone({ node, store })).pass) continue;
-    if (await blockingGateOn(node)) continue;
+    if (!qa && !(await blockersDone({ node, store })).pass) continue;
+    if (!qa && (await blockingGateOn(node))) continue;
 
-    const role = dispatchMove
-      ? roleOf(stateOf(node.state)?.owner)
-      : (builderRole ?? roleOf(queuedBot));
+    const lastEnd = latestRun?.endedAt?.getTime() ?? 0;
+    // QA's run is due once CI on a new head is green, so in review the newest `ci_run` counts too.
+    const headAt = inReview
+      ? (latest(
+          await store.listEvidence({ nodeId: node.id, kind: "ci_run" }),
+        )?.recordedAt.getTime() ?? 0)
+      : 0;
+    const readySince = new Date(Math.max(node.stateSince.getTime(), lastEnd, headAt));
+    const stalledFor = now.getTime() - readySince.getTime();
+    const stalled = stalledFor >= cycleMinutes * MINUTE;
+
+    const role: AgentRole | null = qa
+      ? "qa"
+      : dispatchMove
+        ? roleOf(stateOf(node.state)?.owner)
+        : (builderRole ?? roleOf(queuedBot));
     const waits: StallWait[] = [];
     if (killSwitch) waits.push({ code: "kill_switch", detail: null });
     if (dryRun) waits.push({ code: "dry_run", detail: null });
@@ -300,7 +349,11 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
       if (!waits.some(same)) waits.push(wait);
     };
 
-    const admit = async (agent: AgentRole): Promise<void> => {
+    /** Admission's answer, read only. QA's run names its head and task type. */
+    const admit = async (
+      agent: AgentRole,
+      qaRun?: { prNumber: number; headSha: string; taskType: string | null },
+    ): Promise<void> => {
       const request: DispatchRequest = {
         nodeId: node.id,
         role: agent,
@@ -308,12 +361,14 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
         botVersion: deps.bots[agent].botVersion,
       };
       if (agent === "qa") {
-        const head = await qaHeadOf(store, node.id);
+        const head = qaRun ?? (await qaHeadOf(store, node.id));
         if (!head) {
           add({ code: "no_head", detail: null });
           return;
         }
-        Object.assign(request, head);
+        request.prNumber = head.prNumber;
+        request.headSha = head.headSha;
+        if (qaRun?.taskType) request.taskType = qaRun.taskType;
       }
       const result = await runs.planDispatch(request, planned);
       if (result.admitted) {
@@ -336,7 +391,31 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
       add({ code: result.reason, detail: null });
     };
 
-    if (role === null) {
+    /**
+     * Why the visual comparison cannot be built at the head, or null when it can, the plan is
+     * not given or the item is not yet stalled (its reads are not worth making then). The start
+     * builds it before admission and stops at a refusal (D-537).
+     */
+    const visualRefusal = async (headSha: string): Promise<string | null> => {
+      if (!deps.visualPlans || !stalled) return null;
+      try {
+        const plan = await deps.visualPlans.plan(node.id, headSha);
+        return plan.ready ? null : plan.reason;
+      } catch {
+        return VISUAL_READS_FAILED;
+      }
+    };
+
+    if (qa) {
+      if (!qa.due) {
+        add({ code: "usage_exhausted_wait", detail: qa.cause, until: qa.resumeAt });
+      } else {
+        const refused =
+          qa.taskType === VISUAL_TASK_TYPE ? await visualRefusal(qa.headSha) : null;
+        if (refused !== null) add({ code: "visual_refused", detail: refused });
+        else await admit("qa", qa);
+      }
+    } else if (role === null) {
       add({ code: "no_role", detail: null });
     } else {
       const queued = await runs.queuedDispatch(node.id);
@@ -372,10 +451,7 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
       }
     }
 
-    const lastEnd = latestRun?.endedAt?.getTime() ?? 0;
-    const readySince = new Date(Math.max(node.stateSince.getTime(), lastEnd));
-    const stalledFor = now.getTime() - readySince.getTime();
-    if (stalledFor < cycleMinutes * MINUTE) continue;
+    if (!stalled) continue;
     items.push({
       nodeId: node.id,
       projectId: node.projectId,

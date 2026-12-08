@@ -17,6 +17,7 @@ import {
 import { approvalDecision } from "../../src/core/approvals.ts";
 import { holdReleaseRequest, holdReleaseTopic } from "../../src/core/hold-release.ts";
 import { createLibrary } from "../../src/core/library.ts";
+import { HEAD_CHANGED_PATHS, setupVisual } from "../visual-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
 
 async function rejectedHeldItem(f: FlowFixture, words: string) {
@@ -121,6 +122,60 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     expect(json.check.switches).toEqual({ killSwitch: true, dryRun: false });
     expect(json.text).toContain("Kill switch: on");
     expect(html).toContain("Kill switch: on (the runner acts on nothing)");
+  });
+
+  it("names why a due visual comparison cannot be built, from CI's bundles (D-537)", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    const v = await setupVisual(f, f.screenshots, f.repoFolders);
+    // A new head whose CI saved the option render but no gallery bundle.
+    const head = "e".repeat(40);
+    await f.evidence(
+      v.nodeId,
+      "ci_run",
+      { conclusion: "success", pr: 7, changedPaths: HEAD_CHANGED_PATHS },
+      { commitSha: head },
+    );
+    v.putHeadOption({ sha: head });
+    // QA's review passed on that head, so the visual comparison is due.
+    const review = await f.run(v.nodeId, "qa", 0, { headSha: head, prNumber: 7 });
+    await f.store.endRun(review.id, {
+      endedAt: f.clock.now(),
+      outcome: "success",
+      turns: 3,
+      minutes: 10,
+      costUsd: 0.1,
+      tokens: null,
+      transcriptRef: null,
+      usageExhaustedCause: null,
+      retryAfterSeconds: null,
+      serviceTierServed: null,
+      capacityRetries: null,
+      capacityWaitSeconds: null,
+      firstTokenMs: null,
+      reportedCostUsd: null,
+    });
+    await f.evidence(
+      v.nodeId,
+      "qa_verdict",
+      { verdict: "pass", findings: [], evidenceIds: [] },
+      { commitSha: head, runId: review.id },
+    );
+    f.advanceMinutes(120);
+
+    const [{ html }, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(json.check.projects[0]?.stalled.items).toMatchObject([
+      {
+        nodeId: v.nodeId,
+        role: "qa",
+        waits: [{ code: "visual_refused", detail: "gallery_bundle_missing" }],
+      },
+    ]);
+    expect(json.text).toContain(
+      "QA's visual comparison cannot be built, so its run does not start",
+    );
+    expect(html).toContain("gallery_bundle_missing");
+    expect(f.runtime.started).toEqual([]);
   });
 
   it("lists each apply made without approval that GitHub shows, from the window's start (D-378, O-158)", async () => {
