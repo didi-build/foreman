@@ -7,13 +7,21 @@ import { describe, expect, it } from "vitest";
 
 import { ROUTING_SETTINGS } from "../src/core/routing.ts";
 import {
+  FIRST_OUTPUT_TOKEN_NEEDS,
+  FIRST_ROUTING_POLICY,
+} from "../src/core/routing-testing.ts";
+import {
   CYCLE_SETTING_PROBLEM,
   stalledItems,
   stalledRuns,
+  VISUAL_READS_FAILED,
+  type StalledItemsDeps,
 } from "../src/core/stalls.ts";
 import type { Store } from "../src/core/store.ts";
+import type { VisualPlan } from "../src/core/visual-comparison.ts";
 import {
   createReconcileFixture,
+  HEAD,
   MINUTE,
   START,
   type ReconcileFixture,
@@ -38,7 +46,10 @@ const CYCLE = 120;
 
 async function fixture() {
   const f = await createReconcileFixture();
-  const items = (store: Store = f.store) => stalledItems({ ...f.deps, store });
+  const items = (
+    store: Store = f.store,
+    visualPlans?: StalledItemsDeps["visualPlans"],
+  ) => stalledItems({ ...f.deps, store, ...(visualPlans ? { visualPlans } : {}) });
   const runs = () => stalledRuns(f.deps);
   /** Live mode: dry run off, so admission alone decides. */
   const live = () => f.setting("dry_run", false);
@@ -65,6 +76,61 @@ async function exhausted(f: ReconcileFixture, nodeId: string) {
     reportedCostUsd: null,
   });
   return run;
+}
+
+/** The run's end, with only the outcome given. */
+async function endRun(f: ReconcileFixture, runId: string, outcome: "success") {
+  await f.store.endRun(runId, {
+    endedAt: f.clock.now(),
+    outcome,
+    turns: 3,
+    minutes: 10,
+    costUsd: 0.1,
+    tokens: null,
+    transcriptRef: null,
+    usageExhaustedCause: null,
+    retryAfterSeconds: null,
+    serviceTierServed: null,
+    capacityRetries: null,
+    capacityWaitSeconds: null,
+    firstTokenMs: null,
+    reportedCostUsd: null,
+  });
+}
+
+/** A design item in review whose QA review passed on the head: the visual comparison is due. */
+async function visualDue(f: ReconcileFixture) {
+  // The test's own route for `qa:visual`, not a model choice (D-249).
+  const policy = structuredClone(FIRST_ROUTING_POLICY) as {
+    taskTypes: Record<string, unknown>;
+  };
+  policy.taskTypes["qa:visual"] = policy.taskTypes["qa:review"];
+  await f.setting(ROUTING_SETTINGS.policy, policy as never);
+  await f.setting(ROUTING_SETTINGS.outputNeeds, {
+    ...FIRST_OUTPUT_TOKEN_NEEDS,
+    "qa:visual": 16000,
+  });
+  const node = await f.node("in_qa_review", {
+    track: "design",
+    ownerRole: "qa",
+    title: "Chat screen",
+  });
+  await f.evidence(
+    node.id,
+    "ci_run",
+    { conclusion: "success", pr: 7 },
+    { commitSha: HEAD },
+  );
+  const review = await f.run(node.id, "qa", 0, { headSha: HEAD, prNumber: 7 });
+  f.advanceMinutes(10);
+  await endRun(f, review.id, "success");
+  await f.evidence(
+    node.id,
+    "qa_verdict",
+    { verdict: "pass", findings: [], evidenceIds: [] },
+    { commitSha: HEAD, runId: review.id },
+  );
+  return node;
 }
 
 describe("the stall check, stalled items (unit: D-112, D-302)", () => {
@@ -292,6 +358,111 @@ describe("the stall check, stalled items (unit: D-112, D-302)", () => {
     await f.node("done");
     f.advanceMinutes(CYCLE);
     expect((await f.items()).items).toEqual([]);
+  });
+
+  it("lists an item in review whose QA run is due, ready since its newest ci_run (D-537)", async () => {
+    const f = await fixture();
+    await f.live();
+    const due = await f.node("in_qa_review", {
+      ownerRole: "qa",
+      title: "Build the page",
+    });
+    // CI not green on the head: QA's run is not due, so the item is not ready to start.
+    const red = await f.node("in_qa_review", { ownerRole: "qa" });
+    await f.evidence(
+      red.id,
+      "ci_run",
+      { conclusion: "failure", pr: 8 },
+      { commitSha: HEAD },
+    );
+    f.advanceMinutes(60);
+    await f.evidence(
+      due.id,
+      "ci_run",
+      { conclusion: "success", pr: 7 },
+      { commitSha: HEAD },
+    );
+
+    f.advanceMinutes(CYCLE - 1);
+    expect((await f.items()).items).toEqual([]);
+
+    f.advanceMinutes(1);
+    expect((await f.items(readOnly(f.store))).items).toEqual([
+      {
+        nodeId: due.id,
+        projectId: f.projectId,
+        title: "Build the page",
+        state: "in_qa_review",
+        role: "qa",
+        readySince: new Date(START + 60 * MINUTE),
+        stalledForMinutes: CYCLE,
+        waits: [{ code: "nothing_found", detail: null }],
+      },
+    ]);
+
+    // QA's check reads no gate, so an open blocking request does not hide the item.
+    await f.openGate(due.id, "privileged_paths:7", { blocking: true });
+    expect((await f.items()).items.map((i) => i.nodeId)).toEqual([due.id]);
+  });
+
+  it("names why QA's visual comparison cannot be built, when the plan is given (D-537)", async () => {
+    const f = await fixture();
+    await f.live();
+    const node = await visualDue(f);
+    const asked: [string, string][] = [];
+    const planned = (plan: VisualPlan) => ({
+      plan: async (nodeId: string, headSha: string) => {
+        asked.push([nodeId, headSha]);
+        return plan;
+      },
+    });
+    const waitsWith = async (visualPlans?: StalledItemsDeps["visualPlans"]) =>
+      (await f.items(readOnly(f.store), visualPlans)).items.map((i) => [
+        i.nodeId,
+        i.role,
+        i.waits,
+      ]);
+    const tooMany = planned({ ready: false, reason: "too_many_components" });
+
+    // Under a cycle the item is not stalled, so the plan's reads are not made.
+    expect(await waitsWith(tooMany)).toEqual([]);
+    expect(asked).toEqual([]);
+
+    f.advanceMinutes(CYCLE);
+    expect(await waitsWith(tooMany)).toEqual([
+      [node.id, "qa", [{ code: "visual_refused", detail: "too_many_components" }]],
+    ]);
+    expect(asked).toEqual([[node.id, HEAD]]);
+    // A plan that throws keeps no error text.
+    const failing = {
+      plan: async (): Promise<VisualPlan> => {
+        throw new Error("GitHub said no at https://example.invalid");
+      },
+    };
+    expect(await waitsWith(failing)).toEqual([
+      [node.id, "qa", [{ code: "visual_refused", detail: VISUAL_READS_FAILED }]],
+    ]);
+    // A plan that builds, or none given (the reconcile flow): admission alone decides.
+    const ready: VisualPlan = {
+      ready: true,
+      headSha: HEAD,
+      option: { name: "a", commitSha: "c".repeat(40) },
+      pairs: [],
+    };
+    const nothing = [[node.id, "qa", [{ code: "nothing_found", detail: null }]]];
+    expect(await waitsWith(planned(ready))).toEqual(nothing);
+    expect(await waitsWith()).toEqual(nothing);
+  });
+
+  it("asks admission for QA's visual run with its task type", async () => {
+    const f = await fixture();
+    await f.live();
+    await visualDue(f);
+    // No route for `qa:visual`, while the review's route is still there.
+    await f.setting(ROUTING_SETTINGS.policy, FIRST_ROUTING_POLICY as never);
+    f.advanceMinutes(CYCLE);
+    const [item] = (await f.items()).items;
+    expect(item?.waits).toEqual([{ code: "no_route", detail: expect.any(String) }]);
   });
 
   it("lists nothing, and says why, when the cycle setting is missing", async () => {

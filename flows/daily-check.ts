@@ -8,12 +8,16 @@
 // structured check and the same check as short plain text (`json`). It writes nothing and opens,
 // re-asks or answers no request (D-272). It runs whatever the kill switch and dry run say, since
 // reading is not acting, and the check says when either is on. Nothing here sends anything: no
-// push alert and no email (D-319); a push alert linking to the page waits for the frontend.
+// push alert and no email (D-319); a push alert linking to the page waits for the frontend. It
+// gives the stall check the visual plan (D-537), so a due QA visual run that cannot be built is
+// listed with why; the plan reads CI's screenshot bundles only for such an item, writing nothing.
+import { pngCodec } from "../src/adapters/screenshots/png.ts";
 import { type DailyCheck, generateDailyCheck } from "../src/core/daily-check.ts";
 import {
   renderDailyCheck,
   renderDailyCheckHtml,
 } from "../src/core/daily-check-render.ts";
+import { createVisualComparisons } from "../src/core/visual-comparison.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";
 import {
   HOLD_RELEASE_REQUEST_FLOW_PATH,
@@ -37,9 +41,11 @@ export interface DailyCheckFlowResult {
 }
 
 export async function run(deps: FlowDeps): Promise<DailyCheckFlowResult> {
-  const check = await generateDailyCheck(deps, {
-    holdReleaseRequestFlow: HOLD_RELEASE_REQUEST_FLOW_PATH,
-  });
+  const visualPlans = createVisualComparisons({ ...deps, png: pngCodec });
+  const check = await generateDailyCheck(
+    { ...deps, visualPlans },
+    { holdReleaseRequestFlow: HOLD_RELEASE_REQUEST_FLOW_PATH },
+  );
   const html = renderDailyCheckHtml(check, {
     flowPages: { [HOLD_RELEASE_REQUEST_FLOW_PATH]: HOLD_RELEASE_REQUEST_PAGE },
   });
