@@ -210,7 +210,7 @@ The first release already records what RSI needs: transitions, evidence, runs wi
 
 ### 3.2 Design track item
 
-Ready for design exploration, In design exploration (visual options), Waiting for Didi (visual approval, or the Council for a small tweak), Writing spec (Designer only edits `design/<area>/<feature>/`), Building components, In QA review on the preview branch, merge by the runner, Verifying on staging, Done. On Done the runner adds a Spec section to the linked developer item (merge commit, paths on main, final decisions) and releases it.
+Ready for design exploration, In design exploration (visual options), Waiting for Didi (visual approval, or the Council for a small tweak), Finishing design (the Designer moves the approved option's components and screens into their permanent folders and finishes them, while the runner checks pixel for pixel that each approved screen still renders as Didi approved it, D-550), In QA review on the preview branch, merge by the runner, Verifying on staging, Done. On Done the runner adds a Spec section to the linked developer item (merge commit, paths on main, final decisions) and releases it.
 
 ### 3.3 Gate request
 
