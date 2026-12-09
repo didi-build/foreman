@@ -5,6 +5,9 @@
 // and the merge guard names the reason, so the item stays In QA review and nothing passing is
 // recorded. A PR that changes only a design item's usual files is read as before, and a commit
 // whose changed paths are not recorded refuses (fails closed).
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { pngCodec } from "../src/adapters/screenshots/png.ts";
@@ -39,8 +42,43 @@ const DESIGN_FILES = [
   "components/example-button/example-button.css",
   "design/gallery/example-button/spec.md",
   "design/gallery/example-button/options/a/index.html",
+  "design/gallery/chat/options/calm/screens/thread.screen.tsx",
+  "screens/chat/thread.screen.tsx",
   "gallery/registry.ts",
 ];
+
+/** A project's app code under `src/`, which the render step never loads (D-544). */
+const APP_FILES = ["src/worker/index.ts", "src/app/main.tsx", "src/core/greet.ts"];
+
+/**
+ * Every repository file the render step loads, starting from its script and following relative
+ * imports (`import ... from "./x.ts"`, `export ... from`, side-effect imports), so a new import
+ * the list misses fails here rather than being trusted silently.
+ */
+function renderStepFiles(): string[] {
+  const root = process.cwd();
+  const seen = new Set<string>();
+  const queue = [join(root, "scripts/render-screenshots.ts")];
+  while (queue.length > 0) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(
+      /(?:^|\n)\s*(?:import|export)\b[^;]*?["'](\.{1,2}\/[^"']+)["']/g,
+    )) {
+      const target = join(dirname(file), match[1] as string);
+      const found = [
+        target,
+        target.replace(/\.js$/, ".ts"),
+        target.replace(/\.js$/, ".tsx"),
+      ].find((candidate) => existsSync(candidate));
+      expect(found, `${relative(root, file)} imports ${match[1]}`).toBeDefined();
+      queue.push(found as string);
+    }
+  }
+  return [...seen].map((file) => relative(root, file)).sort();
+}
 
 async function setup() {
   const f = await createReconcileFixture();
@@ -73,16 +111,43 @@ describe("the screenshot pipeline's paths (D-279)", () => {
       "gallery/shot-mode.ts",
       "gallery/GalleryShot.tsx",
       "gallery/App.tsx",
+      "gallery/screens.ts",
+      "src/core/screenshot-manifest.ts",
+      "src/core/visual-diff.ts",
+      "src/adapters/screenshots/png.ts",
     ]) {
       expect(isScreenshotPipelinePath(path), path).toBe(true);
     }
-    for (const path of [...DESIGN_FILES, "components/x.tsx", "design/a/b/spec.md"]) {
+    for (const path of [
+      ...DESIGN_FILES,
+      ...APP_FILES,
+      "components/x.tsx",
+      "design/a/b/spec.md",
+    ]) {
       expect(isScreenshotPipelinePath(path), path).toBe(false);
     }
     // A folder entry covers what is under it, and a file entry only that file.
     expect(isScreenshotPipelinePath(".github/workflows/other.yml")).toBe(true);
     expect(isScreenshotPipelinePath("scripts/render-screenshots.ts.bak")).toBe(false);
     expect(isScreenshotPipelinePath("gallery/App.tsx/x")).toBe(false);
+  });
+
+  it("lists every repository file the render step loads, so none of its code is trusted unlisted (D-544)", () => {
+    const files = renderStepFiles();
+    // The script, its plain parts, the render mode's constants and the kit's copies of the
+    // runner's code; the walk itself is checked by naming what it must find.
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "scripts/render-screenshots.ts",
+        "scripts/lib/screenshot-bundle.ts",
+        "gallery/shot-mode.ts",
+        "src/core/screenshot-manifest.ts",
+        "src/adapters/screenshots/png.ts",
+      ]),
+    );
+    for (const file of files) {
+      expect(isScreenshotPipelinePath(file), file).toBe(true);
+    }
   });
 
   it("fails closed when the changed paths are not recorded", () => {

@@ -10,8 +10,10 @@
 // `privileged_paths_approved` does (./guards/review.ts), and fails closed: no `ci_run` on that
 // commit, a malformed one, or one without `changedPaths` refuses too.
 //
-// Why each path is listed is in docs/decision-log.md, O-82. Kept narrow on purpose: never
-// `components/`, `design/` or `gallery/registry.ts`, which design items change normally.
+// Why each path is listed is in docs/decision-log.md, O-82 and D-544. Kept narrow on purpose:
+// never `components/`, `design/`, `screens/` or `gallery/registry.ts`, which design items change
+// normally, nor a project's own app code under `src/`, only the three files the render step runs
+// (test/screenshot-pipeline.test.ts holds the list to the render step's imports).
 //
 // Plain logic over an injected store (D-162). Reasons are fixed text and never quote a path.
 import { latest, readCiRun } from "./guards/evidence.ts";
@@ -29,14 +31,20 @@ export const SCREENSHOT_PIPELINE_PATHS: readonly string[] = [
   // the comparison crops the approved option from included, D-281).
   "scripts/render-screenshots.ts",
   "scripts/lib/screenshot-bundle.ts",
-  // The gallery's render mode: its constants, its frame, the switch into it, and its styles.
+  // The gallery's render mode: its constants, its frame, the switch into it, and its styles; the
+  // screen entries' finder, which decides what is a screen (ADR 0120), and the entries' types.
   "gallery/shot-mode.ts",
   "gallery/GalleryShot.tsx",
   "gallery/App.tsx",
   "gallery/gallery.css",
-  // The runner's own code, which the render script runs from the PR's checkout (the manifest
-  // check, the marker regions, the PNG reader and what they import).
-  "src/",
+  "gallery/screens.ts",
+  "gallery/lib/types.ts",
+  // The kit's copies of the runner's code, which the render script runs from the PR's checkout:
+  // the manifest check and marker regions, their types, and the PNG reader (D-544). Every other
+  // file under `src/` is a project's app code, which the render step never loads.
+  "src/core/screenshot-manifest.ts",
+  "src/core/visual-diff.ts",
+  "src/adapters/screenshots/png.ts",
   // Run by Node in the render job: the gallery build's config, and npm's install (the browser
   // driver's pin, every package and its install scripts, and npm's settings).
   "vite.config.ts",
