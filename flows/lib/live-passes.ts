@@ -56,10 +56,13 @@
 //    on Request changes or Reject, whose next run (the spec run, or the fix round) the builder
 //    runs pass then starts. Then the gallery report backstop records what CI's gallery bundle
 //    holds at the head of each design item in Building components with none yet, and takes that
-//    item's advance into In QA review at once (D-504, ./gallery-reports.ts). Then each builder's
-//    done report made while CI was still pending on its head is asked again now CI has a result
-//    (D-506, ./builder-runs.ts): its move on a green head, or on a red one its counted refusal and
-//    the fix round.
+//    item's advance into In QA review at once (D-504, ./gallery-reports.ts). Then the screen lock
+//    backstop records the pixel-exact check of the approved screens at the head of each design
+//    item in a state whose move reads `visual_comparison` with none yet; it does nothing for an
+//    item whose approved option has no screens (ADR 0120 slice 4, D-546, ./screen-locks.ts).
+//    Then each builder's done report made while CI was still pending on its head is asked again
+//    now CI has a result (D-506, ./builder-runs.ts): its move on a green head, or on a red one its
+//    counted refusal and the fix round.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
 //    item a forward move handed on (Didi's approval into Writing spec, the Designer's spec report
@@ -122,6 +125,7 @@ import {
 } from "./reconcile-steps.ts";
 import { galleryReportBackstop, type GalleryBackstopStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
+import { screenLockPass, type ScreenLockPassStep } from "./screen-locks.ts";
 import {
   createVisualAnswers,
   type VisualAnswerStep,
@@ -203,6 +207,11 @@ export interface LivePasses {
    * the advance it then took (D-504).
    */
   galleryReports: GalleryBackstopStep[] | null;
+  /**
+   * What the screen lock backstop did for each design item in a state whose move reads
+   * `visual_comparison` (ADR 0120 slice 4, D-546).
+   */
+  screenLocks: ScreenLockPassStep[] | null;
   /**
    * The done reports a builder made while CI was pending, asked again now CI has a result (D-506):
    * the backstop for the ingest flow's step.
@@ -293,6 +302,7 @@ export async function runLivePasses(
       optionCaptures: null,
       visualAnswers: null,
       galleryReports: null,
+      screenLocks: null,
       waitingReports: null,
       builderRuns: null,
       ...access,
@@ -348,6 +358,7 @@ export async function runLivePasses(
   const optionCaptures = await optionCapturePass(deps);
   const visualAnswers = await visualAnswerPass(deps);
   const galleryReports = await galleryReportBackstop(deps);
+  const screenLocks = await screenLockPass(deps);
   const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
@@ -374,6 +385,7 @@ export async function runLivePasses(
     optionCaptures,
     visualAnswers,
     galleryReports,
+    screenLocks,
     waitingReports,
     builderRuns,
     bootstrapAccess: access.bootstrapAccess,

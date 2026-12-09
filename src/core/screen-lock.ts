@@ -1,0 +1,473 @@
+// The screen lock (ADR 0120 sections 5 and 6, slice 4, D-546). Didi approves built screens, and
+// the runner, in plain code with no model, checks at each later head that CI drew every approved
+// screen again pixel for pixel. It records the result as the head's `visual_comparison`, in the
+// shape the merge guard, QA's fail move and the escalation count already read (docs/guards.md).
+//
+// The baseline. Didi's latest active approval on the item's visual-approval topic names the
+// option (`scope.option`) and the request it answered (`scope.gateRequestId`), and that request
+// names the head it was opened for (`payload.captureCommitSha`, ADR 0120 section 6.4). The
+// baseline is the approved option's runner `screenshot` rows on that commit that carry a
+// `screen`, the latest per `ref`, each read with `readScreenScreenshot` (./option-capture.ts):
+// the screen id, the render's name, the size, the fingerprint option capture computed and the
+// renderer. When the approved option has no such row, which is every item whose options are
+// pages, the lock does nothing at all (`no_locked_screens`): it reads no bundle and writes nothing.
+//
+// When. For a design item in a state whose move needs `visual_comparison` evidence (from the
+// contracts: In QA review, and Finishing design too once ADR 0120 slice 5b adds it), at its head
+// (the newest `ci_run`), once per head: after the ingest flow records CI's end on that head and
+// before it asks for the advance (flows/lib/ingest-delivery.ts), and in the reconcile flow's live
+// passes as the backstop (flows/lib/screen-locks.ts).
+//
+// The check. The head's `screens` bundle is read with the strict reader. For each locked screen
+// and render the bundle must hold exactly one render of that screen id and render name, in the
+// approved option's folder (before the Designer moves it) or under `screens/` (after); renders in
+// any other option folder are not looked at. Its PNG must match the manifest's SHA-256 and decode,
+// with the injected PNG reader, to the manifest's width and height, and the runner computes its
+// fingerprint from the decoded pixels, as capture does; the manifest carries none. A render
+// passes when its width, height and fingerprint equal the baseline's. No threshold. The record:
+// one `visual_comparison` per head, `method: "pixel_exact"`, naming no run, with one entry per
+// locked screen and render (component: the screen id; variant: the render's name), each `match`
+// or `differs`. A `differs` entry has one finding with fixed text (not rendered, another size,
+// other pixels), so a lock that differs is a QA fail as D-252 has it.
+//
+// Refusals record nothing and carry fixed text that never quotes a path, a URL or an id: a pull
+// request that changes the screenshot pipeline or whose changed paths are not recorded (D-279,
+// before any bundle is read), a bundle the port cannot read, a manifest that fails the strict
+// reader, a renderer not known on both sides (no renderer, or no pinned image) or not the same in
+// image and browser (ADR 0120 sections 6.2 and 6.5), a locked screen rendered more than once, a
+// PNG that does not check out, and a baseline row that cannot be read. No `screens` bundle yet
+// waits. The write is one transaction that reads the kill switch and dry run and locks the item
+// first, as capture's does. Plain logic over an injected store, contracts, clock, id source,
+// screenshot port and PNG reader (D-162).
+import type { Contracts } from "./contracts.ts";
+import { visualApprovalTopic } from "./guards/design.ts";
+import { latest } from "./guards/evidence.ts";
+import type { Clock, IdSource } from "./library.ts";
+import {
+  CAPTURE_REFUSAL_TEXT,
+  captureCommitOf,
+  heldBy,
+  readScreenScreenshot,
+  readScreenshotBundle,
+  screenFingerprint,
+} from "./option-capture.ts";
+import type { Renderer, ScreenShot } from "./screenshot-manifest.ts";
+import {
+  CHANGED_PATHS_UNKNOWN_REASON,
+  SCREENSHOT_PIPELINE_REASON,
+  screenshotPipelineAt,
+} from "./screenshot-pipeline.ts";
+import type { Evidence, Json, Node, Store, StoreOps } from "./store.ts";
+import {
+  approvedPick,
+  readScreenshotManifest,
+  type PngCodec,
+  type ScreenshotBundles,
+} from "./visual-comparison.ts";
+
+/** The lock's `visual_comparison` method (ADR 0120 section 5). */
+export const PIXEL_EXACT = "pixel_exact";
+
+/** The evidence kind whose moves the lock records for, and which it records. */
+const LOCK_KIND = "visual_comparison";
+
+/** The `ref` of the lock's record on a head: one per head. */
+export const screenLockRef = (headSha: string): string =>
+  `runner:screen_lock:${headSha}`;
+
+export type LockRefusal =
+  /** The PR changes the screenshot pipeline (D-279). */
+  | "screenshot_pipeline_changed"
+  /** The head's `ci_run` lists no changed paths, so the pipeline cannot be checked (D-279). */
+  | "changed_paths_unknown"
+  /** The screenshot port failed to read the head's `screens` bundle. */
+  | "bundle_unreadable"
+  /** The `screens` manifest fails the strict reader. */
+  | "bundle_invalid"
+  /** A baseline row of the approved option's screens cannot be read. */
+  | "baseline_invalid"
+  /** The baseline or the head names no renderer, or one without a pinned image. */
+  | "renderer_unknown"
+  /** The head's renderer differs from the baseline's in image or browser. */
+  | "renderer_changed"
+  /** A locked screen and render is in the bundle more than once where the lock looks. */
+  | "screen_rendered_twice"
+  /** A found render's PNG is missing, does not match its SHA-256, or decodes to another size. */
+  | "screen_file_changed";
+
+/** The fixed text of each refusal. Never a file, a path, a URL or an id. */
+export const LOCK_REFUSAL_TEXT: Readonly<Record<LockRefusal, string>> = {
+  screenshot_pipeline_changed: SCREENSHOT_PIPELINE_REASON,
+  changed_paths_unknown: CHANGED_PATHS_UNKNOWN_REASON,
+  bundle_unreadable: CAPTURE_REFUSAL_TEXT.screens_bundle_unreadable,
+  bundle_invalid: CAPTURE_REFUSAL_TEXT.screens_bundle_invalid,
+  baseline_invalid: "the approved screens' records cannot be read",
+  renderer_unknown:
+    "the approved screens or the head's screens name no pinned renderer, so the lock cannot tell they were drawn alike",
+  renderer_changed:
+    "the head's screens were drawn by another renderer than the approved screens",
+  screen_rendered_twice: "an approved screen is rendered more than once at the head",
+  screen_file_changed: "a screen image does not match CI's manifest",
+};
+
+/** Why a locked render differs at the head. */
+export type LockDifference = "not_rendered" | "size_differs" | "pixels_differ";
+
+/** The fixed finding of each difference, recorded as the entry's one finding. */
+export const LOCK_FINDING_TEXT: Readonly<Record<LockDifference, string>> = {
+  not_rendered:
+    "The head renders no image of this approved screen at this render, neither in the approved option's folder nor in the screens folder.",
+  size_differs:
+    "The head's image of this approved screen has another width or height than the approved image.",
+  pixels_differ:
+    "The head's image of this approved screen differs from the approved image in at least one pixel.",
+};
+
+/** One locked screen and render: what the baseline row recorded. */
+export interface LockedScreen {
+  screen: string;
+  render: string;
+  width: number;
+  height: number;
+  fingerprint: string;
+  renderer: Renderer | null;
+}
+
+/** The approved option's screens at the commit Didi's request was opened for. */
+export interface LockBaseline {
+  option: string;
+  /** The option's folder, `design/<area>/<feature>/options/<name>`. */
+  path: string;
+  captureCommitSha: string;
+  /** Sorted by screen id, then render. */
+  screens: LockedScreen[];
+}
+
+export type ScreenLockStep =
+  | {
+      nodeId: string;
+      step: "recorded";
+      evidenceId: string;
+      headSha: string;
+      outcome: "match" | "differs";
+    }
+  | { nodeId: string; step: "refused"; reason: LockRefusal; text: string }
+  | {
+      nodeId: string;
+      step:
+        | "no_item"
+        /** Not a design item in a state whose move reads `visual_comparison`. */
+        | "not_locking"
+        /** No `ci_run` names a head yet. */
+        | "no_head"
+        /** The approved option has no screen rows (or no option is approved): nothing to lock. */
+        | "no_locked_screens"
+        /** The lock is recorded on the head already. */
+        | "already_recorded"
+        /** CI has not uploaded the head's `screens` bundle (yet). Asked again later. */
+        | "bundle_missing"
+        /** The item moved, or its head changed, while the bundle was read. Asked again later. */
+        | "changed_meanwhile"
+        | "kill_switch"
+        | "dry_run";
+    };
+
+/** The only store reads the lock's first checks make. */
+export type LockReadOps = Pick<
+  StoreOps,
+  "getSetting" | "getNode" | "listEvidence" | "listDecisionsForNode" | "getGateRequest"
+>;
+
+export interface ScreenLocksOptions {
+  store: Store;
+  contracts: Contracts;
+  clock: Clock;
+  ids: IdSource;
+  screenshots: ScreenshotBundles;
+  /** The PNG reader the fingerprints are computed with (src/adapters/screenshots/png.ts). */
+  png: Pick<PngCodec, "decode">;
+}
+
+const isObject = (value: Json): value is { [key: string]: Json } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const byScreen = (a: LockedScreen, b: LockedScreen): number => {
+  const key = (s: LockedScreen) => `${s.screen}\n${s.render}`;
+  return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
+};
+
+/**
+ * The approved option's locked screens, or null when no approval names an option whose capture
+ * recorded screens, or `invalid` when a row of those screens cannot be read. Reads only.
+ */
+export async function lockBaseline(
+  ops: Pick<StoreOps, "listDecisionsForNode" | "getGateRequest" | "listEvidence">,
+  nodeId: string,
+): Promise<LockBaseline | null | "invalid"> {
+  const pick = await approvedPick(ops, nodeId);
+  if (!pick?.gateRequestId) return null;
+  const request = await ops.getGateRequest(pick.gateRequestId);
+  if (request?.nodeId !== nodeId || request.topicKey !== visualApprovalTopic(nodeId)) {
+    return null;
+  }
+  const captureCommitSha = captureCommitOf(request);
+  if (!captureCommitSha) return null;
+  // The latest row per ref, as the readers take the latest screenshot (evidence is append-only).
+  const rows = new Map<string, Evidence>();
+  for (const row of await ops.listEvidence({
+    nodeId,
+    kind: "screenshot",
+    commitSha: captureCommitSha,
+  })) {
+    const payload = row.payload;
+    if (row.recordedBy !== "runner" || !isObject(payload)) continue;
+    if (!Object.hasOwn(payload, "screen") || payload.option !== pick.option) continue;
+    rows.set(row.ref, row);
+  }
+  if (rows.size === 0) return null;
+  const screens: LockedScreen[] = [];
+  let path: string | null = null;
+  for (const row of rows.values()) {
+    const read = readScreenScreenshot(row.payload);
+    if (!read || (path !== null && read.path !== path)) return "invalid";
+    path = read.path;
+    const { screen, render, width, height, fingerprint, renderer } = read;
+    screens.push({ screen, render, width, height, fingerprint, renderer });
+  }
+  if (new Set(screens.map((s) => `${s.screen}\n${s.render}`)).size !== screens.length) {
+    return "invalid";
+  }
+  return {
+    option: pick.option,
+    path: path as string,
+    captureCommitSha,
+    screens: screens.sort(byScreen),
+  };
+}
+
+/** A renderer the lock can compare: named, with CI's pinned image (ADR 0120 section 6.2). */
+const pinned = (renderer: Renderer | null | undefined): renderer is Renderer =>
+  renderer !== null && renderer !== undefined && renderer.image !== null;
+
+/** One entry of the record: a locked screen and render, and how it compares at the head. */
+function entry(locked: LockedScreen, difference: LockDifference | null): Json {
+  return {
+    component: locked.screen,
+    variant: locked.render,
+    result: difference === null ? "match" : "differs",
+    findings:
+      difference === null
+        ? []
+        : [{ what: LOCK_FINDING_TEXT[difference], specLine: "" }],
+  };
+}
+
+export function createScreenLocks(options: ScreenLocksOptions) {
+  const { store, contracts, clock, ids, screenshots, png } = options;
+  /** The moves whose guards read `visual_comparison`: the lock records in their states. */
+  const moves = contracts.transitions.filter(
+    (m) =>
+      !m.escalation &&
+      (m.evidence ?? []).includes(LOCK_KIND) &&
+      (!m.tracks || m.tracks.includes("design")),
+  );
+  const locking = (node: Node): boolean =>
+    node.track === "design" && moves.some((m) => m.from === node.state);
+
+  /** Whether the lock's record is on the head already. */
+  const recordedOn = async (
+    ops: Pick<StoreOps, "listEvidence">,
+    nodeId: string,
+    headSha: string,
+  ): Promise<boolean> =>
+    (await ops.listEvidence({ nodeId, kind: LOCK_KIND, commitSha: headSha })).some(
+      (e) => e.recordedBy === "runner" && e.ref === screenLockRef(headSha),
+    );
+
+  type Wait = Exclude<
+    ScreenLockStep["step"],
+    "recorded" | "refused" | "bundle_missing" | "changed_meanwhile"
+  >;
+
+  /** The item, its head and its baseline when the lock is due, or why it waits. Reads only. */
+  async function first(
+    ops: LockReadOps,
+    nodeId: string,
+  ): Promise<
+    | { wait: Wait }
+    | { wait: null; node: Node; headSha: string; baseline: LockBaseline | "invalid" }
+  > {
+    const held = await heldBy(ops);
+    if (held) return { wait: held };
+    const node = await ops.getNode(nodeId);
+    if (!node) return { wait: "no_item" };
+    if (!locking(node)) return { wait: "not_locking" };
+    const headSha = latest(
+      await ops.listEvidence({ nodeId, kind: "ci_run" }),
+    )?.commitSha;
+    if (!headSha) return { wait: "no_head" };
+    const baseline = await lockBaseline(ops, nodeId);
+    if (baseline === null) return { wait: "no_locked_screens" };
+    if (await recordedOn(ops, nodeId, headSha)) return { wait: "already_recorded" };
+    return { wait: null, node, headSha, baseline };
+  }
+
+  const refuse = (nodeId: string, reason: LockRefusal): ScreenLockStep => ({
+    nodeId,
+    step: "refused",
+    reason,
+    text: LOCK_REFUSAL_TEXT[reason],
+  });
+
+  /** The head's renders of the locked screens compared with the baseline, or why not. */
+  async function check(
+    repo: string,
+    nodeId: string,
+    headSha: string,
+    baseline: LockBaseline,
+  ): Promise<
+    | { refused: LockRefusal }
+    | { wait: "bundle_missing" }
+    | { entries: Json[]; pass: boolean }
+  > {
+    // D-279: a bundle from a PR that changes how bundles are made is never read.
+    const pipeline = await screenshotPipelineAt(store, nodeId, headSha);
+    if (!pipeline.trusted) return { refused: pipeline.reason };
+    const bundle = await readScreenshotBundle(screenshots, repo, headSha, "screens");
+    if (bundle === "unreadable") return { refused: "bundle_unreadable" };
+    if (bundle === null) return { wait: "bundle_missing" };
+    const read = readScreenshotManifest(bundle.manifest, headSha, "screens");
+    if ("problem" in read || read.manifest.kind !== "screens") {
+      return { refused: "bundle_invalid" };
+    }
+    const { screens: shots, renderer } = read.manifest;
+    for (const locked of baseline.screens) {
+      if (!pinned(locked.renderer) || !pinned(renderer)) {
+        return { refused: "renderer_unknown" };
+      }
+      if (
+        locked.renderer.image !== renderer.image ||
+        locked.renderer.browser !== renderer.browser
+      ) {
+        return { refused: "renderer_changed" };
+      }
+    }
+    // Where the lock looks: the approved option's folder, and `screens/` (option null).
+    const found = baseline.screens.map((locked) =>
+      shots.filter(
+        (s) =>
+          s.screen === locked.screen &&
+          s.render === locked.render &&
+          (s.option === null || s.option.path === baseline.path),
+      ),
+    );
+    if (found.some((shots) => shots.length > 1)) {
+      return { refused: "screen_rendered_twice" };
+    }
+    const entries: Json[] = [];
+    let pass = true;
+    for (const [i, locked] of baseline.screens.entries()) {
+      const shot: ScreenShot | undefined = found[i]?.[0];
+      let difference: LockDifference | null = null;
+      if (!shot) {
+        difference = "not_rendered";
+      } else {
+        const fingerprint = await screenFingerprint(png, bundle, shot);
+        if (fingerprint === null) return { refused: "screen_file_changed" };
+        if (shot.width !== locked.width || shot.height !== locked.height) {
+          difference = "size_differs";
+        } else if (fingerprint !== locked.fingerprint) {
+          difference = "pixels_differ";
+        }
+      }
+      if (difference !== null) pass = false;
+      entries.push(entry(locked, difference));
+    }
+    return { entries, pass };
+  }
+
+  /** Records the lock on the head in one transaction that reads the switches, item locked. */
+  function record(
+    nodeId: string,
+    headSha: string,
+    payload: { [key: string]: Json },
+    outcome: "match" | "differs",
+  ): Promise<ScreenLockStep> {
+    return store.transaction(async (tx): Promise<ScreenLockStep> => {
+      const held = await heldBy(tx);
+      if (held) return { nodeId, step: held };
+      const locked = await tx.getNodeForUpdate(nodeId);
+      if (!locked || !locking(locked)) return { nodeId, step: "changed_meanwhile" };
+      const nowHead = latest(await tx.listEvidence({ nodeId, kind: "ci_run" }));
+      if (nowHead?.commitSha !== headSha) return { nodeId, step: "changed_meanwhile" };
+      if (await recordedOn(tx, nodeId, headSha)) {
+        return { nodeId, step: "already_recorded" };
+      }
+      const evidenceId = ids.next();
+      await tx.insertEvidence({
+        id: evidenceId,
+        nodeId,
+        runId: null,
+        kind: LOCK_KIND,
+        ref: screenLockRef(headSha),
+        commitSha: headSha,
+        payload,
+        recordedBy: "runner",
+        recordedAt: clock.now(),
+        supersedesId: null,
+      });
+      return { nodeId, step: "recorded", evidenceId, headSha, outcome };
+    });
+  }
+
+  return {
+    locking,
+
+    /** Design items in a lock state: the ones the reconcile pass looks at. */
+    async pending(): Promise<string[]> {
+      const states = [...new Set(moves.map((m) => m.from))];
+      const nodes = (
+        await Promise.all(states.map((state) => store.listNodes({ state })))
+      ).flat();
+      return nodes.filter(locking).map((n) => n.id);
+    },
+
+    /** Whether the lock would read CI's bundle at the item's head now. Writes nothing. */
+    async due(nodeId: string): Promise<boolean> {
+      const at = await first(store, nodeId);
+      return at.wait === null;
+    },
+
+    /**
+     * Checks the head's renders of the approved screens and records the result, or says why
+     * not. Repeating it for the same head writes nothing more.
+     */
+    async lock(nodeId: string): Promise<ScreenLockStep> {
+      const at = await first(store, nodeId);
+      if (at.wait !== null) return { nodeId, step: at.wait };
+      const { node, headSha, baseline } = at;
+      if (baseline === "invalid") return refuse(nodeId, "baseline_invalid");
+      const project = await store.getProject(node.projectId);
+      if (!project) return { nodeId, step: "no_item" };
+      const checked = await check(project.repo, nodeId, headSha, baseline);
+      if ("refused" in checked) return refuse(nodeId, checked.refused);
+      if ("wait" in checked) return { nodeId, step: checked.wait };
+      const outcome = checked.pass ? "match" : "differs";
+      return record(
+        nodeId,
+        headSha,
+        {
+          method: PIXEL_EXACT,
+          pass: checked.pass,
+          outcome,
+          option: baseline.option,
+          optionCommitSha: baseline.captureCommitSha,
+          components: checked.entries,
+        },
+        outcome,
+      );
+    },
+  };
+}
+
+export type ScreenLocks = ReturnType<typeof createScreenLocks>;

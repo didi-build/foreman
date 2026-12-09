@@ -13,8 +13,10 @@
 // result or a fact recorded before), option capture when capture's own due check says a capture
 // is due (`createCaptureReads`, ./option-capture.ts), the gallery report on a design item's head
 // in Building components when one is due (D-504, ./gallery-reports.ts), which the advance's guard
-// `spec_components_exist` reads, and the advance into In QA review when the
-// advance check says its guards pass now (`createAdvances`, `advanceItem` in
+// `spec_components_exist` reads, the screen lock on a design item's head in a state whose move
+// reads `visual_comparison` when one is due (ADR 0120 slice 4, D-546, ./screen-locks.ts), which
+// is never due for an item whose approved option has no screens, and the advance into In QA
+// review when the advance check says its guards pass now (`createAdvances`, `advanceItem` in
 // ./reconcile-steps.ts), and then a builder's done report asked while CI was still pending on that
 // head, asked again now CI has a result (D-506, `waitingReportPass` in ./builder-runs.ts). They are
 // the same checks and steps, in the same order, and each reads
@@ -40,6 +42,11 @@ import { waitingReportPass, type WaitingReportStep } from "./builder-runs.ts";
 import { galleryReportPass, type GalleryReportPassStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import { advanceItem, type AdvanceItemResult } from "./reconcile-steps.ts";
+import {
+  screenLockPass,
+  screenLocksOf,
+  type ScreenLockPassStep,
+} from "./screen-locks.ts";
 
 /** What followed CI's end on one item's head. A step not due is left out. */
 export interface AfterCiEnd {
@@ -48,6 +55,8 @@ export interface AfterCiEnd {
   optionCapture?: OptionCapturePassStep[] | "failed";
   /** The gallery report when one was due (D-504), or `failed` when its check threw. */
   galleryReport?: GalleryReportPassStep[] | "failed";
+  /** The screen lock when one was due (D-546), or `failed` when its check threw. */
+  screenLock?: ScreenLockPassStep[] | "failed";
   /** The advance when it was due (O-104), or `failed` when it threw. */
   advance?: AdvanceItemResult | "failed";
   /**
@@ -80,6 +89,7 @@ async function afterCiEnds(
 ): Promise<AfterCiEnd[]> {
   const captures = createCaptureReads(deps.contracts);
   const galleries = createGalleryReports(deps);
+  const locks = screenLocksOf(deps);
   const advances = createAdvances(deps);
   const steps: AfterCiEnd[] = [];
   for (const nodeId of new Set(finished.map((ci) => ci.nodeId))) {
@@ -94,6 +104,11 @@ async function afterCiEnds(
       () => galleryReportPass(deps, [nodeId]),
     );
     if (gallery !== undefined) step.galleryReport = gallery;
+    const lock = await attempt(
+      () => locks.due(nodeId),
+      () => screenLockPass(deps, [nodeId]),
+    );
+    if (lock !== undefined) step.screenLock = lock;
     const advance = await attempt(
       async () => (await advances.due(nodeId)).due,
       () => advanceItem(deps, nodeId),

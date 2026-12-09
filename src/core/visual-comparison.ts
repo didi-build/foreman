@@ -266,13 +266,15 @@ const scopeOf = (value: Json): { [key: string]: Json } =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 
 /**
- * The option Didi approved for the item: the `option` on Didi's latest active approval of the
- * item's visual-approval request, or null when none names one.
+ * Didi's pick for the item: the `option` on Didi's latest active approval of the item's
+ * visual-approval request, and the request that approval answered (`scope.gateRequestId`, null
+ * when it names none), or null when no such approval names an option. The screen lock finds the
+ * approved capture's commit from that request (./screen-lock.ts, ADR 0120 section 6.4).
  */
-export async function approvedOption(
+export async function approvedPick(
   store: Pick<StoreOps, "listDecisionsForNode">,
   nodeId: string,
-): Promise<string | null> {
+): Promise<{ option: string; gateRequestId: string | null } | null> {
   const topic = visualApprovalTopic(nodeId);
   const approval = latest(
     (await store.listDecisionsForNode(nodeId)).filter(
@@ -283,8 +285,24 @@ export async function approvedOption(
         scopeOf(d.scope).topicKey === topic,
     ),
   );
-  const option = approval ? scopeOf(approval.scope).option : undefined;
-  return typeof option === "string" && OPTION.test(option) ? option : null;
+  const scope = approval ? scopeOf(approval.scope) : {};
+  const { option, gateRequestId } = scope;
+  if (typeof option !== "string" || !OPTION.test(option)) return null;
+  return {
+    option,
+    gateRequestId: typeof gateRequestId === "string" ? gateRequestId : null,
+  };
+}
+
+/**
+ * The option Didi approved for the item: the `option` on Didi's latest active approval of the
+ * item's visual-approval request, or null when none names one.
+ */
+export async function approvedOption(
+  store: Pick<StoreOps, "listDecisionsForNode">,
+  nodeId: string,
+): Promise<string | null> {
+  return (await approvedPick(store, nodeId))?.option ?? null;
 }
 
 /**
