@@ -417,6 +417,54 @@ describe("Bootstrap's restart and its newest restarted run (unit with fakes, O-1
     await expect(fakes().runs.latestRestart("a/b")).rejects.toThrow();
   });
 
+  it("reads whether main is protected with a contents read token for that repository (D-542)", async () => {
+    const f = fakes({
+      gets: [{ status: 200, body: encode({ name: "main", protected: true }) }],
+    });
+    expect(await f.runs.mainProtected("garden-notes")).toBe(true);
+    expect(f.readMints).toEqual([
+      { repository: "didi-build/garden-notes", permission: "contents" },
+    ]);
+    expect(f.mints).toEqual([]);
+    expect(f.gets).toEqual([
+      {
+        path: "/repos/didi-build/garden-notes/branches/main",
+        token: READ_TOKEN,
+        accept: "json",
+        maxBytes: 4 * 1024 * 1024,
+      },
+    ]);
+    const open = fakes({
+      gets: [{ status: 200, body: encode({ name: "main", protected: false }) }],
+    });
+    expect(await open.runs.mainProtected("garden-notes")).toBe(false);
+  });
+
+  it("reads no main as not protected, and throws on any other answer", async () => {
+    const missing = fakes({ gets: [{ status: 404, body: encode({}) }] });
+    expect(await missing.runs.mainProtected("garden-notes")).toBe(false);
+    for (const status of [401, 403, 500]) {
+      await expect(
+        fakes({ gets: [{ status, body: encode({}) }] }).runs.mainProtected(
+          "garden-notes",
+        ),
+      ).rejects.toThrow();
+    }
+    for (const body of [
+      { name: "main" },
+      { name: "main", protected: "yes" },
+      ["main"],
+    ]) {
+      await expect(
+        fakes({ gets: [{ status: 200, body: encode(body) }] }).runs.mainProtected(
+          "garden-notes",
+        ),
+        JSON.stringify(body),
+      ).rejects.toThrow();
+    }
+    await expect(fakes().runs.mainProtected("a/b")).rejects.toThrow();
+  });
+
   it("takes only a restarted Bootstrap run as the newest one", () => {
     const run = {
       event: "workflow_dispatch",

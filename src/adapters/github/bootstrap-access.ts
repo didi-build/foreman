@@ -22,6 +22,9 @@
 // - `latestRestart`: "List workflow runs for a workflow",
 //   `GET /repos/didi-build/<name>/actions/workflows/bootstrap.yml/runs?event=workflow_dispatch&per_page=1`,
 //   newest first, with the runner App's read-only `actions` token for that one repository (D-267).
+// - `mainProtected`: "Get a branch", `GET /repos/didi-build/<name>/branches/main`, whose `protected`
+//   is true once a branch protection rule applies, with the runner App's read-only `contents` token
+//   for that one repository (D-542). A 404 is no main, so not protected.
 //
 // A refused mint, a failed call or any other answer is refused, naming the step and, when GitHub
 // answered, its status, and nothing else is tried again. The runner mints each token with its App's key (flows/lib/compose.ts, O-125).
@@ -289,6 +292,31 @@ export function createGitHubBootstrapRuns({
         );
       }
       return newestRunOf(json(answer.body));
+    },
+
+    async mainProtected(name) {
+      if (!isRepositoryName(name)) throw new GitHubReadError("not a repository name");
+      const token = await readTokens.mint({
+        repository: `${GITHUB_ORGANIZATION}/${name}`,
+        permission: "contents",
+      });
+      const answer = await http.get({
+        path: `/repos/${GITHUB_ORGANIZATION}/${name}/branches/${BOOTSTRAP_REF}`,
+        token,
+        accept: "json",
+        maxBytes: MAX_ANSWER_BYTES,
+      });
+      if (answer.status === 404) return false;
+      if (answer.status !== 200) {
+        throw new GitHubReadError(
+          `reading main's protection failed with ${answer.status}`,
+        );
+      }
+      const body = json(answer.body);
+      if (!isObject(body) || typeof body.protected !== "boolean") {
+        throw new GitHubReadError("main's protection is not in GitHub's answer");
+      }
+      return body.protected;
     },
   };
 }

@@ -26,6 +26,13 @@
 // `didi-build` and has none (`resolveTokenPolicy`, scripts/lib/bootstrap.mjs), so a successful
 // restarted run is one that had the token.
 //
+// The daily check alone also reads whether main is protected (D-542), Bootstrap's own sign that a
+// repository is set up: its decide step calls a protected default branch "already set up". A
+// failed restarted run on a repository whose main is protected was set up some other way, as
+// didi-build/form-trial was by its first push run on 2026-11-22, so the check does not list it.
+// The form and the backstop read only the restarted run, as before, so access is never kept
+// longer.
+//
 // The switches: under the kill switch none of the three acts (the existing rule; whether a step
 // that only narrows access should still run is N-100). Dry run reports what each would do and
 // changes nothing on GitHub. Every refusal is fixed text that quotes no token and no input.
@@ -144,6 +151,12 @@ export interface BootstrapRuns {
    * when there is none, read with the runner App's `actions: read` token. Throws on a failed read.
    */
   latestRestart(name: string): Promise<BootstrapRun | null>;
+  /**
+   * Whether main of `didi-build/<name>` is protected, read with the runner App's read-only
+   * `contents` token for that one repository (D-542). False when there is no main. Throws on a
+   * failed read.
+   */
+  mainProtected(name: string): Promise<boolean>;
 }
 
 /** Where a project's setup is, from the newest restarted run (see "finished" above). */
@@ -175,7 +188,10 @@ export type SetupRefusal =
  * for the backstop to remove.
  */
 export async function startSetup(
-  deps: { bootstrapAccess: BootstrapAccess; bootstrapRuns: BootstrapRuns },
+  deps: {
+    bootstrapAccess: BootstrapAccess;
+    bootstrapRuns: Pick<BootstrapRuns, "restart">;
+  },
   name: string,
   inputs: BootstrapInputs,
 ): Promise<
@@ -304,7 +320,8 @@ export async function bootstrapAccessPass(deps: {
   store: Switches & Pick<StoreOps, "listProjects">;
   clock: Clock;
   bootstrapAccess: BootstrapAccess;
-  bootstrapRuns: BootstrapRuns;
+  /** Only the restarted run: whether main is protected never keeps access (D-542). */
+  bootstrapRuns: Pick<BootstrapRuns, "latestRestart">;
 }): Promise<BootstrapAccessPass | null> {
   const held = await switchesOf(deps.store);
   if (held === "kill_switch") return null;
@@ -371,7 +388,10 @@ export interface FailedSetup {
 }
 
 export interface SetupReport {
-  /** Projects whose restarted Bootstrap run completed with a conclusion other than success. */
+  /**
+   * Projects whose restarted Bootstrap run completed with a conclusion other than success and
+   * whose main is not protected.
+   */
   failed: FailedSetup[];
   /** Slugs of the projects whose Bootstrap runs could not be read. */
   unreadable: string[];
@@ -383,10 +403,11 @@ export const failedSetupMessage = (slug: string): string =>
 /**
  * For the daily check: each registered project whose setup failed. Reads only. A project whose
  * repository is not `didi-build/<slug>`, or that is not on the Cloudflare target (Foreman's own
- * row, O-166), is not one the form set up, and is left out.
+ * row, O-166), is not one the form set up, and is left out. A failed restarted run is listed only
+ * while main is not protected (D-542, see "finished" above); main is read only for those.
  */
 export async function failedSetups(
-  deps: { bootstrapRuns: Pick<BootstrapRuns, "latestRestart"> },
+  deps: { bootstrapRuns: Pick<BootstrapRuns, "latestRestart" | "mainProtected"> },
   projects: readonly Project[],
 ): Promise<SetupReport> {
   const report: SetupReport = { failed: [], unreadable: [] };
@@ -398,14 +419,16 @@ export async function failedSetups(
     )
     .sort((a, b) => a.slug.localeCompare(b.slug));
   for (const project of own) {
-    let state: SetupState;
+    let failed: boolean;
     try {
-      state = setupStateOf(await deps.bootstrapRuns.latestRestart(project.slug));
+      failed =
+        setupStateOf(await deps.bootstrapRuns.latestRestart(project.slug)) ===
+          "failed" && !(await deps.bootstrapRuns.mainProtected(project.slug));
     } catch {
       report.unreadable.push(project.slug);
       continue;
     }
-    if (state === "failed") {
+    if (failed) {
       report.failed.push({
         slug: project.slug,
         message: failedSetupMessage(project.slug),
