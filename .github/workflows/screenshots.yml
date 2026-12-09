@@ -3,10 +3,12 @@ name: Screenshots
 # CI's render step for the visual comparison (D-242, D-275 point 1, ADR 0112). On each pull request
 # commit it renders the gallery, the exploration options the pull request changes, and every option
 # folder at the head, and uploads each bundle as the workflow artifact the runner reads by commit
-# (D-276, src/adapters/screenshots/github-artifacts.ts). The last one (`head-options`) is rendered
+# (D-276, src/adapters/screenshots/github-artifacts.ts). The third one (`head-options`) is rendered
 # in this same job, on the same machine with the same browser and fonts as the gallery, so the
 # visual comparison crops the approved option from it and a difference left is a design difference,
-# not a change of runner image (D-281). No secrets are used.
+# not a change of runner image (D-281). Last, it renders every screen entry at phone width
+# (`screens`, manifest version 2, ADR 0120 slice 2), after the three bundles the deployed runner
+# reads are uploaded, so a screen that fails to render never holds them back. No secrets are used.
 #
 # The renderer is pinned (ADR 0120 section 6.2, D-540): every job runs in Microsoft's Playwright
 # image for the exact playwright-core version in package.json, pinned by digest, and renders with
@@ -14,11 +16,11 @@ name: Screenshots
 # scripts/render-screenshots.ts. RENDERER_IMAGE repeats the image so each manifest records it with
 # the browser's version; test/screenshot-bundle.test.ts holds every copy to the same reference.
 #
-# The determinism check (ADR 0120 slice 1): render-determinism renders the gallery three times in
-# one job and compares the decoded pixels (scripts/compare-renders.ts), then render-determinism-fresh
-# renders it once more on a fresh machine and compares with the first job's fingerprints. A
-# difference fails the workflow and names the first shot that differs. Neither job uploads a bundle
-# the runner reads.
+# The determinism check (ADR 0120 slices 1 and 2): render-determinism renders the gallery and the
+# screens three times each in one job and compares the decoded pixels (scripts/compare-renders.ts),
+# then render-determinism-fresh renders both once more on a fresh machine and compares with the
+# first job's fingerprints. A difference fails the workflow and names the first shot that differs.
+# Neither job uploads a bundle the runner reads.
 
 on:
   pull_request:
@@ -84,6 +86,15 @@ jobs:
           name: foreman-screenshots-head-options
           path: screenshots/head-options/
           if-no-files-found: error
+      - name: Render every screen entry at the head
+        run: node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens
+      - name: Upload the screens bundle
+        if: hashFiles('screenshots/screens/manifest.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: foreman-screenshots-screens
+          path: screenshots/screens/
+          if-no-files-found: error
 
   render-determinism:
     name: render-determinism
@@ -116,11 +127,20 @@ jobs:
           done
       - name: Compare the three renders
         run: node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fingerprints.json determinism/run-1 determinism/run-2 determinism/run-3
+      - name: Render the screens three times on this machine
+        run: |
+          for run in 1 2 3; do
+            node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out "determinism/screens-$run"
+          done
+      - name: Compare the three screens renders
+        run: node scripts/compare-renders.ts --kind screens --commit "$HEAD_SHA" --out determinism/screens-fingerprints.json determinism/screens-1 determinism/screens-2 determinism/screens-3
       - name: Upload the fingerprints for the render on a fresh machine
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: render-determinism-fingerprints
-          path: determinism/fingerprints.json
+          path: |
+            determinism/fingerprints.json
+            determinism/screens-fingerprints.json
           if-no-files-found: error
 
   render-determinism-fresh:
@@ -150,6 +170,8 @@ jobs:
         run: npm ci
       - name: Render the gallery once on this machine
         run: node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fresh
+      - name: Render the screens once on this machine
+        run: node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out determinism/screens-fresh
       - name: Download the first job's fingerprints
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -157,3 +179,5 @@ jobs:
           path: determinism/
       - name: Compare with the first job's renders
         run: node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" determinism/fingerprints.json determinism/fresh
+      - name: Compare the screens with the first job's renders
+        run: node scripts/compare-renders.ts --kind screens --commit "$HEAD_SHA" determinism/screens-fingerprints.json determinism/screens-fresh

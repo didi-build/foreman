@@ -109,3 +109,12 @@ html.gallery-shot-mode *::after {
   padding: 16px;
   background: #fff;
 }
+
+/* A screen on the normal page, at the screen render's phone width (scripts/render-screenshots.ts). */
+.gallery-screen-preview {
+  width: 375px;
+  max-width: 100%;
+  border: 1px solid #e4e4e7;
+  background: #fff;
+  contain: layout paint;
+}

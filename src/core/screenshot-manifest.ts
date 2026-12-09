@@ -6,6 +6,11 @@
 // scripts/lib/screenshot-bundle.ts) builds its regions with `regionFromMarker` and checks what it
 // wrote with the same reader.
 //
+// The gallery, options and head-options bundles are version 1, as the deployed runner reads them.
+// The screens bundle (ADR 0120 sections 4 to 6) is version 2: one entry per screen and render, for
+// option capture and the screen lock of later slices, which compute each image's raster
+// fingerprint themselves from the PNG (`rasterFingerprint`), so the manifest carries none.
+//
 // Self-contained on purpose: it imports only a type and Node's crypto, so a project's copy of the
 // render step needs this file and none of the runner's. Plain logic; problems are fixed text and
 // never quote a file or a value.
@@ -80,6 +85,33 @@ export interface OptionShot {
   regions: OptionRegion[];
 }
 
+/**
+ * One render of one screen entry (ADR 0120 sections 4 and 6.1), from the `screens` bundle. A
+ * screen entry is a `screens/<feature>/<screen>.screen.tsx` file, or while exploring an option
+ * folder's `screens/<screen>.screen.tsx`; it keeps its id when it moves between them.
+ */
+export interface ScreenShot {
+  /** The screen entry's id, `<feature>/<screen>`. */
+  screen: string;
+  /** The render's name: `phone` (375 px wide, the full page's height, light mode, scale 1). */
+  render: string;
+  /** The exploration option whose folder holds the screen, or null for one under `screens/`. */
+  option: ScreenOption | null;
+  /** The PNG's path inside the bundle. */
+  file: string;
+  sha256: string;
+  width: number;
+  height: number;
+}
+
+/** The exploration option a screen entry sits in. */
+export interface ScreenOption {
+  /** The option's name, as Didi's pick names it. */
+  name: string;
+  /** Its folder, `design/<area>/<feature>/options/<name>`, of the screen id's feature. */
+  path: string;
+}
+
 /** A spec file copied into the gallery bundle, so the runner reads it at the same commit. */
 export interface SpecFile {
   path: string;
@@ -107,7 +139,9 @@ export interface Renderer {
  * The bundle kinds. `options`: the option folders a pull request changes, rendered at its head, for
  * option capture and the Council's visual call. `head-options`: every option folder at the head,
  * rendered in the same job as the gallery, for the visual comparison (D-281). Option names repeat
- * across features, so a `head-options` manifest is unique by folder, not by name.
+ * across features, so a `head-options` manifest is unique by folder, not by name. `screens`: every
+ * screen entry at the head, under `screens/` and in option folders (ADR 0120), unique by option
+ * folder, screen and render.
  */
 export type ScreenshotManifest =
   | {
@@ -122,9 +156,27 @@ export type ScreenshotManifest =
       commit: string;
       renderer?: Renderer;
       options: OptionShot[];
+    }
+  | {
+      kind: "screens";
+      commit: string;
+      renderer?: Renderer;
+      screens: ScreenShot[];
     };
 
 export type BundleKind = ScreenshotManifest["kind"];
+
+/**
+ * Each kind's manifest version (`foremanScreenshots`). The old kinds stay at 1, which the deployed
+ * runner reads strictly; `screens` is 2 (ADR 0120), so a version 1 reader never takes it for one of
+ * its own.
+ */
+export const MANIFEST_VERSIONS = {
+  gallery: 1,
+  options: 1,
+  "head-options": 1,
+  screens: 2,
+} as const satisfies Record<BundleKind, number>;
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -135,6 +187,11 @@ const FILE = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]{0,299}$/;
 const SPEC_PATH = /^design\/(?!.*\.\.)[A-Za-z0-9._/-]{1,280}\.md$/;
 const OPTION_PATH =
   /^design\/(?!.*\.\.)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/options\/[a-z0-9][a-z0-9-]{0,63}$/;
+const SCREEN_ID = /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
+const RENDER = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** `design/<area>/<feature>/options/<name>`, exactly the option folder the render step finds. */
+const SCREEN_OPTION_PATH =
+  /^design\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}\/options\/[a-z0-9][a-z0-9-]{0,63}$/;
 const PINNED_IMAGE =
   /^[a-z0-9][a-z0-9._/-]{0,199}(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$/;
 const BROWSER_VERSION = /^[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}$/;
@@ -226,24 +283,34 @@ export const MANIFEST_FIELDS = {
 } as const;
 
 /**
- * Reads a bundle's manifest for one commit and kind. Strict: an unknown field, a wrong commit, a
- * bad name or path, a duplicate, a region outside its page, a malformed renderer, all refuse. The
- * renderer is the one optional field. Problems are fixed text.
+ * The fields every manifest starts with: the kind's version, the kind, the commit and the optional
+ * renderer, beside exactly the given lists and nothing else. Gives the manifest's fields, its
+ * renderer and its first list, which must not be empty.
  */
-export function readScreenshotManifest(
+function readHeader(
   value: unknown,
   commit: string,
   kind: BundleKind,
-): { manifest: ScreenshotManifest } | { problem: string } {
-  const listKey = kind === "gallery" ? "shots" : "options";
-  const required =
-    kind === "gallery"
-      ? ["foremanScreenshots", "kind", "commit", "shots", "specs"]
-      : ["foremanScreenshots", "kind", "commit", "options"];
+  lists: readonly [string, ...string[]],
+):
+  | {
+      fields: Record<string, unknown>;
+      rendered: { renderer?: Renderer };
+      list: unknown[];
+    }
+  | { problem: string } {
+  const version = MANIFEST_VERSIONS[kind];
+  const required = ["foremanScreenshots", "kind", "commit", ...lists];
   const hasRenderer = isObject(value) && Object.hasOwn(value, "renderer");
   const keys = hasRenderer ? [...required, "renderer"] : required;
-  if (!isObject(value) || !exactKeys(value, keys) || value.foremanScreenshots !== 1) {
-    return { problem: "the manifest is not version 1 of the screenshot manifest" };
+  if (
+    !isObject(value) ||
+    !exactKeys(value, keys) ||
+    value.foremanScreenshots !== version
+  ) {
+    return {
+      problem: `the manifest is not version ${version} of the screenshot manifest`,
+    };
   }
   if (value.kind !== kind) return { problem: "the manifest is of the other kind" };
   if (!text(value.commit, COMMIT) || value.commit !== commit) {
@@ -251,11 +318,32 @@ export function readScreenshotManifest(
   }
   const renderer = hasRenderer ? readRenderer(value.renderer) : undefined;
   if (renderer === null) return { problem: "the manifest's renderer is malformed" };
-  const rendered = renderer ? { renderer } : {};
-  const list = value[listKey];
+  const list = value[lists[0]];
   if (!Array.isArray(list) || list.length === 0) {
     return { problem: "the manifest lists no screenshots" };
   }
+  return { fields: value, rendered: renderer ? { renderer } : {}, list };
+}
+
+/**
+ * Reads a bundle's manifest for one commit and kind. Strict: an unknown field, a wrong version or
+ * commit, a bad name or path, a duplicate, a region outside its page, a malformed renderer, all
+ * refuse. The renderer is the one optional field. Problems are fixed text.
+ */
+export function readScreenshotManifest(
+  value: unknown,
+  commit: string,
+  kind: BundleKind,
+): { manifest: ScreenshotManifest } | { problem: string } {
+  if (kind === "screens") return readScreensManifest(value, commit);
+  const header = readHeader(
+    value,
+    commit,
+    kind,
+    kind === "gallery" ? ["shots", "specs"] : ["options"],
+  );
+  if ("problem" in header) return header;
+  const { rendered, list } = header;
   if (kind === "options" || kind === "head-options") {
     const options: OptionShot[] = [];
     for (const raw of list) {
@@ -360,9 +448,10 @@ export function readScreenshotManifest(
     return { problem: "the manifest lists a component variant twice" };
   }
   const specs: SpecFile[] = [];
-  if (!Array.isArray(value.specs))
+  const specList = header.fields.specs;
+  if (!Array.isArray(specList))
     return { problem: "the manifest's spec list is malformed" };
-  for (const raw of value.specs) {
+  for (const raw of specList) {
     if (!isObject(raw) || !exactKeys(raw, ["path", "file", "sha256"])) {
       return { problem: "a spec entry has the wrong fields" };
     }
@@ -376,4 +465,74 @@ export function readScreenshotManifest(
     specs.push({ path: raw.path, file: raw.file, sha256: raw.sha256 });
   }
   return { manifest: { kind, commit, ...rendered, shots, specs } };
+}
+
+/** A screen entry's option, or null when it is malformed or not an options folder of its feature. */
+function readScreenOption(value: unknown, screen: string): ScreenOption | null {
+  if (!isObject(value) || !exactKeys(value, ["name", "path"])) return null;
+  const { name, path } = value;
+  if (!text(name, OPTION) || !text(path, SCREEN_OPTION_PATH)) return null;
+  const [, , feature, , folder] = path.split("/");
+  if (folder !== name || feature !== screen.slice(0, screen.indexOf("/"))) return null;
+  return { name, path };
+}
+
+/** The `screens` manifest, version 2 (ADR 0120 section 5): one entry per screen and render. */
+function readScreensManifest(
+  value: unknown,
+  commit: string,
+): { manifest: ScreenshotManifest } | { problem: string } {
+  const header = readHeader(value, commit, "screens", ["screens"]);
+  if ("problem" in header) return header;
+  const screens: ScreenShot[] = [];
+  for (const raw of header.list) {
+    if (
+      !isObject(raw) ||
+      !exactKeys(raw, [
+        "screen",
+        "render",
+        "option",
+        "file",
+        "sha256",
+        "width",
+        "height",
+      ])
+    ) {
+      return { problem: "a screen entry has the wrong fields" };
+    }
+    if (
+      !text(raw.screen, SCREEN_ID) ||
+      !text(raw.render, RENDER) ||
+      !text(raw.file, FILE) ||
+      !text(raw.sha256, SHA256)
+    ) {
+      return {
+        problem: "a screen entry has a bad screen id, render name, file or hash",
+      };
+    }
+    const option =
+      raw.option === null ? null : readScreenOption(raw.option, raw.screen);
+    if (raw.option !== null && option === null) {
+      return {
+        problem:
+          "a screen entry's option is malformed or not an options folder of its feature",
+      };
+    }
+    if (!side(raw.width) || !side(raw.height))
+      return { problem: "a screen entry has a bad size" };
+    screens.push({
+      screen: raw.screen,
+      render: raw.render,
+      option,
+      file: raw.file,
+      sha256: raw.sha256,
+      width: raw.width,
+      height: raw.height,
+    });
+  }
+  const key = (s: ScreenShot) => `${s.option?.path ?? ""}\n${s.screen}\n${s.render}`;
+  if (new Set(screens.map(key)).size !== screens.length) {
+    return { problem: "the manifest lists a screen's render twice" };
+  }
+  return { manifest: { kind: "screens", commit, ...header.rendered, screens } };
 }

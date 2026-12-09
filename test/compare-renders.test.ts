@@ -1,7 +1,8 @@
-// Unit: CI's determinism check (scripts/compare-renders.ts, ADR 0120 slice 1, D-540) on synthetic
-// PNGs written as real bundles with the render step's own writer, and its command line in a child
-// process. No browser. Identical renders pass; one pixel, another size, a missing shot, an extra
-// shot and another renderer each fail with a fixed message that names the first differing shot.
+// Unit: CI's determinism check (scripts/compare-renders.ts, ADR 0120 slices 1 and 2, D-540) on
+// synthetic PNGs written as real bundles with the render step's own writer, and its command line in
+// a child process. No browser. Identical renders pass; one pixel, another size, a missing shot, an
+// extra shot and another renderer each fail with a fixed message that names the first differing
+// shot. The screens bundle (version 2) is compared the same way, each render named by its screen.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import {
 } from "../scripts/compare-renders.ts";
 import {
   galleryBundle,
+  screensBundle,
   writeBundle,
   type RenderedShot,
 } from "../scripts/lib/screenshot-bundle.ts";
@@ -79,8 +81,44 @@ function bundle(shots: Shot[] = DEFAULT, renderer: Renderer | null = RENDERER): 
   return dir;
 }
 
-const fingerprintsOf = (dir: string): Fingerprints => {
-  const read = bundleFingerprints(dir, COMMIT, "gallery");
+const OPTION = { name: "calm", path: "design/gallery/example/options/calm" };
+
+/** A screens bundle of one screen under screens/ and the same screen in an option folder. */
+function screensBundleDir(touched = false): string {
+  const tall = solidRaster(20, 30, [250, 250, 250, 255]);
+  if (touched) tall.data[(4 * 20 + 7) * 4] = 249;
+  const dir = scratch();
+  writeBundle(
+    dir,
+    screensBundle(
+      COMMIT,
+      [
+        {
+          screen: "example/welcome",
+          source: `${OPTION.path}/screens/welcome.screen.tsx`,
+          option: OPTION,
+          render: "phone",
+          png: encodePng(tall),
+        },
+        {
+          screen: "example/welcome",
+          source: "screens/example/welcome.screen.tsx",
+          option: null,
+          render: "phone",
+          png: encodePng(solidRaster(20, 10, [240, 240, 240, 255])),
+        },
+      ],
+      RENDERER,
+    ),
+  );
+  return dir;
+}
+
+const fingerprintsOf = (
+  dir: string,
+  kind: "gallery" | "screens" = "gallery",
+): Fingerprints => {
+  const read = bundleFingerprints(dir, COMMIT, kind);
   if ("problem" in read) throw new Error(read.problem);
   return read.fingerprints;
 };
@@ -101,6 +139,33 @@ describe("fingerprints of a bundle", () => {
       })),
     });
     expect(fingerprintsOf(bundle(DEFAULT, null)).renderer).toBeNull();
+  });
+
+  it("names each screen render by its screen and render, and by its option folder when it has one (ADR 0120 slice 2)", () => {
+    const fingerprints = fingerprintsOf(screensBundleDir(), "screens");
+    expect(fingerprints.kind).toBe("screens");
+    expect(
+      fingerprints.shots.map(({ shot, width, height }) => [shot, width, height]),
+    ).toEqual([
+      [`example/welcome (phone) in ${OPTION.path}`, 20, 30],
+      ["example/welcome (phone)", 20, 10],
+    ]);
+    expect(
+      compareFingerprints(fingerprints, fingerprintsOf(screensBundleDir(), "screens")),
+    ).toBeNull();
+    expect(
+      compareFingerprints(
+        fingerprints,
+        fingerprintsOf(screensBundleDir(true), "screens"),
+      ),
+    ).toBe(`example/welcome (phone) in ${OPTION.path}: the pixels differ`);
+    expect(
+      readFingerprints(JSON.parse(JSON.stringify(fingerprints)), COMMIT, "screens"),
+    ).toEqual({ fingerprints });
+    // A gallery bundle is not a screens bundle.
+    expect(bundleFingerprints(bundle(), COMMIT, "screens")).toEqual({
+      problem: "the manifest is not version 2 of the screenshot manifest",
+    });
   });
 
   it("reads the bundle with the runner's check first", () => {
@@ -275,7 +340,31 @@ describe("the command line", () => {
       "compare-renders: give at least two renders to compare\n",
     );
     expect(
-      compare(["--kind", "screens", "--commit", COMMIT, bundle(), bundle()]).stderr,
-    ).toBe("compare-renders: --kind must be gallery, options or head-options\n");
+      compare(["--kind", "pages", "--commit", COMMIT, bundle(), bundle()]).stderr,
+    ).toBe(
+      "compare-renders: --kind must be gallery, options, head-options or screens\n",
+    );
+  });
+
+  it("compares screens bundles and their fingerprint file (ADR 0120 slice 2)", () => {
+    const screens = ["--kind", "screens", "--commit", COMMIT];
+    const out = join(scratch(), "screens.json");
+    const result = compare([
+      ...screens,
+      "--out",
+      out,
+      screensBundleDir(),
+      screensBundleDir(),
+    ]);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe(
+      `compare-renders: 2 renders of the screens bundle for ${COMMIT} are identical: 2 shots, the same size and pixels; renderer ${RENDERER.image}, browser 159.0.8154.6\n`,
+    );
+    const touched = screensBundleDir(true);
+    const fresh = compare([...screens, out, touched]);
+    expect(fresh.status).toBe(1);
+    expect(fresh.stderr).toBe(
+      `compare-renders: render 2 (${touched}) differs from render 1 (${out}): example/welcome (phone) in ${OPTION.path}: the pixels differ\n`,
+    );
   });
 });

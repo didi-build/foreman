@@ -1,7 +1,8 @@
 import { useSearchParams } from "react-router-dom";
 import { GALLERY_PROBE_MARKER } from "./gallery-probe-marker.js";
-import { GalleryShot } from "./GalleryShot.js";
+import { GalleryScreenShot, GalleryShot } from "./GalleryShot.js";
 import { galleryEntries } from "./registry.js";
+import { galleryScreens } from "./screens.js";
 import { SHOT_ATTRIBUTES, SHOT_PARAMS } from "./shot-mode.js";
 import "./gallery.css";
 
@@ -36,21 +37,26 @@ function PropsTable({ props }: { props: Record<string, unknown> }) {
 
 export function App() {
   const [params] = useSearchParams();
+  const shotScreen = params.get(SHOT_PARAMS.screen);
+  if (shotScreen !== null) {
+    return <GalleryScreenShot source={shotScreen} />;
+  }
   const shotEntry = params.get(SHOT_PARAMS.entry);
   const shotVariant = params.get(SHOT_PARAMS.variant);
   if (shotEntry !== null && shotVariant !== null) {
     return <GalleryShot entryId={shotEntry} variantName={shotVariant} />;
   }
   return (
-    <div className="gallery-root">
+    <div className="gallery-root" {...{ [SHOT_ATTRIBUTES.listing]: "" }}>
       <span className="gallery-probe-marker" hidden>
         {GALLERY_PROBE_MARKER}
       </span>
       <header className="gallery-header">
         <h1>Component gallery</h1>
         <p className="gallery-muted">
-          Specs live in <code>design/&lt;area&gt;/&lt;feature&gt;/</code>;
-          implementations in <code>components/</code>. See{" "}
+          Components live in <code>components/</code> and screens in{" "}
+          <code>screens/</code>; specs in{" "}
+          <code>design/&lt;area&gt;/&lt;feature&gt;/</code>. See{" "}
           <code>docs/component-gallery.md</code>.
         </p>
       </header>
@@ -69,14 +75,18 @@ export function App() {
             >
               <div className="gallery-card-head">
                 <h2>{entry.title}</h2>
-                <p className="gallery-muted">
-                  Spec: <code>{entry.specPath}</code>
-                </p>
+                {entry.specPath !== undefined && (
+                  <p className="gallery-muted">
+                    Spec: <code>{entry.specPath}</code>
+                  </p>
+                )}
               </div>
-              <details className="gallery-spec">
-                <summary>Spec excerpt</summary>
-                <pre>{entry.specMarkdown}</pre>
-              </details>
+              {entry.specMarkdown !== undefined && (
+                <details className="gallery-spec">
+                  <summary>Spec excerpt</summary>
+                  <pre>{entry.specMarkdown}</pre>
+                </details>
+              )}
               <div className="gallery-variants">
                 {entry.variants.map((variant) => (
                   <div
@@ -91,6 +101,31 @@ export function App() {
                     <PropsTable props={variant.props} />
                   </div>
                 ))}
+              </div>
+            </section>
+          );
+        })}
+        {galleryScreens.map(({ source, entry }) => {
+          const Screen = entry.component;
+          const alone = new URLSearchParams({ [SHOT_PARAMS.screen]: source });
+          return (
+            <section
+              key={source}
+              className="gallery-card"
+              {...{
+                [SHOT_ATTRIBUTES.screen]: entry.id,
+                [SHOT_ATTRIBUTES.screenSource]: source,
+              }}
+            >
+              <div className="gallery-card-head">
+                <h2>{entry.title}</h2>
+                <p className="gallery-muted">
+                  Screen <code>{entry.id}</code> in <code>{source}</code>.{" "}
+                  <a href={`?${alone}`}>Open it alone</a>
+                </p>
+              </div>
+              <div className="gallery-screen-preview">
+                <Screen {...entry.props} />
               </div>
             </section>
           );

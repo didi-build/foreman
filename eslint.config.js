@@ -71,7 +71,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ["gallery/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    // The gallery's code, which runs in the browser: its components, and its screen entries under
+    // screens/ and in exploration option folders, with the option's own components (ADR 0120).
+    files: [
+      "gallery/**/*.{ts,tsx}",
+      "components/**/*.{ts,tsx}",
+      "screens/**/*.{ts,tsx}",
+      "design/*/*/options/*/**/*.{ts,tsx}",
+    ],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
