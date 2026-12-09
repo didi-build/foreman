@@ -1,4 +1,4 @@
-// The option folders Didi did not pick, removed before the pull request (D-515, D-547,
+// The option folders Didi did not pick, removed before the pull request (D-515, D-547, D-548,
 // ./unpicked-options.ts). Integration with real git against a local bare repository standing in
 // for GitHub (file://), so nothing reaches a network.
 import { execFileSync } from "node:child_process";
@@ -149,7 +149,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("removing the options Didi did not pick before the pull request (integration: real git, D-515, D-547)", () => {
+describe("removing the options Didi did not pick before the pull request (integration: real git, D-515, D-547, D-548)", () => {
   it("removes every other option folder, keeps the approved one as it was, commits as the run and pushes", async () => {
     designBranch(THREE_OPTIONS);
     expect(await remove(APPROVED)).toEqual({
@@ -208,6 +208,39 @@ describe("removing the options Didi did not pick before the pull request (integr
     ]);
     expect(git(work, "log", "-1", "--format=%s")).toBe(REMOVE_COMMIT_MESSAGE);
     expect(git(work, "status", "--porcelain")).toBe("");
+  });
+
+  it("with the approved folder moved away by an earlier run before this run started, still removes the others, since a commit before the start touched it (D-548)", async () => {
+    designBranch(TWO_BUILT_OPTIONS);
+    // A Finishing run that was stopped: its move was saved and pushed, the others were not removed.
+    runCommit({ moves: MOVED_TO_PERMANENT_FOLDERS });
+    git(work, "push", "--quiet");
+    start = git(work, "rev-parse", "HEAD");
+    expect(await remove(APPROVED)).toEqual({
+      removed: true,
+      folders: [`${OPTIONS}/option1`],
+    });
+    expect(remoteFiles()).toEqual([
+      "components/field/field.tsx",
+      "screens/sign-up/start.screen.tsx",
+      "src/components/SignUp.tsx",
+    ]);
+    expect(git(work, "log", "-1", "--format=%s")).toBe(REMOVE_COMMIT_MESSAGE);
+  });
+
+  it("removes nothing when a folder of the approved one's name was made after the start, though the start's history has others", async () => {
+    designBranch(THREE_OPTIONS);
+    runCommit({ writes: { "design/sign-up/spec.md": "# Spec, again\n" } });
+    git(work, "push", "--quiet");
+    start = git(work, "rev-parse", "HEAD");
+    runCommit({ writes: { [`${OPTIONS}/option9/index.html`]: "<p>nine</p>\n" } });
+    const before = git(work, "rev-parse", "HEAD");
+    expect(await remove(`${OPTIONS}/option9`)).toEqual({
+      removed: false,
+      reason: "approved_folder_missing",
+    });
+    expect(git(work, "rev-parse", "HEAD")).toBe(before);
+    expect(remoteFiles()).toHaveLength(6);
   });
 
   it("does nothing more when the run moved the approved folder away and removed the others itself", async () => {
@@ -346,6 +379,46 @@ describe("removing the options Didi did not pick before the pull request (integr
     rmSync(remote, { recursive: true, force: true });
     expect(await remove(APPROVED)).toEqual({ removed: false, reason: "push_failed" });
     expect(git(work, "log", "-1", "--format=%s")).toBe(REMOVE_COMMIT_MESSAGE);
+  });
+
+  it("when the approved folder is not at the start, asks git for a commit up to the start that touched it before listing the head", async () => {
+    designBranch(THREE_OPTIONS);
+    const calls: string[][] = [];
+    const recording: GitRunner = async (args) => {
+      calls.push([...args]);
+      // option1 at the start and at the head; the approved folder at neither.
+      if (args[0] === "ls-tree") return { code: 0, stdout: `${OPTIONS}/option1\0` };
+      if (args[0] === "rev-list") return { code: 0, stdout: `${"a".repeat(40)}\n` };
+      return { code: 0, stdout: "" };
+    };
+    expect(await remove(APPROVED, { git: recording })).toEqual({
+      removed: true,
+      folders: [`${OPTIONS}/option1`],
+    });
+    expect(calls).toEqual([
+      ["ls-tree", "-d", "--name-only", "-z", start, "--", `${OPTIONS}/`],
+      ["rev-list", "-1", start, "--", `${APPROVED}/`],
+      ["ls-tree", "-d", "--name-only", "-z", "HEAD", "--", `${OPTIONS}/`],
+      ["rm", "-r", "-q", "--", `${OPTIONS}/option1`],
+      ["commit", "--quiet", "-m", REMOVE_COMMIT_MESSAGE],
+      ["push", "--quiet"],
+    ]);
+  });
+
+  it("says the removal failed and removes nothing when git cannot read the history up to the start", async () => {
+    designBranch(THREE_OPTIONS);
+    const calls: string[][] = [];
+    const failing: GitRunner = async (args) => {
+      calls.push([...args]);
+      if (args[0] === "ls-tree") return { code: 0, stdout: `${OPTIONS}/option1\0` };
+      if (args[0] === "rev-list") return { code: 128, stdout: "" };
+      return { code: 0, stdout: "" };
+    };
+    expect(await remove(APPROVED, { git: failing })).toEqual({
+      removed: false,
+      reason: "remove_failed",
+    });
+    expect(calls.map((c) => c[0])).toEqual(["ls-tree", "rev-list"]);
   });
 
   it("lists the folders at the start commit, then at the head, passes the token on, keeps HOME in the work folder and turns husky and prompts off", async () => {
