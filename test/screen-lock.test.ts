@@ -17,6 +17,7 @@ import { createFakeRepoFolders } from "../src/adapters/screenshots/fake.ts";
 import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
 import { readVisualComparison } from "../src/core/guards/evidence.ts";
 import { GUARDS } from "../src/core/guards/index.ts";
+import { createRunReports } from "../src/core/run-reports.ts";
 import {
   createScreenLocks,
   LOCK_FINDING_TEXT,
@@ -207,6 +208,39 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
       pass: true,
       evidenceIds: [row!.id],
     });
+  });
+
+  it("sends the item back with QA's fail move when QA's report on the head comes after a lock that differs (D-252)", async () => {
+    const { f, t, locks } = await setup();
+    t.putHead([
+      { screen: HOME, raster: onePixel(t.approved(HOME)) },
+      { screen: SETTINGS },
+    ]);
+    expect(await locks.lock(t.nodeId)).toMatchObject({ outcome: "differs" });
+    // QA's review passes the head; the merge refuses the lock, and the fail move takes the item.
+    const [ci] = await f.store.listEvidence({
+      nodeId: t.nodeId,
+      kind: "ci_run",
+      commitSha: BUILD,
+    });
+    const qa = await f.run(t.nodeId, "qa", 5, {
+      model: "claude-opus-5-5",
+      headSha: BUILD,
+      endedAt: f.clock.now(),
+      outcome: "success",
+    });
+    await f.evidence(
+      t.nodeId,
+      "qa_verdict",
+      { verdict: "pass", findings: [], evidenceIds: [ci!.id] },
+      { commitSha: BUILD, runId: qa.id },
+    );
+    expect(await createRunReports(f.deps).requestReportedMove(qa.id)).toMatchObject({
+      outcome: "applied",
+      toState: "building_components",
+    });
+    expect((await f.store.getNode(t.nodeId))?.state).toBe("building_components");
+    expect(await f.store.getCounter(t.nodeId, "qa_round")).toBe(1);
   });
 
   it("records differs when a render has another size, or a locked screen is not rendered", async () => {
