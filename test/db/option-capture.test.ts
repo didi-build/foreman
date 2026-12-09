@@ -3,8 +3,9 @@
 // supersede and list the visual-approval requests, and two captures of the same head that race
 // open one request, since the item's row is locked before the check. A refusal the Designer
 // caused records its `failure_count` row under its once-per-head key and adds one to `failure`,
-// and a repeat on the head adds nothing (O-89). Synthetic images in a fake screenshot port; no
-// network.
+// and a repeat on the head adds nothing (O-89). Option screens record one row per option, screen
+// and render, their fingerprint and renderer kept in the payload (ADR 0120 slice 3). Synthetic
+// images in a fake screenshot port; no network.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -12,13 +13,15 @@ import {
   applyMigrations,
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
+import { pngCodec } from "../../src/adapters/screenshots/png.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
 import { captureRefusalKey } from "../../src/core/failures.ts";
 import { createOptionCaptures } from "../../src/core/option-capture.ts";
+import { rasterFingerprint } from "../../src/core/screenshot-manifest.ts";
 import type { Store } from "../../src/core/store.ts";
 import { createReconcileFixture, HEAD } from "../reconcile-fixture.ts";
-import { setupCapture } from "../option-capture-fixture.ts";
+import { SCREENS_RENDERER, setupCapture } from "../option-capture-fixture.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
 const DB = `foreman_option_capture_test_${process.pid}`;
@@ -55,6 +58,7 @@ describe.skipIf(!adminUrl)(
       const captures = createOptionCaptures({
         ...f.deps,
         screenshots: c.screenshots,
+        png: pngCodec,
       });
       const gates = () =>
         store.listGateRequests(f.projectId, visualApprovalTopic(c.nodeId));
@@ -94,6 +98,7 @@ describe.skipIf(!adminUrl)(
       const captures = createOptionCaptures({
         ...f.deps,
         screenshots: c.screenshots,
+        png: pngCodec,
       });
       const steps = await Promise.all([
         captures.capture(c.nodeId),
@@ -111,6 +116,33 @@ describe.skipIf(!adminUrl)(
         ),
       ).toEqual([
         [captureRefusalKey(c.nodeId, HEAD, c.designerRun.id), HEAD, c.designerRun.id],
+      ]);
+    });
+
+    it("records the option screens' rows with their fingerprints and renderer (ADR 0120 slice 3)", async () => {
+      const t = await setup("8f500000-0000-4000-8000", "capture-d");
+      t.c.putScreens(["a", "b"]);
+      expect(await t.captures.capture(t.c.nodeId)).toMatchObject({
+        step: "opened",
+        options: ["a", "b"],
+      });
+      const rows = (await t.shots()).map((e) => ({
+        ref: e.ref,
+        payload: e.payload as { file: string; fingerprint: string; renderer: unknown },
+      }));
+      expect(rows.map((r) => r.ref)).toEqual([
+        `runner:option_screenshot:${HEAD}:a:example-button/home:phone`,
+        `runner:option_screenshot:${HEAD}:a:example-button/settings:phone`,
+        `runner:option_screenshot:${HEAD}:b:example-button/home:phone`,
+      ]);
+      for (const { payload } of rows) {
+        expect(payload.fingerprint).toBe(
+          rasterFingerprint(t.c.screenRasters.get(payload.file)!),
+        );
+        expect(payload.renderer).toEqual(SCREENS_RENDERER);
+      }
+      expect(await t.gates()).toMatchObject([
+        { status: "open", payload: { options: ["a", "b"], captureCommitSha: HEAD } },
       ]);
     });
 

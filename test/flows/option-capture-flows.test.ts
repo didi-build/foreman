@@ -6,7 +6,11 @@
 // reconcile flow's capture pass (the safety net) captures later and asks for the same report's
 // move again, once. A refusal the Designer caused counts one failure once per head and starts the
 // fix round with the refusal's fixed text in its input (O-89); a public repository's request
-// carries the link to CI's run (D-348, O-108). Synthetic images only.
+// carries the link to CI's run (D-348, O-108). ADR 0120 slice 3: with option screens in CI's
+// `screens` bundle, the run-end flow and the option capture flow record one screenshot per option,
+// screen and render with the fingerprint the runner computes with the repository's PNG reader, and
+// screens in other than 2 options are the Designer's refusal, which starts the fix round.
+// Synthetic images only.
 import { describe, expect, it } from "vitest";
 
 import { run as optionCaptureFlow } from "../../flows/option-capture.ts";
@@ -19,8 +23,9 @@ import {
   CAPTURE_REFUSAL_TEXT,
   visualApprovalQuestion,
 } from "../../src/core/option-capture.ts";
-import { REPO } from "../reconcile-fixture.ts";
-import { setupCapture } from "../option-capture-fixture.ts";
+import { rasterFingerprint } from "../../src/core/screenshot-manifest.ts";
+import { HEAD, REPO } from "../reconcile-fixture.ts";
+import { SCREENS_RENDERER, setupCapture } from "../option-capture-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
 
 const RESULT: AgentRunResult = {
@@ -234,5 +239,95 @@ describe("option capture through the flows (flow: fake adapters, O-88)", () => {
     ]);
     expect(await f.footprint(c.nodeId)).toBe(before);
     expect(f.screenshots.reads).toEqual([]);
+  });
+});
+
+describe("option screens through the flows (flow: fake adapters, ADR 0120 slice 3)", () => {
+  /** The screenshots recorded on the item, as the screen fields the tests read. */
+  const screenRows = async (f: FlowFixture, nodeId: string) =>
+    (await f.store.listEvidence({ nodeId, kind: "screenshot" })).map(
+      (e) =>
+        e.payload as {
+          option: string;
+          screen: string;
+          render: string;
+          file: string;
+          fingerprint: string;
+          renderer: unknown;
+        },
+    );
+
+  it("captures the option screens at the Designer run's end with the fingerprints the runner computed, and the report's move takes the item to Waiting for Didi", async () => {
+    const { f, c } = await setup(true);
+    c.putScreens(["a", "b"]);
+    const ended = await finish(f, c.designerRun.id);
+    expect(ended).toMatchObject({
+      outcome: "recorded",
+      optionCapture: { step: "opened", options: ["a", "b"] },
+      move: { requested: true, outcome: "applied", toState: "waiting_for_didi" },
+      builderRuns: [],
+    });
+    const rows = await screenRows(f, c.nodeId);
+    expect(rows.map((r) => [r.option, r.screen, r.render])).toEqual([
+      ["a", "example-button/home", "phone"],
+      ["a", "example-button/settings", "phone"],
+      ["b", "example-button/home", "phone"],
+    ]);
+    for (const r of rows) {
+      expect(r.fingerprint).toBe(rasterFingerprint(c.screenRasters.get(r.file)!));
+      expect(r.renderer).toEqual(SCREENS_RENDERER);
+    }
+    expect(
+      await f.store.findOpenGateRequest(f.projectId, visualApprovalTopic(c.nodeId)),
+    ).toMatchObject({
+      kind: "visual_approval",
+      owner: "didi",
+      payload: { options: ["a", "b"], captureCommitSha: HEAD },
+    });
+    expect(f.screenshots.reads).toEqual([`${REPO}@${HEAD}:screens`]);
+    expect(await failures(f, c.nodeId)).toBe(0);
+  });
+
+  it("the option capture flow captures the option screens once CI has rendered them", async () => {
+    const { f, c } = await setup(false);
+    expect(await finish(f, c.designerRun.id)).toMatchObject({
+      optionCapture: { step: "bundle_missing" },
+    });
+    c.putOptions(["a", "b"]);
+    c.putScreens(["a", "b"]);
+    const [step] = await optionCaptureFlow(f.deps, { nodeId: c.nodeId });
+    expect(step).toMatchObject({
+      capture: { step: "opened", options: ["a", "b"] },
+      move: { move: { outcome: "applied", toState: "waiting_for_didi" } },
+    });
+    const rows = await screenRows(f, c.nodeId);
+    expect(rows).toHaveLength(3);
+    for (const r of rows) {
+      expect(r.fingerprint).toBe(rasterFingerprint(c.screenRasters.get(r.file)!));
+    }
+  });
+
+  it("screens in other than 2 options count one failure and start the fix round with the refusal's text", async () => {
+    const { f, c } = await setup(true);
+    c.putScreens(["a"]);
+    const ended = await finish(f, c.designerRun.id);
+    expect(ended).toMatchObject({
+      optionCapture: {
+        step: "refused",
+        reason: "screen_options_not_two",
+        failureCount: { counted: true, failures: 1 },
+      },
+      move: {
+        requested: true,
+        outcome: "rejected",
+        failedGuards: ["options_attached"],
+      },
+      builderRuns: [{ nodeId: c.nodeId, role: "designer", cause: "refused" }],
+    });
+    expect(await failures(f, c.nodeId)).toBe(1);
+    expect(await screenRows(f, c.nodeId)).toEqual([]);
+    const [fixRound] = f.tasksFor;
+    expect(fixRound?.input).toContain(CAPTURE_REFUSAL_TEXT.screen_options_not_two);
+    expect(fixRound?.input).not.toMatch(/https?:/);
   });
 });

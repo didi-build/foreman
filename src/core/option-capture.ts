@@ -25,6 +25,21 @@
 // (`VISUAL_CALL_LIMITS.options`, 10) refuses too, so every request capture opens can be shown
 // to both Didi and the Council. Between 4 and 10 is captured as it is.
 //
+// Option screens (ADR 0120 section 5, slice 3). Before the `options` bundle, capture reads the
+// head's `screens` bundle (manifest version 2). When it holds screens in the item's feature's
+// option folders, those are what Didi picks from, and the `options` bundle is not read: exactly 2
+// options must have screens, or capture refuses (`screen_options_not_two`, the Designer's). It
+// records one `screenshot` per option, screen and render: today's option fields, with the
+// screen's PNG as the file and no regions, plus the screen id, the render's name, the raster
+// fingerprint and the manifest's renderer (or null). The runner computes the fingerprint itself
+// from the decoded PNG (`rasterFingerprint`, PNG decoding through the injected `png` port), after
+// checking that the file matches the manifest's SHA-256 and decodes to its width and height; the
+// manifest carries no fingerprint to trust. The request lists the 2 option names and links the
+// run the `screens` bundle came from. A head with no `screens` bundle, or one whose screens are
+// all under `screens/` or in another feature's option folders, is captured from the `options`
+// bundle exactly as before. A `screens` bundle the port cannot read or whose manifest fails the
+// strict reader refuses, since capture cannot tell whether it holds the item's screens.
+//
 // The write. In one transaction that reads the kill switch and dry run and locks the item first:
 // the screenshots and the request, or nothing. A newer head supersedes an older open request on
 // the topic (the library's one open request per topic, schema invariant 5); a repeat for the same
@@ -33,25 +48,26 @@
 // the readers take the latest screenshot per option name.
 //
 // The link (O-89, O-108). Until an inline private view exists (with M4.1's approval step), the
-// request's question ends with a link to the GitHub Actions run whose `options` artifact capture
-// read, `https://github.com/<owner>/<repo>/actions/runs/<run id>`, so Didi can sign in to GitHub
-// and download the screenshots. The run id comes from the bundle read itself (D-276) and must be
-// a positive safe integer, and the repository name must match `REPOSITORY`; the link is built
-// from those two parts only. The link is added whatever the repository's visibility: every
+// request's question ends with a link to the GitHub Actions run whose `options` or `screens`
+// artifact capture read, `https://github.com/<owner>/<repo>/actions/runs/<run id>`, so Didi can
+// sign in to GitHub and download the screenshots. The run id comes from the bundle read itself
+// (D-276) and must be a positive safe integer, and the repository name must match `REPOSITORY`;
+// the link is built from those two parts only. The link is added whatever the repository's visibility: every
 // project repository is public, and there the screenshots show nothing its public code does not
 // (D-348). The link goes only into the request: never into a refusal, a result, evidence, a run's
 // input or Linear.
 //
 // Refusals and waits write nothing, except that a refusal the Designer caused counts (O-89): too
-// few or too many options, options of more than one feature, no option folder, or a PR that
-// changes the screenshot pipeline (`DESIGNER_REFUSALS`). Such a refusal adds one to the item's
+// few or too many options, options of more than one feature, no option folder, a PR that
+// changes the screenshot pipeline, or option screens in other than 2 options
+// (`DESIGNER_REFUSALS`). Such a refusal adds one to the item's
 // `failure` counter once per head and Designer run (src/core/failures.ts, D-293), as the contract's fallback says ("the
 // failure counter goes up by one"), and the fix round that follows shows the Designer the
 // refusal's fixed text (src/core/builder-runs.ts). The flows start that round
 // (flows/lib/option-capture.ts). Every other refusal is not the Designer's and counts nothing.
 // Refusals carry fixed text (`CAPTURE_REFUSAL_TEXT`) and never quote a file, a path, a URL or an
-// id. Plain logic over an injected store, contracts, clock, id source and screenshot port
-// (D-162).
+// id. Plain logic over an injected store, contracts, clock, id source, screenshot port and PNG
+// reader (D-162).
 import { createHash } from "node:crypto";
 
 import type { Contracts, GuardRegistry } from "./contracts.ts";
@@ -61,6 +77,13 @@ import { visualApprovalTopic } from "./guards/design.ts";
 import { latest, readCiRun } from "./guards/evidence.ts";
 import { optionFolderOf } from "./guards/options.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
+import {
+  rasterFingerprint,
+  type BundleKind,
+  type Renderer,
+  type ScreenOption,
+  type ScreenShot,
+} from "./screenshot-manifest.ts";
 import {
   CHANGED_PATHS_UNKNOWN_REASON,
   SCREENSHOT_PIPELINE_REASON,
@@ -72,6 +95,7 @@ import {
   optionScreenshotPayload,
   readScreenshotManifest,
   type OptionShot,
+  type PngCodec,
   type ScreenshotBundle,
   type ScreenshotBundles,
 } from "./visual-comparison.ts";
@@ -83,6 +107,8 @@ export const OPTIONS_GUARD = "options_attached";
 export const MIN_CAPTURED_OPTIONS = 2;
 /** The most: as many as the Council's visual call shows (./visual-call.ts). */
 export const MAX_CAPTURED_OPTIONS = VISUAL_CALL_LIMITS.options;
+/** How many options must have screens when the item's options are screens (ADR 0120 section 1). */
+export const SCREEN_OPTIONS = 2;
 
 /** The fixed question on every visual-approval request capture opens, before the link. */
 export const VISUAL_APPROVAL_QUESTION =
@@ -127,7 +153,18 @@ export type CaptureRefusal =
   | "too_few_options"
   | "too_many_options"
   /** A kept option's file is missing from the bundle or does not match its SHA-256. */
-  | "option_file_changed";
+  | "option_file_changed"
+  /** The port failed to read the `screens` bundle, or its workflow run id is not valid. */
+  | "screens_bundle_unreadable"
+  /** The `screens` manifest fails the strict reader. */
+  | "screens_bundle_invalid"
+  /** The item's feature has option screens, but not in exactly `SCREEN_OPTIONS` options. */
+  | "screen_options_not_two"
+  /**
+   * A kept screen's PNG is missing from the bundle, does not match its SHA-256, does not decode,
+   * or does not decode to the manifest's width and height.
+   */
+  | "screen_file_changed";
 
 /**
  * The refusals the Designer caused, which count one failure once per head and Designer run (D-293) and start a fix round
@@ -139,6 +176,7 @@ export const DESIGNER_REFUSALS: readonly CaptureRefusal[] = [
   "more_than_one_feature",
   "too_few_options",
   "too_many_options",
+  "screen_options_not_two",
 ];
 
 /** The fixed text of each refusal. Never a file, a path or an id. */
@@ -153,6 +191,10 @@ export const CAPTURE_REFUSAL_TEXT: Readonly<Record<CaptureRefusal, string>> = {
   too_few_options: `fewer than ${MIN_CAPTURED_OPTIONS} options were rendered for the item's feature`,
   too_many_options: `more than ${MAX_CAPTURED_OPTIONS} options were rendered for the item's feature`,
   option_file_changed: "an option's screenshot does not match CI's manifest",
+  screens_bundle_unreadable: "CI's screens screenshots could not be read",
+  screens_bundle_invalid: "CI's screens screenshot manifest is not valid",
+  screen_options_not_two: `the item's feature needs exactly ${SCREEN_OPTIONS} options with screens, and CI rendered screens for another number of options`,
+  screen_file_changed: "an option's screen image does not match CI's manifest",
 };
 
 export type CaptureStep =
@@ -206,9 +248,17 @@ export interface OptionCaptureOptions {
   clock: Clock;
   ids: IdSource;
   screenshots: ScreenshotBundles;
+  /** The PNG reader the screens' fingerprints are computed with (src/adapters/screenshots/png.ts). */
+  png: Pick<PngCodec, "decode">;
 }
 
 const ACTOR_ID = "option_capture";
+
+/** One `screenshot` row capture records on the head: its `ref` and payload. */
+interface CapturedShot {
+  ref: string;
+  payload: { [key: string]: Json };
+}
 
 const isObject = (value: unknown): value is Record<string, Json> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -225,6 +275,41 @@ export const captureCommitOf = (gate: GateRequest | undefined): string | null =>
 /** The `ref` of one captured option's screenshot: one per head and option name. */
 export const optionScreenshotRef = (headSha: string, option: string): string =>
   `runner:option_screenshot:${headSha}:${option}`;
+
+/** A screen in an exploration option's folder, as the `screens` manifest lists it. */
+export type OptionScreen = ScreenShot & { option: ScreenOption };
+
+/**
+ * The `ref` of one render of one option's screen: one per head, option, screen and render. It
+ * starts as the option's own ref does, so the due check finds either kind of capture.
+ */
+export const screenScreenshotRef = (headSha: string, shot: OptionScreen): string =>
+  `${optionScreenshotRef(headSha, shot.option.name)}:${shot.screen}:${shot.render}`;
+
+/**
+ * The payload the runner records for one render of one option's screen (ADR 0120 section 5): an
+ * option's fields as `readOptionScreenshot` reads them (./visual-comparison.ts), with the screen's
+ * PNG as the file and no regions, plus the screen id, the render's name, the raster fingerprint
+ * the runner computed from the decoded PNG, and the manifest's renderer, or null when it names none.
+ */
+export const screenScreenshotPayload = (
+  shot: OptionScreen,
+  fingerprint: string,
+  renderer: Renderer | null,
+): { [key: string]: Json } => ({
+  source: "option",
+  option: shot.option.name,
+  path: shot.option.path,
+  file: shot.file,
+  sha256: shot.sha256,
+  width: shot.width,
+  height: shot.height,
+  regions: [],
+  screen: shot.screen,
+  render: shot.render,
+  fingerprint,
+  renderer: renderer ? { image: renderer.image, browser: renderer.browser } : null,
+});
 
 /**
  * The feature folder `design/<area>/<feature>` of each option folder among a PR's changed paths,
@@ -349,7 +434,7 @@ export function createCaptureReads(contracts: Contracts) {
 }
 
 export function createOptionCaptures(options: OptionCaptureOptions) {
-  const { store, contracts, clock, ids, screenshots } = options;
+  const { store, contracts, clock, ids, screenshots, png } = options;
   const library = createLibrary(options);
   const failures = createFailures(options);
   const reads = createCaptureReads(contracts);
@@ -401,9 +486,10 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
   async function readBundle(
     repo: string,
     headSha: string,
+    kind: BundleKind,
   ): Promise<ScreenshotBundle | null | "unreadable"> {
     try {
-      return await screenshots.read(repo, headSha, "options");
+      return await screenshots.read(repo, headSha, kind);
     } catch {
       // A refused token or read is unreadable; any error is kept out of results.
       return "unreadable";
@@ -417,6 +503,160 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The head's screens in the item's feature's option folders, sorted by option, screen and
+   * render: `none` when there is no `screens` bundle or it holds no such screen, so capture reads
+   * the `options` bundle as before.
+   */
+  async function featureScreens(
+    repo: string,
+    headSha: string,
+    feature: string,
+  ): Promise<
+    | { read: "none" }
+    | { read: "refused"; reason: CaptureRefusal }
+    | {
+        read: "kept";
+        bundle: ScreenshotBundle;
+        renderer: Renderer | null;
+        shots: OptionScreen[];
+      }
+  > {
+    const bundle = await readBundle(repo, headSha, "screens");
+    if (bundle === "unreadable") {
+      return { read: "refused", reason: "screens_bundle_unreadable" };
+    }
+    if (bundle === null) return { read: "none" };
+    const read = readScreenshotManifest(bundle.manifest, headSha, "screens");
+    if ("problem" in read || read.manifest.kind !== "screens") {
+      return { read: "refused", reason: "screens_bundle_invalid" };
+    }
+    const key = (s: OptionScreen) => `${s.option.name}\n${s.screen}\n${s.render}`;
+    const shots = read.manifest.screens
+      .filter(
+        (s): s is OptionScreen =>
+          s.option !== null && s.option.path === `${feature}/options/${s.option.name}`,
+      )
+      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    if (shots.length === 0) return { read: "none" };
+    return { read: "kept", bundle, renderer: read.manifest.renderer ?? null, shots };
+  }
+
+  /**
+   * The raster fingerprint of a screen's PNG, computed here from the decoded pixels, or null
+   * when the file is missing, does not match the manifest's SHA-256, does not decode, or does not
+   * decode to the manifest's width and height.
+   */
+  async function screenFingerprint(
+    bundle: ScreenshotBundle,
+    shot: OptionScreen,
+  ): Promise<string | null> {
+    try {
+      const bytes = await bundle.file(shot.file);
+      if (bytes === null || sha256(bytes) !== shot.sha256) return null;
+      const raster = png.decode(bytes);
+      if (raster.width !== shot.width || raster.height !== shot.height) return null;
+      return rasterFingerprint(raster);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The screens' rows, or null when any screen's PNG does not check out (`screen_file_changed`). */
+  async function screenRows(
+    bundle: ScreenshotBundle,
+    shots: readonly OptionScreen[],
+    renderer: Renderer | null,
+    headSha: string,
+  ): Promise<CapturedShot[] | null> {
+    const rows: CapturedShot[] = [];
+    for (const shot of shots) {
+      const fingerprint = await screenFingerprint(bundle, shot);
+      if (fingerprint === null) return null;
+      rows.push({
+        ref: screenScreenshotRef(headSha, shot),
+        payload: screenScreenshotPayload(shot, fingerprint, renderer),
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * Records the captured screenshots and opens Didi's request for the head, in one transaction
+   * that reads the switches and locks the item first, or says why not.
+   */
+  function record(
+    capture: { nodeId: string; run: Run; headSha: string },
+    rows: readonly CapturedShot[],
+    names: string[],
+    link: string,
+  ): Promise<CaptureStep> {
+    const { nodeId, run, headSha } = capture;
+    return store.transaction(async (tx): Promise<CaptureStep> => {
+      const held = await heldBy(tx);
+      if (held) return { nodeId, step: held };
+      const locked = await tx.getNodeForUpdate(nodeId);
+      if (!locked || !exploring(locked)) return { nodeId, step: "changed_meanwhile" };
+      const nowHead = latest(await tx.listEvidence({ nodeId, kind: "ci_run" }));
+      const latestRun = await designerRun(tx, nodeId);
+      if (nowHead?.commitSha !== headSha || latestRun?.id !== run.id) {
+        return { nodeId, step: "changed_meanwhile" };
+      }
+      const again = await newestRequest(tx, locked);
+      if (again && captureCommitOf(again) === headSha) {
+        return {
+          nodeId,
+          step: "already_captured",
+          gateRequestId: again.id,
+          open: again.status === "open",
+          designerRunId: run.id,
+        };
+      }
+      const at = clock.now();
+      for (const row of rows) {
+        await tx.insertEvidence({
+          id: ids.next(),
+          nodeId,
+          runId: run.id,
+          kind: "screenshot",
+          ref: row.ref,
+          commitSha: headSha,
+          payload: row.payload,
+          recordedBy: "runner",
+          recordedAt: at,
+          supersedesId: null,
+        });
+      }
+      const open = await tx.findOpenGateRequest(
+        locked.projectId,
+        visualApprovalTopic(nodeId),
+      );
+      const request = await library.openGateRequestWith(tx, {
+        projectId: locked.projectId,
+        nodeId,
+        topicKey: visualApprovalTopic(nodeId),
+        kind: "visual_approval",
+        owner: "didi",
+        blocking: true,
+        payload: {
+          question: visualApprovalQuestion(link),
+          options: names,
+          captureCommitSha: headSha,
+          openedBy: ACTOR_ID,
+        },
+      });
+      return {
+        nodeId,
+        step: "opened",
+        gateRequestId: request.id,
+        supersededId: open?.id ?? null,
+        headSha,
+        options: names,
+        designerRunId: run.id,
+      };
+    });
   }
 
   return {
@@ -472,7 +712,24 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
       }
       const feature = features[0] as string;
 
-      const bundle = await readBundle(project.repo, headSha);
+      // ADR 0120 slice 3: the item's option screens, when the head's `screens` bundle has them.
+      const screens = await featureScreens(project.repo, headSha, feature);
+      if (screens.read === "refused") return refuse(nodeId, screens.reason);
+      if (screens.read === "kept") {
+        const names = [...new Set(screens.shots.map((s) => s.option.name))];
+        if (names.length !== SCREEN_OPTIONS) {
+          return refuseDesigner(nodeId, "screen_options_not_two", run, headSha);
+        }
+        const { bundle, shots, renderer } = screens;
+        const rows = await screenRows(bundle, shots, renderer, headSha);
+        if (rows === null) return refuse(nodeId, "screen_file_changed");
+        // O-89: the run the `screens` bundle came from, checked as below.
+        const link = ciRunLink(project.repo, bundle.workflowRunId);
+        if (link === null) return refuse(nodeId, "screens_bundle_unreadable");
+        return record({ nodeId, run, headSha }, rows, names, link);
+      }
+
+      const bundle = await readBundle(project.repo, headSha, "options");
       if (bundle === "unreadable") return refuse(nodeId, "bundle_unreadable");
       if (bundle === null) return { nodeId, step: "bundle_missing" };
       const read = readScreenshotManifest(bundle.manifest, headSha, "options");
@@ -497,70 +754,16 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
       const link = ciRunLink(project.repo, bundle.workflowRunId);
       if (link === null) return refuse(nodeId, "bundle_unreadable");
 
-      return store.transaction(async (tx): Promise<CaptureStep> => {
-        const held = await heldBy(tx);
-        if (held) return { nodeId, step: held };
-        const locked = await tx.getNodeForUpdate(nodeId);
-        if (!locked || !exploring(locked)) return { nodeId, step: "changed_meanwhile" };
-        const nowHead = latest(await tx.listEvidence({ nodeId, kind: "ci_run" }));
-        const latestRun = await designerRun(tx, nodeId);
-        if (nowHead?.commitSha !== headSha || latestRun?.id !== run.id) {
-          return { nodeId, step: "changed_meanwhile" };
-        }
-        const again = await newestRequest(tx, locked);
-        if (again && captureCommitOf(again) === headSha) {
-          return {
-            nodeId,
-            step: "already_captured",
-            gateRequestId: again.id,
-            open: again.status === "open",
-            designerRunId: run.id,
-          };
-        }
-        const at = clock.now();
-        for (const shot of kept) {
-          await tx.insertEvidence({
-            id: ids.next(),
-            nodeId,
-            runId: run.id,
-            kind: "screenshot",
-            ref: optionScreenshotRef(headSha, shot.option),
-            commitSha: headSha,
-            payload: optionScreenshotPayload(shot),
-            recordedBy: "runner",
-            recordedAt: at,
-            supersedesId: null,
-          });
-        }
-        const open = await tx.findOpenGateRequest(
-          locked.projectId,
-          visualApprovalTopic(nodeId),
-        );
-        const names = kept.map((o) => o.option);
-        const request = await library.openGateRequestWith(tx, {
-          projectId: locked.projectId,
-          nodeId,
-          topicKey: visualApprovalTopic(nodeId),
-          kind: "visual_approval",
-          owner: "didi",
-          blocking: true,
-          payload: {
-            question: visualApprovalQuestion(link),
-            options: names,
-            captureCommitSha: headSha,
-            openedBy: ACTOR_ID,
-          },
-        });
-        return {
-          nodeId,
-          step: "opened",
-          gateRequestId: request.id,
-          supersededId: open?.id ?? null,
-          headSha,
-          options: names,
-          designerRunId: run.id,
-        };
-      });
+      const rows = kept.map((shot) => ({
+        ref: optionScreenshotRef(headSha, shot.option),
+        payload: optionScreenshotPayload(shot),
+      }));
+      return record(
+        { nodeId, run, headSha },
+        rows,
+        kept.map((o) => o.option),
+        link,
+      );
     },
   };
 }

@@ -1,5 +1,6 @@
 // The option capture flow (N-70 point (3), O-88, D-274). Called with a design item's id: it
-// captures the Designer's exploration options from CI's `options` bundle, opens Didi's
+// captures the Designer's exploration options from CI's `screens` bundle when it holds the
+// item's option screens (ADR 0120 slice 3), or else from its `options` bundle, opens Didi's
 // visual-approval request (linking CI's run on any repository, O-89, D-348), and asks again for
 // the Designer report's move into Waiting for Didi, or, after a refusal the Designer caused,
 // counts it once per head and Designer run (D-293) and starts the fix round
