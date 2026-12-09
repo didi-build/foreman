@@ -29,6 +29,10 @@ export interface FakeBootstrap extends BootstrapAccess, BootstrapRuns {
   failList: boolean;
   /** Makes `latestRestart` throw. */
   failRunReads: boolean;
+  /** The names whose main is protected. */
+  protectedMains: Set<string>;
+  /** Makes `mainProtected` throw. */
+  failProtectionReads: boolean;
   /** Ends the newest restarted run on the repository with this conclusion. */
   finish(name: string, conclusion: string): void;
 }
@@ -55,6 +59,8 @@ export function createFakeBootstrap(): FakeBootstrap {
     refuse: {},
     failList: false,
     failRunReads: false,
+    protectedMains: new Set(),
+    failProtectionReads: false,
     async grant(name) {
       return change("grant", name, () => fake.selected.add(name));
     },
@@ -85,6 +91,11 @@ export function createFakeBootstrap(): FakeBootstrap {
       if (fake.failRunReads) throw new Error("the fake run read failed");
       const run = restarted(name).at(-1);
       return run ? { ...run } : null;
+    },
+    async mainProtected(name) {
+      fake.calls.push(`mainProtected ${name}`);
+      if (fake.failProtectionReads) throw new Error("the fake protection read failed");
+      return fake.protectedMains.has(name);
     },
     finish(name, conclusion) {
       const run = restarted(name).at(-1);

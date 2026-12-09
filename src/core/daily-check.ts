@@ -82,10 +82,11 @@
 // Job: "No weekly model test yet." Only model ids, case ids, counts and amounts: no model's text.
 //
 // Project setup (D-358, O-114), before the projects: "Bootstrap failed for <slug>; run the New
-// project form again" for each registered project whose newest restarted Bootstrap run failed
-// (./bootstrap-access.ts, `failedSetups`), whether or not the project has items yet. GitHub keeps
-// the runs, so this is read from GitHub with the runner App's `actions: read` token, not from the
-// store; a project whose runs cannot be read is named as such. With no `bootstrapRuns` port given
+// project form again" for each registered project whose newest restarted Bootstrap run failed and
+// whose main is not protected (./bootstrap-access.ts, `failedSetups`, D-542), whether or not the
+// project has items yet. GitHub keeps the runs and the branch, so this is read from GitHub with the
+// runner App's `actions: read` and `contents: read` tokens, not from the store; a project whose
+// runs or branch cannot be read is named as such. With no `bootstrapRuns` port given
 // it is not read (`projectSetup` null).
 //
 // Applies made without approval (D-378, D-444, O-158), before the projects: each add-only apply of
@@ -221,8 +222,11 @@ export interface DailyCheckDeps extends StalledItemsDeps {
   store: Store;
   contracts: Contracts;
   clock: Clock;
-  /** Bootstrap's newest restarted run per project (O-114). Without it, setup is not read. */
-  bootstrapRuns?: Pick<BootstrapRuns, "latestRestart">;
+  /**
+   * Bootstrap's newest restarted run per project (O-114), and whether main is protected (D-542).
+   * Without it, setup is not read.
+   */
+  bootstrapRuns?: Pick<BootstrapRuns, "latestRestart" | "mainProtected">;
   /** The add-only apply jobs on GitHub (O-158). Without it, they are not read. */
   addOnlyApplies?: AddOnlyApplies;
   /** Foreman's newest build and apply on GitHub (D-449, O-166). Without it, not read. */

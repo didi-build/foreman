@@ -457,6 +457,41 @@ describe("the daily check's failed setups (unit, O-114)", () => {
     expect(f.bootstrap.calls).toEqual([]);
   });
 
+  it("leaves out a failed restart on a repository whose main is protected, set up some other way (D-542)", async () => {
+    const f = await setup();
+    await f.project("seed-swap");
+    await f.project("garden-notes");
+    await f.project("tool-library");
+    // Cancelled when a push run set the repository up first, as didi-build/form-trial's was.
+    await f.bootstrap.restart("seed-swap", INPUTS);
+    f.bootstrap.finish("seed-swap", "cancelled");
+    f.bootstrap.protectedMains.add("seed-swap");
+    await f.bootstrap.restart("garden-notes", INPUTS);
+    f.bootstrap.finish("garden-notes", "failure");
+    await f.bootstrap.restart("tool-library", INPUTS);
+    f.bootstrap.finish("tool-library", "success");
+    f.bootstrap.calls = [];
+    expect(await failedSetups(f.deps, await f.store.listProjects())).toEqual({
+      failed: [
+        {
+          slug: "garden-notes",
+          message: "Bootstrap failed for garden-notes; run the New project form again",
+        },
+      ],
+      unreadable: [],
+    });
+    // Main is read only for a failed restarted run.
+    expect(
+      f.bootstrap.calls.filter((c) => c.startsWith("mainProtected")).sort(),
+    ).toEqual(["mainProtected garden-notes", "mainProtected seed-swap"]);
+    // A protection read that fails names the project as unreadable, never as set up.
+    f.bootstrap.failProtectionReads = true;
+    expect(await failedSetups(f.deps, await f.store.listProjects())).toEqual({
+      failed: [],
+      unreadable: ["garden-notes", "seed-swap"],
+    });
+  });
+
   it("drops a failure once the form's next restart succeeds", async () => {
     const f = await setup();
     await f.project("garden-notes");

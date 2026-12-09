@@ -177,7 +177,8 @@ export interface NewProjectDeps {
   projectRepositories: ProjectRepositories;
   publicNames: PublicNames;
   bootstrapAccess: BootstrapAccess;
-  bootstrapRuns: BootstrapRuns;
+  /** The restart and the restarted run only: whether main is protected never keeps access (D-542). */
+  bootstrapRuns: Pick<BootstrapRuns, "restart" | "latestRestart">;
 }
 
 export interface NewProjectInput {
