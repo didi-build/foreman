@@ -6,10 +6,12 @@
 // scripts/lib/screenshot-bundle.ts) builds its regions with `regionFromMarker` and checks what it
 // wrote with the same reader.
 //
-// Self-contained on purpose: it imports only a type, so a project's copy of the render step needs
-// this file and none of the runner's. Plain logic; problems are fixed text and never quote a file
-// or a value.
-import type { Region } from "./visual-diff.ts";
+// Self-contained on purpose: it imports only a type and Node's crypto, so a project's copy of the
+// render step needs this file and none of the runner's. Plain logic; problems are fixed text and
+// never quote a file or a value.
+import { createHash } from "node:crypto";
+
+import type { Raster, Region } from "./visual-diff.ts";
 
 /** The manifest's file name in every bundle. */
 export const MANIFEST = "manifest.json";
@@ -86,14 +88,41 @@ export interface SpecFile {
 }
 
 /**
+ * The renderer that drew a bundle (ADR 0120 section 6.2, D-540). CI's render step writes it; the
+ * runner does not read it yet. A later slice refuses a lock whose renderer differs from its
+ * baseline's. Optional in the manifest, so a bundle written before it existed still reads.
+ */
+export interface Renderer {
+  /**
+   * The container image the render step ran in, pinned by digest
+   * (`<name>:<tag>@sha256:<64 hex>`), from the workflow's `RENDERER_IMAGE`. Null for a render
+   * outside CI's pinned container, such as a local run.
+   */
+  image: string | null;
+  /** The browser's version as Playwright reports it, for example `159.0.8154.6`. */
+  browser: string;
+}
+
+/**
  * The bundle kinds. `options`: the option folders a pull request changes, rendered at its head, for
  * option capture and the Council's visual call. `head-options`: every option folder at the head,
  * rendered in the same job as the gallery, for the visual comparison (D-281). Option names repeat
  * across features, so a `head-options` manifest is unique by folder, not by name.
  */
 export type ScreenshotManifest =
-  | { kind: "gallery"; commit: string; shots: GalleryShot[]; specs: SpecFile[] }
-  | { kind: "options" | "head-options"; commit: string; options: OptionShot[] };
+  | {
+      kind: "gallery";
+      commit: string;
+      renderer?: Renderer;
+      shots: GalleryShot[];
+      specs: SpecFile[];
+    }
+  | {
+      kind: "options" | "head-options";
+      commit: string;
+      renderer?: Renderer;
+      options: OptionShot[];
+    };
 
 export type BundleKind = ScreenshotManifest["kind"];
 
@@ -106,6 +135,9 @@ const FILE = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]{0,299}$/;
 const SPEC_PATH = /^design\/(?!.*\.\.)[A-Za-z0-9._/-]{1,280}\.md$/;
 const OPTION_PATH =
   /^design\/(?!.*\.\.)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/options\/[a-z0-9][a-z0-9-]{0,63}$/;
+const PINNED_IMAGE =
+  /^[a-z0-9][a-z0-9._/-]{0,199}(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$/;
+const BROWSER_VERSION = /^[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}$/;
 const MAX_SIDE = 8000;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -153,6 +185,33 @@ function readRegion(
   return { component, variant, ...box };
 }
 
+/** Whether a value names a container image pinned by digest, as `Renderer.image` takes it. */
+export const isPinnedImage = (value: unknown): value is string =>
+  text(value, PINNED_IMAGE);
+
+/** A manifest's `renderer`, or null when it is malformed. */
+export function readRenderer(value: unknown): Renderer | null {
+  if (!isObject(value) || !exactKeys(value, ["image", "browser"])) return null;
+  const { image, browser } = value;
+  if (image !== null && !isPinnedImage(image)) return null;
+  if (!text(browser, BROWSER_VERSION)) return null;
+  return { image, browser };
+}
+
+/**
+ * A raster's fingerprint (ADR 0120 section 5): SHA-256 over its width and its height, each as
+ * 4 bytes big-endian, then its RGBA bytes row by row. Two images have the same fingerprint exactly
+ * when they have the same size and every pixel is the same, whatever wrote the PNG. CI's
+ * determinism check compares renders with it (scripts/compare-renders.ts).
+ */
+export function rasterFingerprint(raster: Raster): string {
+  const size = new Uint8Array(8);
+  const view = new DataView(size.buffer);
+  view.setUint32(0, raster.width);
+  view.setUint32(4, raster.height);
+  return createHash("sha256").update(size).update(raster.data).digest("hex");
+}
+
 /**
  * The manifest's field rules, shared with the runner's reader of a captured option's `screenshot`
  * evidence, which records an option entry's fields (./visual-comparison.ts `readOptionScreenshot`),
@@ -168,7 +227,8 @@ export const MANIFEST_FIELDS = {
 
 /**
  * Reads a bundle's manifest for one commit and kind. Strict: an unknown field, a wrong commit, a
- * bad name or path, a duplicate, a region outside its page, all refuse. Problems are fixed text.
+ * bad name or path, a duplicate, a region outside its page, a malformed renderer, all refuse. The
+ * renderer is the one optional field. Problems are fixed text.
  */
 export function readScreenshotManifest(
   value: unknown,
@@ -176,10 +236,12 @@ export function readScreenshotManifest(
   kind: BundleKind,
 ): { manifest: ScreenshotManifest } | { problem: string } {
   const listKey = kind === "gallery" ? "shots" : "options";
-  const keys =
+  const required =
     kind === "gallery"
       ? ["foremanScreenshots", "kind", "commit", "shots", "specs"]
       : ["foremanScreenshots", "kind", "commit", "options"];
+  const hasRenderer = isObject(value) && Object.hasOwn(value, "renderer");
+  const keys = hasRenderer ? [...required, "renderer"] : required;
   if (!isObject(value) || !exactKeys(value, keys) || value.foremanScreenshots !== 1) {
     return { problem: "the manifest is not version 1 of the screenshot manifest" };
   }
@@ -187,6 +249,9 @@ export function readScreenshotManifest(
   if (!text(value.commit, COMMIT) || value.commit !== commit) {
     return { problem: "the manifest names another commit" };
   }
+  const renderer = hasRenderer ? readRenderer(value.renderer) : undefined;
+  if (renderer === null) return { problem: "the manifest's renderer is malformed" };
+  const rendered = renderer ? { renderer } : {};
   const list = value[listKey];
   if (!Array.isArray(list) || list.length === 0) {
     return { problem: "the manifest lists no screenshots" };
@@ -251,7 +316,7 @@ export function readScreenshotManifest(
     if (new Set(options.map(unique)).size !== options.length) {
       return { problem: "the manifest lists an option twice" };
     }
-    return { manifest: { kind, commit, options } };
+    return { manifest: { kind, commit, ...rendered, options } };
   }
   const shots: GalleryShot[] = [];
   for (const raw of list) {
@@ -310,5 +375,5 @@ export function readScreenshotManifest(
     }
     specs.push({ path: raw.path, file: raw.file, sha256: raw.sha256 });
   }
-  return { manifest: { kind, commit, shots, specs } };
+  return { manifest: { kind, commit, ...rendered, shots, specs } };
 }

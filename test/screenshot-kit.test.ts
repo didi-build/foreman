@@ -41,6 +41,15 @@ describe("the screenshot render step's own files (unit: D-500)", () => {
     ]);
   });
 
+  it("runs the determinism check on the same kit files (ADR 0120 slice 1)", () => {
+    expect(runtimeFiles("scripts/compare-renders.ts")).toEqual([
+      "scripts/compare-renders.ts",
+      "scripts/lib/screenshot-bundle.ts",
+      "src/adapters/screenshots/png.ts",
+      "src/core/screenshot-manifest.ts",
+    ]);
+  });
+
   it("keeps the manifest contract free of runtime imports", () => {
     expect(runtimeFiles("src/core/screenshot-manifest.ts")).toEqual([
       "src/core/screenshot-manifest.ts",

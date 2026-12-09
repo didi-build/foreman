@@ -2,8 +2,10 @@
 // against this repo's own gallery (components/example-button) and synthetic option pages
 // (test/fixtures/screenshots/option-page) in a throwaway git repository, for the options a pull
 // request changes and for every option at the head (D-281). The bundles it writes must pass the
-// runner's manifest check. Skipped when no Playwright browser is installed, which is the
-// case in CI's normal test job; the screenshots workflow runs the script in CI instead.
+// runner's manifest check, and the manifest records the renderer (ADR 0120 6.2, D-540). Skipped
+// when no Playwright browser is installed, which is the case in CI's normal test job; the
+// screenshots workflow runs the script in CI instead. The check of `RENDERER_IMAGE` needs no
+// browser and always runs.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -30,11 +32,15 @@ const browserInstalled = (() => {
   }
 })();
 
-/** Git without the session's injected config, with a fixed identity for the throwaway repo. */
+/**
+ * Git without the session's injected config, with a fixed identity for the throwaway repo, and no
+ * renderer image unless a test passes one.
+ */
 const gitEnv = (() => {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env))
     if (key.startsWith("GIT_CONFIG_")) delete env[key];
+  delete env.RENDERER_IMAGE;
   return {
     ...env,
     GIT_AUTHOR_NAME: "Render Test",
@@ -60,16 +66,34 @@ afterAll(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const render = (args: string[]) =>
+const render = (args: string[], env: NodeJS.ProcessEnv = {}) =>
   spawnSync(
     process.execPath,
     [join(process.cwd(), "scripts/render-screenshots.ts"), ...args],
     {
-      env: gitEnv,
+      env: { ...gitEnv, ...env },
       encoding: "utf8",
       timeout: 120_000,
     },
   );
+
+const PINNED_IMAGE = `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${"f".repeat(64)}`;
+
+describe("the render step's renderer image (unit: no browser)", () => {
+  it("refuses a RENDERER_IMAGE that is not pinned by digest, before it launches a browser", () => {
+    const commit = git(process.cwd(), "rev-parse", "HEAD");
+    for (const image of ["mcr.microsoft.com/playwright:v1.65.1-noble", ""]) {
+      const result = render(
+        ["--kind", "gallery", "--commit", commit, "--out", join(scratch(), "x")],
+        { RENDERER_IMAGE: image },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe(
+        "render-screenshots: RENDERER_IMAGE must name an image pinned by digest, <name>:<tag>@sha256:<64 hex>\n",
+      );
+    }
+  });
+});
 
 describe.skipIf(!browserInstalled)(
   "render step end to end (broader: real browser)",
@@ -95,12 +119,22 @@ describe.skipIf(!browserInstalled)(
       expect(checkBundle(out, commit, "gallery")).toEqual({
         summary: { kind: "gallery", images: 3, extras: 1 },
       });
+      // A local run records the browser's version and no image.
+      expect(manifest.renderer).toEqual({
+        image: null,
+        browser: expect.stringMatching(/^\d+(\.\d+)+$/),
+      });
 
-      // The same commit renders the same pixels.
+      // The same commit renders the same pixels; in CI the workflow's image is recorded too.
       const again = join(scratch(), "gallery");
       expect(
-        render(["--kind", "gallery", "--commit", commit, "--out", again]).status,
+        render(["--kind", "gallery", "--commit", commit, "--out", again], {
+          RENDERER_IMAGE: PINNED_IMAGE,
+        }).status,
       ).toBe(0);
+      expect(
+        JSON.parse(readFileSync(join(again, "manifest.json"), "utf8")).renderer,
+      ).toEqual({ image: PINNED_IMAGE, browser: manifest.renderer.browser });
       const hashes = (dir: string) =>
         JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).shots.map(
           (s: { sha256: string }) => s.sha256,

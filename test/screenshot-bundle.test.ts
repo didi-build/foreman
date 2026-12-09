@@ -384,6 +384,57 @@ describe("writing a bundle and reading it back with the runner's check", () => {
     });
   });
 
+  it("records the renderer when given, after the commit, and the runner's check reads it (ADR 0120 6.2, D-540)", () => {
+    const renderer = {
+      image: `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${"c".repeat(64)}`,
+      browser: "159.0.8154.6",
+    };
+    const gallery = scratch();
+    writeBundle(
+      gallery,
+      galleryBundle(COMMIT, shots, new Map([[SPEC, spec]]), renderer),
+    );
+    const manifest = JSON.parse(readFileSync(join(gallery, "manifest.json"), "utf8"));
+    expect(Object.keys(manifest)).toEqual([
+      "foremanScreenshots",
+      "kind",
+      "commit",
+      "renderer",
+      "shots",
+      "specs",
+    ]);
+    expect(manifest.renderer).toEqual(renderer);
+    expect(readScreenshotManifest(manifest, COMMIT, "gallery")).toMatchObject({
+      manifest: { renderer },
+    });
+    expect(checkBundle(gallery, COMMIT, "gallery")).toEqual({
+      summary: { kind: "gallery", images: 2, extras: 1 },
+    });
+
+    const local = { image: null, browser: "159.0.8154.6" };
+    const options = scratch();
+    const page = {
+      option: "bold",
+      path: "design/auth/sign-in/options/bold",
+      png: png(40, 30),
+      regions: [],
+    };
+    writeBundle(options, optionsBundle(COMMIT, [page], "head-options", local));
+    expect(
+      JSON.parse(readFileSync(join(options, "manifest.json"), "utf8")).renderer,
+    ).toEqual(local);
+    expect(checkBundle(options, COMMIT, "head-options")).toEqual({
+      summary: { kind: "head-options", images: 1, extras: 0 },
+    });
+
+    // Without one, the manifest is as before.
+    const none = scratch();
+    writeBundle(none, optionsBundle(COMMIT, [page]));
+    expect(
+      JSON.parse(readFileSync(join(none, "manifest.json"), "utf8")),
+    ).not.toHaveProperty("renderer");
+  });
+
   it("refuses to write into a folder that is not empty", () => {
     const dir = scratch();
     writeFileSync(join(dir, "stale.png"), "x");
@@ -446,33 +497,48 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     jobs: Record<
       string,
       {
+        needs?: string;
         permissions: Record<string, string>;
+        container?: { image?: string };
+        env?: Record<string, string>;
         steps: { uses?: string; run?: string; with?: Record<string, unknown> }[];
       }
     >;
   };
   const job = workflow.jobs["render-screenshots"]!;
+  const jobs = Object.entries(workflow.jobs);
+  const runsOf = (steps: { run?: string }[]) =>
+    steps.flatMap((s) => (s.run ? [s.run] : []));
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
 
   it("runs on pull requests with no permission beyond contents: read and no secrets", () => {
     expect(Object.keys(workflow.on)).toEqual(["pull_request"]);
     expect(workflow.permissions).toEqual({});
-    expect(job.permissions).toEqual({ contents: "read" });
+    for (const [id, each] of jobs)
+      expect(each.permissions, id).toEqual({ contents: "read" });
     expect(text).not.toMatch(/secrets\./);
   });
 
-  it("renders at the PR head, not the merge commit", () => {
-    const checkout = job.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-    expect(checkout?.with?.ref).toBe("${{ github.event.pull_request.head.sha }}");
-    expect(checkout?.with?.["persist-credentials"]).toBe(false);
-  });
-
-  it("pins every action by full commit SHA", () => {
-    for (const step of job.steps.filter((s) => s.uses)) {
-      expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+  it("renders at the PR head, not the merge commit, and keeps no credentials", () => {
+    for (const [id, each] of jobs) {
+      const checkout = each.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+      expect(checkout?.with?.ref, id).toBe("${{ github.event.pull_request.head.sha }}");
+      expect(checkout?.with?.["persist-credentials"], id).toBe(false);
     }
   });
 
-  it("uploads each bundle under the artifact name the runner reads", () => {
+  it("pins every action by full commit SHA", () => {
+    for (const [, each] of jobs) {
+      for (const step of each.steps.filter((s) => s.uses)) {
+        expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      }
+    }
+  });
+
+  it("uploads each bundle under the artifact name the runner reads, from the render job only", () => {
     const uploads = job.steps.filter((s) =>
       s.uses?.startsWith("actions/upload-artifact@"),
     );
@@ -486,30 +552,92 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
       "screenshots/options/",
       "screenshots/head-options/",
     ]);
+    // The determinism jobs upload only their fingerprints, under a name the runner never reads.
+    const others = jobs
+      .filter(([id]) => id !== "render-screenshots")
+      .flatMap(([, each]) => each.steps)
+      .filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
+    expect(others.map((s) => s.with?.name)).toEqual([
+      "render-determinism-fingerprints",
+    ]);
   });
 
   it("renders every option folder at the head in the same job as the gallery, with the same browser (D-281)", () => {
-    const runs = job.steps.flatMap((s) => (s.run ? [s.run] : []));
+    const runs = runsOf(job.steps);
     const gallery = runs.findIndex((r) => r.includes("--kind gallery"));
     const head = runs.findIndex((r) => r.includes("--kind head-options"));
     expect(gallery).toBeGreaterThanOrEqual(0);
     expect(head).toBeGreaterThan(gallery);
     expect(runs[head]).toContain('--commit "$HEAD_SHA"');
-    expect(runs[head]).toContain("--browser chrome");
     expect(runs[head]).not.toContain("--changed-since");
   });
 
   it("drives the browser through playwright-core at an exact version", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
-      dependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
     // A runtime dependency since QA's browser host needs it too (ADR 0119 slice 5b), still exact.
     expect(pkg.dependencies["playwright-core"]).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.devDependencies["playwright-core"]).toBeUndefined();
-    const runs = job.steps.flatMap((s) => (s.run ? [s.run] : [])).join("\n");
+    const runs = runsOf(job.steps).join("\n");
     expect(runs).toContain("--kind gallery");
     expect(runs).toContain("--kind options");
-    expect(runs.match(/--browser chrome/g)).toHaveLength(3);
+  });
+
+  it("renders in Playwright's image for that version, pinned by digest, and records it in each manifest (ADR 0120 6.2, D-540)", () => {
+    const image = `mcr.microsoft.com/playwright:v${pkg.dependencies["playwright-core"]}-noble`;
+    for (const [id, each] of jobs) {
+      expect(each.container?.image, id).toMatch(/@sha256:[0-9a-f]{64}$/);
+      expect(each.container?.image?.split("@")[0], id).toBe(image);
+      // Every job uses the same image, and passes the same reference to the render step.
+      expect(each.container?.image, id).toBe(job.container?.image);
+      expect(each.env?.RENDERER_IMAGE, id).toBe(each.container?.image);
+      // The image's own Chromium: no browser is chosen on the command line.
+      for (const run of runsOf(each.steps)) expect(run, id).not.toContain("--browser");
+      // The container runs as root and the checkout is the runner user's, so git must trust it.
+      const runs = runsOf(each.steps);
+      const trust = runs.indexOf(
+        'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
+      );
+      expect(trust, id).toBeGreaterThanOrEqual(0);
+      expect(trust, id).toBeLessThan(runs.indexOf("npm ci"));
+    }
+  });
+
+  it("renders the gallery three times in one job and once on a fresh machine, and compares the pixels (ADR 0120 slice 1)", () => {
+    const first = workflow.jobs["render-determinism"]!;
+    const fresh = workflow.jobs["render-determinism-fresh"]!;
+    expect(jobs.map(([id]) => id)).toEqual([
+      "render-screenshots",
+      "render-determinism",
+      "render-determinism-fresh",
+    ]);
+    expect(first.needs).toBeUndefined();
+    expect(fresh.needs).toBe("render-determinism");
+
+    const firstRuns = runsOf(first.steps);
+    const loop = firstRuns.find((r) => r.includes("for run in 1 2 3"));
+    expect(loop).toContain(
+      'node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out "determinism/run-$run"',
+    );
+    expect(firstRuns).toContain(
+      'node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fingerprints.json determinism/run-1 determinism/run-2 determinism/run-3',
+    );
+    const upload = first.steps.find((s) =>
+      s.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(upload?.with?.path).toBe("determinism/fingerprints.json");
+
+    const freshRuns = runsOf(fresh.steps);
+    expect(freshRuns).toContain(
+      'node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fresh',
+    );
+    const download = fresh.steps.find((s) =>
+      s.uses?.startsWith("actions/download-artifact@"),
+    );
+    expect(download?.with).toEqual({
+      name: "render-determinism-fingerprints",
+      path: "determinism/",
+    });
+    expect(freshRuns.at(-1)).toBe(
+      'node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" determinism/fingerprints.json determinism/fresh',
+    );
   });
 });
