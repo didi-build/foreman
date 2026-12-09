@@ -1,14 +1,24 @@
-// The Designer's work, committed and pushed by plain code before the wrapper opens or updates the
-// run's pull request (D-526). The Designer's instructions say to commit its work on the run's
-// branch and push it with git, but a model can skip that: in the Designer model bake-off
-// (2026-12-06) none of the four models tried `git commit` or `git push`, so the two that wrote
-// options would have ended with the branch not on GitHub and the pages lost with the pod. So the
-// wrapper saves the run's work, whatever the model remembered.
+// The Designer's work, committed and pushed by plain code (D-526). The Designer's instructions say
+// to commit its work on the run's branch and push it with git, but a model can skip that: in the
+// Designer model bake-off (2026-12-06) none of the four models tried `git commit` or `git push`,
+// so the two that wrote options would have ended with the branch not on GitHub and the pages lost
+// with the pod. So the wrapper saves the run's work, whatever the model remembered.
 //
-// What runs, in the work folder, after OpenCode ends with success and its report is not the
-// stopped form (./finish.ts), first of the steps before the pull request, so the removal of the
-// unpicked options (./unpicked-options.ts), the format step (./format-changes.ts), the approved
-// option's restore (./approved-option.ts) and the pull request all see the run's work committed:
+// When (D-538): once the main OpenCode run of a Designer run ends, however it ended, unless it was
+// stopped from outside (a cancel or the pod's SIGTERM). So a run that used its turns, reached its
+// dollar cap, ended on a provider error, gave no usable report or stopped for a decision keeps its
+// work on the branch, and the next run starts from it. Until D-538 the save ran only before the
+// pull request, after a usable report that was not the stopped form, and a run that used all its
+// 100 turns lost everything it changed. It runs before the report turn (./report-turn.ts), which
+// has no tools and so cannot change the work folder, so a report turn that hangs or is stopped by
+// the deadline cannot lose the work; and before the steps before the pull request, so the removal
+// of the unpicked options (./unpicked-options.ts), the format step (./format-changes.ts), the
+// approved option's restore (./approved-option.ts) and the pull request all see the work
+// committed. A run that does not succeed ends its error with one fixed sentence that says where
+// the work is (`savedWorkSentence`), which the runner keeps (D-538,
+// src/adapters/agent-runtime/run-failure.ts).
+//
+// What runs, in the work folder:
 // 1. Only while the work folder is on the run's own branch (`not_on_run_branch` otherwise), so a
 //    model that switched branches never has another branch committed to or pushed.
 // 2. Everything the model left uncommitted (`git status --porcelain --untracked-files=all`):
@@ -43,7 +53,8 @@ export const SPEC_STEP_FOLDER = "design/";
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
 export type SaveOutcome =
-  | { saved: true; committed: boolean }
+  /** `head`: the branch's head that was pushed, the run's work and every commit before it. */
+  | { saved: true; committed: boolean; head: string }
   | {
       saved: false;
       reason:
@@ -110,10 +121,31 @@ export async function saveRunWork(options: SaveOptions): Promise<SaveOutcome> {
     if (committed.code !== 0) return { saved: false, reason: "commit_failed" };
   }
   const head = await run(["rev-parse", "HEAD"]);
-  if (head.code !== 0) return { saved: false, reason: "status_failed" };
-  if (head.stdout.trim() === startSha)
-    return { saved: false, reason: "nothing_to_save" };
+  const headSha = head.stdout.trim();
+  if (head.code !== 0 || !FULL_SHA.test(headSha)) {
+    return { saved: false, reason: "status_failed" };
+  }
+  if (headSha === startSha) return { saved: false, reason: "nothing_to_save" };
   const pushed = await run(["push", "--quiet"]);
   if (pushed.code !== 0) return { saved: false, reason: "push_failed" };
-  return { saved: true, committed: uncommitted };
+  return { saved: true, committed: uncommitted, head: headSha };
+}
+
+/**
+ * Where a Designer run's work is, as the fixed sentence the wrapper ends a failed run's error with
+ * (D-538): on the branch at the pushed head, nothing changed (on the spec step, nothing under
+ * design/), or not saved.
+ */
+export const SAVED_WORK = {
+  savedAt: (head: string) => `the run's work is saved at commit ${head}`,
+  unchanged: "the run changed nothing",
+  notSaved: "the run's work could not be saved",
+} as const;
+
+/** The sentence for a save's outcome; `null` is a save that threw or could not start. */
+export function savedWorkSentence(outcome: SaveOutcome | null): string {
+  if (outcome?.saved === true) return SAVED_WORK.savedAt(outcome.head);
+  return outcome?.reason === "nothing_to_save"
+    ? SAVED_WORK.unchanged
+    : SAVED_WORK.notSaved;
 }

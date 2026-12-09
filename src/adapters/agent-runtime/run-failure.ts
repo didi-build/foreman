@@ -12,6 +12,14 @@
 // error text, the model's or a tool's words, or a message a library made, is not kept. Nothing
 // here logs, and nothing is stored: the runner's result shows it (flows/lib/runs.ts).
 //
+// A Designer run of the OpenCode image that did not succeed ends its error with one fixed
+// sentence that says where its work is (D-538, opencode/save-work.ts `SAVED_WORK`): saved at a
+// commit (exactly 40 lowercase hex), nothing changed, or not saved. When a kept error ends with
+// exactly one of them after `; `, it is kept whole: the part before it goes through the rules
+// above unchanged, so a fixed start followed by the model's words keeps its fixed start only, and
+// the sentence is put back after what is kept. A part before it that keeps nothing keeps nothing
+// of the whole, and anything else after a fixed sentence is still dropped.
+//
 // A run that left no readable result has no error sentence; the Kubernetes runtime gives its
 // pod's end reason and exit code instead (D-415, kubernetes/pod-end.ts).
 import { VERDICT_PROBLEM_SENTENCES } from "../../agent-images/claude-api/verdict.ts";
@@ -37,7 +45,8 @@ export interface RunFailure {
 /**
  * The agent images' fixed error sentences, whole (src/agent-images/claude-api/loop.ts, image.ts
  * and discussion.ts, claude-code/parse.ts and image.ts, opencode/result.ts and image.ts, the
- * shared settings reader in src/service-kit/config.ts, and the egress proxy's ceilings).
+ * shared settings reader in src/service-kit/config.ts, and the egress proxy's ceilings). The
+ * OpenCode image's Designer run may add one `SAVED_WORK_ENDING` after any of them (D-538).
  */
 export const FIXED_RUN_ERRORS: readonly RegExp[] = [
   /^the run reached its (turn|dollar) limit$/,
@@ -84,11 +93,29 @@ export const FIXED_RUN_ERROR_STARTS: readonly string[] = [
   "the docs note was not recorded",
 ];
 
+/**
+ * Where a failed Designer run's work is, the one sentence the OpenCode image may end a kept error
+ * with (D-538, opencode/save-work.ts `SAVED_WORK`), after `; ` and at the very end.
+ */
+export const SAVED_WORK_ENDING =
+  /; (the run's work is saved at commit [0-9a-f]{40}|the run changed nothing|the run's work could not be saved)$/;
+
 const PROVIDER_TYPE = /^[a-z][a-z0-9_]{0,63}$/;
 
-/** The agent's error when it is one of the fixed sentences, or its fixed start; else nothing. */
+/**
+ * The agent's error when it is one of the fixed sentences, or its fixed start; else nothing. A
+ * kept error keeps the saved-work sentence it ends with (D-538).
+ */
 export function fixedRunError(errorText: string): string | undefined {
   const text = errorText.trim();
+  const ending = SAVED_WORK_ENDING.exec(text);
+  if (ending === null) return fixedPart(text);
+  const kept = fixedPart(text.slice(0, ending.index));
+  return kept === undefined ? undefined : `${kept}${ending[0]}`;
+}
+
+/** One of the fixed sentences, or its fixed start; else nothing. */
+function fixedPart(text: string): string | undefined {
   if (FIXED_RUN_ERRORS.some((pattern) => pattern.test(text))) return text;
   // D-517: which rule QA's verdict broke, a sentence of the image's verdict check, named whole.
   if (

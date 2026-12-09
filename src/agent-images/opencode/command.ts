@@ -3,6 +3,13 @@
 // called by its path with an argument list, never through a shell. The prompt goes in on stdin,
 // not as an argument: OpenCode quotes a message argument before sending it, and stdin arrives
 // byte for byte with no size limit.
+//
+// A Designer run's report turn (D-538, ./report-turn.ts) is the same command with
+// `--session <id>`, which continues the main run's session, and no `--title`. Checked against
+// OpenCode 1.19.5 with a fake provider: the continued run sends the whole earlier conversation,
+// its events carry the same session id, and it makes no title request: `--session` reuses the
+// session as it is, `--title` is read only when a session is created, and OpenCode asks the
+// model for a title only for a session's first message.
 import { passedThrough } from "../shared/environment.ts";
 import { PROVIDER_ID } from "./config.ts";
 import type { OpenCodeSettings } from "./settings.ts";
@@ -38,6 +45,8 @@ export function openCodeCommand(
   configPath: string,
   tmpDir: string,
   env: NodeJS.ProcessEnv,
+  /** The report turn's: the main run's session, continued (D-538). */
+  sessionId?: string,
 ): OpenCodeCommand {
   return {
     file: settings.cliPath,
@@ -47,10 +56,12 @@ export function openCodeCommand(
       "json",
       // No external plugins. Repository plugins are refused before the start (./checkout.ts).
       "--pure",
-      // A title of our own: without it OpenCode first asks the model for one, in a request no
-      // event reports, so its tokens would be missing from the cost.
-      "--title",
-      settings.runId,
+      ...(sessionId === undefined
+        ? // A title of our own: without it OpenCode first asks the model for one, in a request
+          // no event reports, so its tokens would be missing from the cost.
+          ["--title", settings.runId]
+        : // The session keeps the title it was created with.
+          ["--session", sessionId]),
       "-m",
       `${PROVIDER_ID}/${settings.model}`,
     ],

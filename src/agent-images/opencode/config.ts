@@ -9,11 +9,22 @@
 // listed tools and `--docs-host=<host>` for each listed host as its arguments. It reads the state
 // API's address, the run's token and the lookup route from the environment OpenCode passes on to
 // it, so none of them is in this file.
+//
+// A Designer run that keeps its last turn for its report (D-538, ./limits.ts) gets one step fewer
+// as OpenCode's advisory `steps`, matching the wrapper's limit for its main run. Its report turn
+// (./report-turn.ts) continues the same session with `reportTurnConfig`: the same provider,
+// model and instructions, every tool denied, no MCP server, and `steps` at 2. Checked against
+// OpenCode 1.19.5 with a fake provider (D-538): with `"*": "deny"` no tool definition is sent at
+// all (the legacy `tools` map with `"*": false` still sent every tool), and with `steps` at 1
+// OpenCode adds its own last-step text, which asks for a different closing message, as an
+// assistant message after the report turn's prompt. Its step count starts again at each
+// invocation, so at 2 the one step the wrapper allows never gets it.
 import type { ServiceTier } from "../../core/store.ts";
 import type { TierPrice } from "../../core/routing.ts";
 import type { RunPrice } from "../shared/price.ts";
 import { PLACEHOLDER_CREDENTIAL, type ModelApi } from "../shared/settings.ts";
 import type { AgentTaskFile } from "../shared/task.ts";
+import { mainRunLimits } from "./limits.ts";
 import { mcpBlock, type McpBlock } from "./magicpath.ts";
 import {
   CONTEXT_MCP_SERVER,
@@ -133,6 +144,7 @@ export function openCodeConfig(
     | "price"
     | "maxOutputTokens"
     | "magicPathUrl"
+    | "maxUsd"
   >,
   task: Pick<AgentTaskFile, "allowedTools" | "contextTools" | "docsLookupHosts">,
   instructionsPath: string,
@@ -212,8 +224,33 @@ export function openCodeConfig(
     permission,
     instructions: [instructionsPath],
     // Advisory only: on the last step OpenCode tells the model to stop using tools. The wrapper
-    // enforces the turn limit itself (./limits.ts).
-    agent: { build: { steps: settings.maxTurns } },
+    // enforces the turn limit itself (./limits.ts), one turn lower on a Designer run that keeps
+    // its last turn for its report (D-538).
+    agent: { build: { steps: mainRunLimits(settings).maxTurns } },
     ...(Object.keys(mcp).length === 0 ? {} : { mcp }),
   };
+}
+
+/** The report turn's permissions (D-538): every tool denied, so no tool definition is sent. */
+export const REPORT_TURN_PERMISSION: Permissions = { "*": "deny" };
+
+/**
+ * OpenCode's advisory `steps` for the report turn (D-538). OpenCode adds its own last-step text on
+ * the step that reaches `steps`, counted from 1 in each invocation; the wrapper allows one step,
+ * so at 2 that text never reaches it.
+ */
+export const REPORT_TURN_STEPS = 2;
+
+/**
+ * The report turn's config (D-538): the main run's provider, model, prices and instructions, every
+ * tool denied, no MCP server to start, and `steps` at `REPORT_TURN_STEPS`.
+ */
+export function reportTurnConfig(config: OpenCodeConfig): OpenCodeConfig {
+  const turn: OpenCodeConfig = {
+    ...config,
+    permission: REPORT_TURN_PERMISSION,
+    agent: { build: { steps: REPORT_TURN_STEPS } },
+  };
+  delete turn.mcp;
+  return turn;
 }
