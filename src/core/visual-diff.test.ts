@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  changedBox,
   compareRasters,
   contentBox,
   crop,
@@ -128,5 +129,46 @@ describe("compareRasters", () => {
     expect(() =>
       compareRasters(button(), button(), { threshold: 300, cell: 8, maxRegions: 8 }),
     ).toThrow(VisualDiffError);
+  });
+});
+
+describe("changedBox (the screen lock's changed area, D-550)", () => {
+  it("boxes every pixel that differs, in place, with no threshold and no lining up", () => {
+    const approved = button();
+    expect(changedBox(approved, button())).toBeNull();
+    // One channel off by one is a change: the lock is pixel exact.
+    const nudged = paintBox(
+      approved,
+      { x: 5, y: 50, width: 1, height: 1 },
+      [255, 255, 254, 255],
+    );
+    expect(changedBox(approved, nudged)).toEqual({ x: 5, y: 50, width: 1, height: 1 });
+    // Two changes far apart give one box around both; the shifted button is not lined up.
+    const shifted = paintBox(
+      button(11, 10),
+      { x: 100, y: 2, width: 3, height: 2 },
+      DARK,
+    );
+    expect(changedBox(approved, shifted)).toEqual({
+      x: 10,
+      y: 2,
+      width: 93,
+      height: 38,
+    });
+    // Alpha counts too.
+    const faded = paintBox(
+      approved,
+      { x: 0, y: 0, width: 2, height: 1 },
+      [255, 255, 255, 0],
+    );
+    expect(changedBox(approved, faded)).toEqual({ x: 0, y: 0, width: 2, height: 1 });
+  });
+
+  it("refuses two sizes and a raster whose size does not match its pixels", () => {
+    expect(() => changedBox(button(), solidRaster(60, 60, WHITE))).toThrow(
+      VisualDiffError,
+    );
+    const broken = { width: 3, height: 3, data: new Uint8Array(4) };
+    expect(() => changedBox(broken, broken)).toThrow(VisualDiffError);
   });
 });

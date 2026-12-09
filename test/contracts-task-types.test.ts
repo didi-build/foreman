@@ -22,7 +22,7 @@ describe("contracts/task-types.yaml and the bot files' task types (unit: repo gu
     expect(taskTypes).toEqual(TEST_TASK_TYPES);
   });
 
-  it("names the six task types of ADR 0114 section 1, QA's visual comparison (D-242), the Council's visual call (D-270) and the builders' close runs (D-318)", () => {
+  it("names the six task types of ADR 0114 section 1, the Council's visual call (D-270) and the builders' close runs (D-318), and no longer QA's visual comparison (D-550)", () => {
     expect(Object.keys(TEST_TASK_TYPES.meanings).sort()).toEqual([
       "council",
       "council:visual",
@@ -32,8 +32,17 @@ describe("contracts/task-types.yaml and the bot files' task types (unit: repo gu
       "developer:code",
       "developer:infra",
       "qa:review",
-      "qa:visual",
       "triage",
     ]);
+  });
+
+  it("takes qa:visual out of the task types and QA's bot file: its task type, instructions and answer schema (ADR 0120, D-550)", () => {
+    const file = loadTaskTypesFile() as { task_types: Record<string, unknown> };
+    expect(Object.keys(file.task_types)).not.toContain("qa:visual");
+    const qa = readBotFiles().qa;
+    expect(botTaskTypes(readBotFiles()).qa).toMatchObject({ allowed: ["qa:review"] });
+    expect(qa.outputSchemas).toBeUndefined();
+    expect(qa.taskInstructions).toBeUndefined();
+    expect(Object.keys(qa.taskPersonas ?? {})).toEqual(["qa:review"]);
   });
 });

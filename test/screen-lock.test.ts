@@ -18,6 +18,7 @@ import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
 import { readVisualComparison } from "../src/core/guards/evidence.ts";
 import { GUARDS } from "../src/core/guards/index.ts";
 import { createRunReports } from "../src/core/run-reports.ts";
+import { reconcile } from "../src/core/reconcile.ts";
 import {
   createScreenLocks,
   LOCK_FINDING_TEXT,
@@ -190,7 +191,15 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
       outcome: "differs",
       option: "a",
       optionCommitSha: HEAD,
-      components: [entry(HOME, "pixels_differ"), entry(SETTINGS)],
+      components: [
+        // The changed area: the box around every pixel that differs from the approved image,
+        // read from the capture commit's bundle (ADR 0120 section 6.6, D-550).
+        {
+          ...entry(HOME, "pixels_differ"),
+          changedArea: { x: 200, y: 300, width: 1, height: 1 },
+        },
+        entry(SETTINGS),
+      ],
     });
     // A comparison that differs with a finding is QA failing the head: the fail move's guard
     // passes, the done report's guard refuses, and at the round cap the item escalates.
@@ -237,9 +246,9 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
     );
     expect(await createRunReports(f.deps).requestReportedMove(qa.id)).toMatchObject({
       outcome: "applied",
-      toState: "building_components",
+      toState: "finishing_design",
     });
-    expect((await f.store.getNode(t.nodeId))?.state).toBe("building_components");
+    expect((await f.store.getNode(t.nodeId))?.state).toBe("finishing_design");
     expect(await f.store.getCounter(t.nodeId, "qa_round")).toBe(1);
   });
 
@@ -537,23 +546,23 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
     ).toEqual({ nodeId: node.id, step: "no_locked_screens" });
   });
 
-  it("locks only design items in a state whose move reads a visual comparison: today In QA review", async () => {
+  it("locks only design items in a state whose move reads a visual comparison: Finishing design and In QA review (D-550)", async () => {
     const { f, t, locks } = await setup();
     const states = Object.keys(f.deps.contracts.states);
     const item = await f.store.getNode(t.nodeId);
-    expect(states.filter((state) => locks.locking({ ...item!, state }))).toEqual([
-      "in_qa_review",
-    ]);
+    expect(states.filter((state) => locks.locking({ ...item!, state })).sort()).toEqual(
+      ["finishing_design", "in_qa_review"],
+    );
     const code = await f.node("in_qa_review", { track: "code", ownerRole: "qa" });
-    const building = await f.node("building_components", {
+    const waiting = await f.node("waiting_for_didi", {
       track: "design",
-      ownerRole: "designer",
+      ownerRole: "operator",
     });
     await f.node("in_design_exploration", { track: "design", ownerRole: "designer" });
     expect(await locks.pending()).toEqual([t.nodeId]);
     expect(await locks.lock(code.id)).toEqual({ nodeId: code.id, step: "not_locking" });
-    expect(await locks.lock(building.id)).toEqual({
-      nodeId: building.id,
+    expect(await locks.lock(waiting.id)).toEqual({
+      nodeId: waiting.id,
       step: "not_locking",
     });
     expect(await locks.lock("no-such-item")).toEqual({
@@ -561,13 +570,115 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
       step: "no_item",
     });
 
-    // The approved item before it reaches QA review: nothing yet.
+    // The approved item before it reaches Finishing design: nothing yet.
     const before = await setup({ review: false });
     before.t.putHead(before.t.approvedScreens());
     expect(await before.locks.lock(before.t.nodeId)).toMatchObject({
       step: "not_locking",
     });
     expect(before.t.screenshots.reads).toEqual([]);
+  });
+
+  it("locks an item in Finishing design, which the Designer's done report reads (D-550)", async () => {
+    const { f, t, locks, guard } = await setup({ review: false });
+    const node = await f.store.getNode(t.nodeId);
+    await f.store.changeNodeState(t.nodeId, node!.version, {
+      state: "finishing_design",
+      substate: null,
+      ownerRole: "designer",
+      blockedReason: null,
+      stateSince: f.clock.now(),
+      updatedAt: f.clock.now(),
+    });
+    expect(await locks.pending()).toEqual([t.nodeId]);
+    expect((await guard("approved_screens_locked_on_head")).pass).toBe(false);
+    t.putHead(t.approvedScreens("screens"));
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      outcome: "match",
+    });
+    expect(await guard("approved_screens_locked_on_head")).toMatchObject({
+      pass: true,
+      detail: `every approved screen renders as approved on head ${BUILD}`,
+    });
+
+    t.putHead(
+      [
+        { screen: HOME, at: "screens", raster: onePixel(t.approved(HOME)) },
+        { screen: SETTINGS, at: "screens" },
+      ],
+      { sha: NEXT },
+    );
+    await f.evidence(
+      t.nodeId,
+      "ci_run",
+      {
+        conclusion: "success",
+        pr: 7,
+        changedPaths: ["screens/example-button/home.screen.tsx"],
+      },
+      { commitSha: NEXT },
+    );
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      outcome: "differs",
+    });
+    expect(await guard("approved_screens_locked_on_head")).toMatchObject({
+      pass: false,
+      detail: `approved screens changed on head ${NEXT}: ${HOME} (phone)`,
+    });
+  });
+
+  it("keeps an item in Finishing design on the head Didi approved, where the lock already passes, until no option folder is left (D-550, O-184)", async () => {
+    // Right after the pick the head is the capture commit, whose PR still carries both options.
+    const { f, t, locks, guard } = await setup({ review: false, buildCi: false });
+    const node = await f.store.getNode(t.nodeId);
+    await f.store.changeNodeState(t.nodeId, node!.version, {
+      state: "finishing_design",
+      substate: null,
+      ownerRole: "designer",
+      blockedReason: null,
+      stateSince: f.clock.now(),
+      updatedAt: f.clock.now(),
+    });
+    t.putHead(t.approvedScreens(), { sha: HEAD });
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      headSha: HEAD,
+      outcome: "match",
+    });
+    expect((await guard("ci_green_on_head")).pass).toBe(true);
+    expect((await guard("approved_screens_locked_on_head")).pass).toBe(true);
+    const failed = (plan: { guardReport?: { name: string; pass: boolean }[] }) =>
+      (plan.guardReport ?? []).filter((g) => !g.pass).map((g) => g.name);
+    const early = (await reconcile(f.deps)).advances.filter(
+      (a) => a.nodeId === t.nodeId,
+    );
+    expect(early).toMatchObject([{ toState: "in_qa_review", outcome: "rejected" }]);
+    expect(failed(early[0]!)).toEqual(["option_folders_removed"]);
+    expect((await f.store.getNode(t.nodeId))?.state).toBe("finishing_design");
+
+    // The Designer's finished head: the approved screens moved under screens/, no option folder.
+    f.advanceMinutes(1);
+    t.putHead(t.approvedScreens("screens"), { sha: NEXT });
+    await f.evidence(
+      t.nodeId,
+      "ci_run",
+      {
+        conclusion: "success",
+        pr: 7,
+        changedPaths: ["components/example-button/ExampleButton.tsx"],
+      },
+      { commitSha: NEXT },
+    );
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      outcome: "match",
+    });
+    const finished = (await reconcile(f.deps)).advances.filter(
+      (a) => a.nodeId === t.nodeId,
+    );
+    expect(finished).toMatchObject([{ toState: "in_qa_review", outcome: "due" }]);
   });
 
   it("writes nothing more on the same head, and records again on a new head", async () => {

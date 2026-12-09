@@ -29,12 +29,15 @@ export const OPTION_PATH = "design/gallery/example-button/options/a";
 /** The option folder's git tree id, the same at the capture commit and the head. */
 export const OPTION_TREE = "7".repeat(40);
 export const SPEC_PATH = "design/gallery/example-button/spec.md";
-/** What the item's PR changes at the head: a design item's usual files (D-279 reads them). */
+/**
+ * What the item's PR changes at the head: a design item's usual files (D-279 reads them). No
+ * option folder: since D-550 one in the PR fails QA's guards on its own, and these tests read the
+ * comparison alone.
+ */
 export const HEAD_CHANGED_PATHS = [
   "components/example-button/ExampleButton.tsx",
   SPEC_PATH,
   "gallery/registry.ts",
-  `${OPTION_PATH}/index.html`,
 ];
 export const SPEC = [
   "# Example button",

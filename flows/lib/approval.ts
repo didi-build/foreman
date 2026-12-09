@@ -271,10 +271,10 @@ export interface AfterAnswer {
   docsSite?: DocsSiteAdd;
   /**
    * For a design item's visual-approval request (D-501): the item's move on Didi's answer, into
-   * Writing spec on Approve or back to In design exploration on Request changes or Reject, and
-   * after the move the Designer's next run (D-502): the spec run, or the fix round, only when no
-   * switch holds the runner. The reconcile flow's visual answer pass takes the move if this step
-   * is held or cut short, and the builder runs pass the run.
+   * Finishing design on Approve or back to In design exploration on Request changes or Reject,
+   * and after the move the Designer's next run (D-502): the finishing run, or the fix round, only
+   * when no switch holds the runner. The reconcile flow's visual answer pass takes the move if
+   * this step is held or cut short, and the builder runs pass the run.
    */
   visual?: { step: VisualAnswerStep; builderRuns: BuilderRunStart[] };
 }

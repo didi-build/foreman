@@ -1,5 +1,5 @@
 // Starts the builder runs that are due with no move (O-41): an item a failed QA round or staging
-// check sent back to In development or Building components, with no builder run since, an item
+// check sent back to In development or Finishing design, with no builder run since, an item
 // whose builder run ended `usage_exhausted`, and an item whose builder run ended `fail`, `timeout`,
 // `budget_exceeded` or `cancelled` (D-413, O-142, D-518; src/core/builder-runs.ts finds them). Each goes through the
 // dispatch (./start-run.ts), so admission decides under its lock: the kill switch, the Developer

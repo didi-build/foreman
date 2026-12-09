@@ -3,7 +3,9 @@
 // adds, the design merge's option folder check D-258 adds, Didi's answer to the planning chat's
 // plan D-266 adds, two guards, the Scanner's withdrawal of its own idea D-301 adds, the
 // Council's own acceptance of a plan D-307 adds, the cancel of a work item D-308 adds, and a
-// cluster-target item's Done at merge D-449 adds), by name. Contracts name guards; the
+// cluster-target item's Done at merge D-449 adds; ADR 0120 slice 5b, D-550, removes the three
+// spec guards, replaces the option folder check with one that allows no option folder, and adds
+// the screen lock's guard), by name. Contracts name guards; the
 // library looks them up here. See docs/guards.md for the evidence each one reads.
 import type { GuardRegistry } from "../contracts.ts";
 import {
@@ -18,9 +20,6 @@ import {
   approvalRecorded,
   changesRequestedRecorded,
   optionsAttached,
-  scopeMatchesPlan,
-  specComponentsExist,
-  specEditedByDesignerOnly,
 } from "./design.ts";
 import {
   councilDecisionRecorded,
@@ -40,7 +39,8 @@ import {
   qaRoundsBelowCap,
   qaVerdictIndependentOnHead,
 } from "./review.ts";
-import { unpickedOptionsRemoved } from "./options.ts";
+import { approvedScreensLockedOnHead } from "./lock.ts";
+import { optionFoldersRemoved } from "./options.ts";
 import {
   councilPlanAccepted,
   planApprovalRecorded,
@@ -75,15 +75,13 @@ export const GUARDS: GuardRegistry = {
   options_attached: optionsAttached,
   approval_recorded: approvalRecorded,
   changes_requested_recorded: changesRequestedRecorded,
-  spec_edited_by_designer_only: specEditedByDesignerOnly,
-  scope_matches_plan: scopeMatchesPlan,
-  spec_components_exist: specComponentsExist,
+  approved_screens_locked_on_head: approvedScreensLockedOnHead,
   escalation_trigger_met: escalationTriggerMet,
   council_decision_recorded: councilDecisionRecorded,
   didi_question_open: didiQuestionOpen,
   didi_answer_recorded: didiAnswerRecorded,
   council_redo_recorded: councilRedoRecorded,
-  unpicked_options_removed: unpickedOptionsRemoved,
+  option_folders_removed: optionFoldersRemoved,
   plan_approval_recorded: planApprovalRecorded,
   plan_return_recorded: planReturnRecorded,
   scanner_finding_gone: scannerFindingGone,

@@ -1,8 +1,10 @@
 // Seam: the run-end step after a Designer run (flows/lib/builder-runs.ts) with fake adapters on the
-// memory store and the real machine-2 contracts and guards (D-503, D-502). The runner records the
-// spec the run left before its report asks for the move, so the spec step can pass at last: the
-// item moves into Building components and the Designer's build run starts. The record's own rules
-// are in test/spec-record.test.ts.
+// memory store and the real machine-2 contracts and guards (D-503, D-502). Before ADR 0120 slice
+// 5b the runner recorded the spec the run left before its report asked for the move out of
+// Writing spec. Since D-550 no state's move needs that record: a Designer run in Finishing design
+// records no spec, reads nothing from GitHub for it, and its report asks for the move into In QA
+// review as any done report. Slice 6 removes the step. The record's own rules are in
+// test/spec-record.test.ts.
 import { describe, expect, it } from "vitest";
 
 import { reportedMoveAndFixRound } from "../../flows/lib/builder-runs.ts";
@@ -35,12 +37,15 @@ async function end(f: FlowFixture, run: Run) {
   });
 }
 
-/** A design item in Writing spec, option2 approved, whose Designer run just ended with its spec. */
+/** A design item in Finishing design, option2 approved, whose Designer run just ended with a spec. */
 async function specWritten(specFiles: string[] = [SPEC]) {
   const f = await createFlowFixture();
   await f.live();
   await f.setting("designer_identity", DESIGNER);
-  const node = await f.node("writing_spec", { track: "design", ownerRole: "designer" });
+  const node = await f.node("finishing_design", {
+    track: "design",
+    ownerRole: "designer",
+  });
   await f.evidence(
     node.id,
     "screenshot",
@@ -112,50 +117,38 @@ async function specWritten(specFiles: string[] = [SPEC]) {
   return { f, node, run };
 }
 
-describe("the spec step after a Designer run (flow: fake adapters, D-503, D-502)", () => {
-  it("records the spec, takes the move into Building components and starts the Designer's build run", async () => {
+describe("no spec step after a Designer run since D-550 (flow: fake adapters, D-503, D-502)", () => {
+  it("records no spec in Finishing design, and the report asks for the move into In QA review", async () => {
     const { f, node, run } = await specWritten();
     const after = await reportedMoveAndFixRound(f.deps, run.id);
+    expect(after).not.toHaveProperty("spec");
+    // No screen lock on the head: the move waits for it, as for any other refusal.
     expect(after).toMatchObject({
-      spec: { step: "recorded", headSha: HEAD },
-      move: { requested: true, outcome: "applied", toState: "building_components" },
-      builderRuns: [{ nodeId: node.id, role: "designer", cause: "next_step" }],
-    });
-    expect((await f.store.getNode(node.id))?.state).toBe("building_components");
-    expect(f.tasksFor.at(-1)?.input).toContain(
-      "## The item's state\n\nbuilding_components (Building components).",
-    );
-    // The build step is no spec step: the wrapper saves all the run's work (D-535).
-    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
-  });
-
-  it("records nothing for a spec outside the feature folder, so the report is refused and counted, as before", async () => {
-    const { f, node, run } = await specWritten(["design/gallery/how-it-works-spec.md"]);
-    const after = await reportedMoveAndFixRound(f.deps, run.id);
-    expect(after).toMatchObject({
-      spec: { step: "no_spec_file" },
       move: {
         requested: true,
         outcome: "rejected",
-        failedGuards: expect.arrayContaining(["spec_edited_by_designer_only"]),
+        toState: "in_qa_review",
+        failedGuards: expect.arrayContaining(["approved_screens_locked_on_head"]),
       },
     });
-    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+    expect(await f.store.listEvidence({ nodeId: node.id, kind: "spec_paths" })).toEqual(
+      [],
+    );
+    expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
   });
 
-  it("reports a GitHub read that threw as failed, and the report goes on as before", async () => {
+  it("reads nothing from GitHub for a spec", async () => {
     const { f, run } = await specWritten();
-    f.github.setChangedPaths(REPO, 8, []);
     const failing = {
       ...f.deps,
       github: {
         ...f.deps.github,
         listChangedPaths: () => Promise.reject(new Error("GitHub said no")),
+        listPathCommits: () => Promise.reject(new Error("GitHub said no")),
       },
     };
-    expect(await reportedMoveAndFixRound(failing, run.id)).toMatchObject({
-      spec: "failed",
-      move: { requested: true, outcome: "rejected" },
-    });
+    const after = await reportedMoveAndFixRound(failing, run.id);
+    expect(after).not.toHaveProperty("spec");
+    expect(after).toMatchObject({ move: { requested: true, outcome: "rejected" } });
   });
 });

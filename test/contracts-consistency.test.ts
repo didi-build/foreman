@@ -38,15 +38,15 @@ const FALLBACK_MOVES: { file: string; move: string; row: string; words: string }
   {
     file: "design.yaml",
     move: "waiting_for_didi->in_design_exploration",
-    row: "Waiting for Didi to Writing spec",
+    row: "Waiting for Didi to Finishing design",
     words:
       "if Didi asks for changes or rejects, the item returns to In design exploration",
   },
   {
     file: "design.yaml",
-    move: "verifying_on_staging->building_components",
+    move: "verifying_on_staging->finishing_design",
     row: "Verifying on staging to Done",
-    words: "if the check fails, the item goes back to Building components",
+    words: "if the check fails, the item goes back to Finishing design",
   },
 ];
 
@@ -181,8 +181,8 @@ const MERGE_GUARD = [
   "prod_env_protected",
 ];
 
-/** What the design track's merge adds to the shared set (D-258). */
-const DESIGN_MERGE_EXTRA = ["unpicked_options_removed"];
+/** What the design track's merge adds to the shared set (D-258, widened by D-550). */
+const DESIGN_MERGE_EXTRA = ["option_folders_removed"];
 
 describe("every merging move carries the merge guard (contract consistency, D-218)", () => {
   // A merging move is one whose spec row says the runner merges the PR.
@@ -202,9 +202,9 @@ describe("every merging move carries the merge guard (contract consistency, D-21
   });
 
   it.each(merging)("$file $move.from to $move.to has every check", ({ file, move }) => {
-    // The design track's merge also checks that the PR no longer carries the folder of an option
-    // Didi did not approve (D-258). Only design items have exploration options, so the code
-    // track's merge keeps the shared set.
+    // The design track's merge also checks that the PR carries no exploration option folder at
+    // all (D-258, D-550). Only design items have exploration options, so the code track's merge
+    // keeps the shared set.
     const expected =
       file === "design.yaml" ? [...MERGE_GUARD, ...DESIGN_MERGE_EXTRA] : MERGE_GUARD;
     expect([...(move.guards ?? [])].sort()).toEqual([...expected].sort());
@@ -225,7 +225,8 @@ describe("every merging move carries the merge guard (contract consistency, D-21
     const design = tableRows("Design track").find(
       (r) => r[0] === "In QA review to Verifying on staging (pass)",
     );
-    expect(design?.[1]).toMatch(/option Didi did not approve/);
+    expect(design?.[1]).toMatch(/no exploration option folder at all/);
+    expect(design?.[1]).toMatch(/screen lock passed/);
   });
 });
 

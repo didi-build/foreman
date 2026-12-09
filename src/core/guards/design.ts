@@ -1,17 +1,10 @@
-// Guards on the design track: options, Didi's visual approval, the spec and its components
-// (ADR 0105). Topic keys follow one convention: the visual-approval request for a node is
-// `visual-approval:<node id>`.
+// Guards on the design track: options and Didi's visual approval (ADR 0105). The spec guards
+// went with Writing spec and Building components (ADR 0120, D-550); the screen lock's guard is in
+// ./lock.ts and the option folder check in ./options.ts. Topic keys follow one convention: the
+// visual-approval request for a node is `visual-approval:<node id>`.
 import type { GuardCheck, GuardContext } from "../contracts.ts";
 import type { CurrentDecision, Json } from "../store.ts";
-import {
-  NO_HEAD,
-  headCommit,
-  latest,
-  onCommit,
-  readSpecPaths,
-  readTestReport,
-  result,
-} from "./evidence.ts";
+import { latest, result } from "./evidence.ts";
 
 export const visualApprovalTopic = (nodeId: string): string =>
   `visual-approval:${nodeId}`;
@@ -127,116 +120,5 @@ export async function changesRequestedRecorded(ctx: GuardContext): Promise<Guard
     true,
     [],
     `Didi ${outcome === "rejected" ? "rejected" : "asked for changes"}`,
-  );
-}
-
-/**
- * Every commit touching the spec paths was made by the Designer's identity, which is the
- * `designer_identity` setting.
- */
-export async function specEditedByDesignerOnly(ctx: GuardContext): Promise<GuardCheck> {
-  const name = "spec_edited_by_designer_only";
-  const spec = latest(
-    await ctx.store.listEvidence({ nodeId: ctx.node.id, kind: "spec_paths" }),
-  );
-  if (!spec) return result(name, false, [], "no spec paths recorded");
-  const payload = readSpecPaths(spec.payload);
-  if (!payload) return result(name, false, [spec.id], "malformed spec_paths payload");
-  const designer = (await ctx.store.getSetting("designer_identity"))?.value;
-  if (typeof designer !== "string" || designer === "") {
-    return result(name, false, [spec.id], "designer_identity setting is not set");
-  }
-  const others = payload.commits.filter((c) => c.author !== designer);
-  if (others.length > 0) {
-    return result(
-      name,
-      false,
-      [spec.id],
-      `spec edited by others: ${others.map((c) => `${c.sha} by ${c.author}`).join(", ")}`,
-    );
-  }
-  return result(name, true, [spec.id], "only the Designer edited the spec");
-}
-
-/**
- * No new feature or user flow beyond the plan. Deterministic part: the Designer's spec declares
- * none, or the Council approved the extra scope after the spec was recorded (an active
- * `council_decision` whose scope kind is `scope_approved`). Anything else is a judgment call for
- * the Council (D-177). Never asks a model.
- */
-export async function scopeMatchesPlan(ctx: GuardContext): Promise<GuardCheck> {
-  const name = "scope_matches_plan";
-  const spec = latest(
-    await ctx.store.listEvidence({ nodeId: ctx.node.id, kind: "spec_paths" }),
-  );
-  if (!spec) return result(name, false, [], "no spec paths recorded");
-  const payload = readSpecPaths(spec.payload);
-  if (!payload) return result(name, false, [spec.id], "malformed spec_paths payload");
-  const extra = [...payload.newFeatures, ...payload.newFlows];
-  if (extra.length === 0)
-    return result(name, true, [spec.id], "no new feature or flow");
-  const approved = (await ctx.store.listDecisionsForNode(ctx.node.id)).some(
-    (d) =>
-      d.status === "active" &&
-      d.kind === "council_decision" &&
-      scopeOf(d).kind === "scope_approved" &&
-      d.recordedAt.getTime() >= spec.recordedAt.getTime(),
-  );
-  if (approved)
-    return result(name, true, [spec.id], "the Council approved the extra scope");
-  return result(
-    name,
-    false,
-    [spec.id],
-    `needs Council: beyond the plan: ${extra.join(", ")}`,
-  );
-}
-
-/** Every component the spec lists exists in the gallery build on the head commit. */
-export async function specComponentsExist(ctx: GuardContext): Promise<GuardCheck> {
-  const name = "spec_components_exist";
-  const spec = latest(
-    await ctx.store.listEvidence({ nodeId: ctx.node.id, kind: "spec_paths" }),
-  );
-  if (!spec) return result(name, false, [], "no spec paths recorded");
-  const payload = readSpecPaths(spec.payload);
-  if (!payload) return result(name, false, [spec.id], "malformed spec_paths payload");
-  const head = await headCommit(ctx);
-  if (!head) return result(name, false, [spec.id], NO_HEAD);
-  const report = latest(
-    (await onCommit(ctx, "test_report", head.sha)).filter((e) => {
-      const parsed = readTestReport(e.payload);
-      return parsed?.suite === "gallery";
-    }),
-  );
-  if (!report)
-    return result(
-      name,
-      false,
-      [spec.id],
-      `no gallery build report on head ${head.sha}`,
-    );
-  const gallery = readTestReport(report.payload)?.galleryComponents;
-  if (!gallery)
-    return result(
-      name,
-      false,
-      [spec.id, report.id],
-      "the gallery report lists no components",
-    );
-  const missing = payload.components.filter((c) => !gallery.includes(c));
-  if (missing.length > 0) {
-    return result(
-      name,
-      false,
-      [spec.id, report.id],
-      `missing components: ${missing.join(", ")}`,
-    );
-  }
-  return result(
-    name,
-    true,
-    [spec.id, report.id],
-    "every spec component is in the gallery",
   );
 }

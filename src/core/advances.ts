@@ -1,8 +1,8 @@
 // Advance from evidence (architecture section 2.5 step 4, D-274, D-329 slice 4, O-104). A node
 // advances from evidence when its state has a move guarded by `ci_green_on_head` for its track,
 // other than a move on which the runner merges (`qa_verdict_independent_on_head`, the merge
-// step's own, ./merge.ts), and that move's guards pass now: In development and Building
-// components into In QA review, after which QA's run starts on the head. Which moves those are
+// step's own, ./merge.ts), and that move's guards pass now: In development and Finishing design
+// into In QA review, after which QA's run starts on the head. Which moves those are
 // comes from the contracts (`advanceMovesFor`), never from a list of states here.
 //
 // One list of moves and one request, so the event and the pass cannot drift: the reconcile pass
@@ -17,9 +17,10 @@
 // move's guards through the library, and writes nothing. The ingest flow runs it as the runner's
 // role. Until O-128 the receiver ran it as its own role `factory_ingest` (migrations 0002 and
 // 0020), which cannot read decisions: on a design item whose head QA already reported on, the
-// guard `no_failed_qa_verdict_on_head` reads Didi's approved option, so the check threw there and
-// the reconcile pass decided (O-104). The runner reads it, so the same check now decides that case
-// at once. Plain logic over an injected store, contracts, guards, clock and id source (D-162).
+// guard `no_failed_qa_verdict_on_head` read Didi's approved option, so the check threw there and
+// the reconcile pass decided (O-104). The runner reads it, so the same check decided that case at
+// once. Since D-550 that guard reads no approval: any option folder in the PR counts. Plain
+// logic over an injected store, contracts, guards, clock and id source (D-162).
 import type { Contracts, GuardRegistry, TransitionContract } from "./contracts.ts";
 import { createLibrary, type Clock, type IdSource, type Trigger } from "./library.ts";
 import { MERGE_MOVE_GUARD } from "./merge.ts";

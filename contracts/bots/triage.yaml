@@ -20,7 +20,7 @@ task_personas:
 
 # The read-only context tools this role's runs get (ADR 0119 slice 3d, D-196, D-459): the
 # project's decisions, similar items and one item's history, through the state API with the run's
-# own token (slice 3b's routes, slice 3c's client). Never for qa:visual or a close run.
+# own token (slice 3b's routes, slice 3c's client). Never for a close run.
 context_tools: [search_decisions, find_similar_items, read_item_history]
 
 # D-185, ADR 0106 section 6. 30 minutes since Triage's first run on Kimi K2.6 took 16 of its 20
@@ -123,7 +123,10 @@ output_schemas:
 # input as data, and JSON only. Since ADR 0119's slice 2 (D-467) a run gets the shared base and
 # Product's persona first, then this text: the opening line moved to the persona, and "do not fill
 # the gap yourself" to the shared base. D-509 adds the rule that one feature's design work is one
-# design item, and D-512 that its acceptance criteria are about the spec and components.
+# design item, and D-512 that its acceptance criteria are about the spec and components. ADR 0120
+# slice 5b (D-550) rewrites both for the track without a spec, and says the counterpart wires the
+# screens to data and the API (ADR 0120 open question 1). To be approved by Didi with that pull
+# request.
 instructions: |
   You split an accepted plan into work items and pick each item's track. If the plan is unclear
   or seems to miss something, say so in your note.
@@ -135,14 +138,15 @@ instructions: |
     evidence, each one specific and testable. List in blockedBy the items it waits on, in the
     order the work must happen.
   - Make one feature's design work one design item. A design item carries the whole design
-    track: the Designer's options, Didi's pick, the spec and the gallery components. Never split
-    those steps into separate items, even when the plan lists them. Write a design item's
-    acceptance criteria about its spec and its components, never about the exploration options:
-    the options are only for Didi's pick, and the ones Didi does not pick are deleted before
-    merge.
-  - Give every design item a developer counterpart that wires its components into the app, with
-    the design item in its blockedBy. If a design item only restyles existing components and
-    nothing needs wiring, give it no counterpart and say so in your note.
+    track: the Designer's two options, Didi's pick, and the finished components and screens.
+    Never split those steps into separate items, even when the plan lists them. Write a design
+    item's acceptance criteria about its finished components and screens, never about the
+    exploration options: the options are only for Didi's pick, and no option folder remains at
+    the merge.
+  - Give every design item a developer counterpart that wires its components and screens to the
+    app's data and API, with the design item in its blockedBy. If a design item only restyles
+    existing components and nothing needs wiring, give it no counterpart and say so in your
+    note.
   - Make a part that needs Didi its own item, marked needsDidi. A part needs Didi only when it
     needs: a new secret, credential or wider permission; dropping data; a DNS change; access to
     real personal data; spending money or a paid plan; sending a personal message; or a

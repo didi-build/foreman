@@ -45,7 +45,9 @@
 // record until its own deadline (activeDeadlineSeconds), its token expires on its own, and the
 // stall check reports the run. Nothing the agent does can move the item, since the move was never
 // written.
+import { finishingStates } from "../../src/core/guards/lock.ts";
 import { isOptionFolder } from "../../src/core/option-folders.ts";
+import { lockBaseline } from "../../src/core/screen-lock.ts";
 import { specStates } from "../../src/core/spec-record.ts";
 import { createBuilderRuns } from "../../src/core/builder-runs.ts";
 import { createCouncil } from "../../src/core/council.ts";
@@ -246,10 +248,28 @@ export async function startRun(
   // and its folder in the task file, so the wrapper removes the other option folders before the
   // pull request (D-515). QA's review names it too, with the fact that the other folders are
   // removed on purpose (D-521). A close run and the visual comparison get neither.
-  const approved =
+  const record =
     (input.role === "designer" || (input.role === "qa" && !isVisual)) && !close
       ? await approvedOptionRecord(deps.store, node.id)
       : null;
+  // A Finishing design run (from the contracts: the states the screen lock's guard holds) and QA's
+  // review also get the approved option's locked screens (ADR 0120, D-550).
+  const finishing =
+    input.role === "designer" && finishingStates(deps.contracts).has(node.state);
+  const baseline =
+    record && (finishing || input.role === "qa")
+      ? await lockBaseline(deps.store, node.id)
+      : null;
+  const approved =
+    record && baseline && baseline !== "invalid"
+      ? {
+          ...record,
+          lockedScreens: baseline.screens.map(({ screen, render }) => ({
+            screen,
+            render,
+          })),
+        }
+      : record;
   const text = close
     ? close.input
     : council
@@ -314,12 +334,14 @@ export async function startRun(
       input: text,
       branch,
       evidenceIds,
-      // The Designer's alone, with the commit its approval captured (D-523). A folder or a
-      // commit of another shape is left out: the task file's check would refuse the run.
+      // The Designer's alone, with the commit its approval captured (D-523), except on a
+      // Finishing design run, which moves the approved folder, so the wrapper must not restore
+      // it from that commit (D-548 point 4). A folder or a commit of another shape is left out:
+      // the task file's check would refuse the run.
       ...(input.role === "designer" && approved && isOptionFolder(approved.path)
         ? {
             approvedOptionFolder: approved.path,
-            ...(COMMIT_ID.test(approved.commitSha)
+            ...(!finishing && COMMIT_ID.test(approved.commitSha)
               ? { approvedOptionCommit: approved.commitSha }
               : {}),
           }

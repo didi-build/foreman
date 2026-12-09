@@ -1,19 +1,21 @@
 // Builder runs due without a move (build plan M3.2, D-213, D-220, O-41). The dispatch move
 // (`agent_ready_not_on_hold`) starts the first Developer or Designer run on an item. When QA fails
 // a round, or the staging check or deploy fails, the fail move sends the item back to the building
-// state (In development, Building components) and nothing moved it there by a dispatch, so no run
+// state (In development, Finishing design) and nothing moved it there by a dispatch, so no run
 // would start. This finds such items, and the item whose builder run ended `usage_exhausted`, so
 // the runner can start the run with no move (src/core/run-start.ts writes only the handle and a
 // fresh `dispatch_record` on the item's one branch, D-220). It also reads why the item came back,
 // for the run's input (src/core/task-input.ts). The fix round after a refused done report (O-43)
 // or after an option capture refused for a reason the Designer caused (O-89) is due the same way:
 // the role's latest run has a `failure_count` row, and the input shows why, the capture's with
-// its fixed text from the runner's own table.
+// its fixed text from the runner's own table. When the screen lock refused the report (ADR 0120
+// section 6.6, D-550), the input also names each changed screen and render from the lock's
+// record on that head, with the lock's fixed finding and the changed area it measured.
 //
 // The next step's run (D-502). A forward move into a building state that is neither the dispatch
 // move nor a fail move hands the item to the state's role for its next step, and nothing else
-// starts that run: on the design track, Didi's approval into Writing spec and the Designer's spec
-// report into Building components (the only two such moves the contracts hold). The run is due
+// starts that run: on the design track, Didi's approval into Finishing design (the only such move
+// the contracts hold since ADR 0120 slice 5b, D-550). The run is due
 // when the item's latest applied transition is such a move and no run of the role started since
 // it. The dispatch move is left out because it starts its own run. The run's input is a first
 // run's: the Designer's step comes from the item's state, with the option Didi approved (D-238,
@@ -22,8 +24,8 @@
 // Which states and moves count comes from the contracts, never from a list of state names: the
 // building state is one whose owner is a role that pushes a branch (Developer, Designer), and a
 // fail move is a move into it guarded by `qa_failed_with_findings` (QA's fail, from a fail
-// verdict, a visual comparison that differs, D-252, or a PR that still carries option folders
-// Didi did not approve, D-259),
+// verdict, a visual comparison or screen lock that differs, D-252, or a PR that still carries
+// option folders, D-259, widened by ADR 0120),
 // `staging_check_failed` (the staging fail path) or `changes_requested_recorded` (Didi asked for
 // changes to, or rejected, the design options: the move back to In design exploration, which the
 // contract says carries Didi's words back into exploration, D-243 rule 5). Plain logic over an injected store, contracts,
@@ -53,17 +55,19 @@ import {
   readQaVerdict,
   readVisualComparison,
 } from "./guards/evidence.ts";
-import { optionFoldersAt } from "./guards/options.ts";
+import { LOCK_GUARD } from "./guards/lock.ts";
+import { OPTION_FOLDERS_GUARD, optionFoldersIn } from "./guards/options.ts";
 import { askedDidiAbout, ideaOf, readCancelOn } from "./cancel.ts";
 import { COUNCIL_TRIGGER, DIDI_TRIGGER } from "./escalations.ts";
 import { captureRefusalKey, FAILED_RUN_OUTCOMES, failureCountKey } from "./failures.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
 import { CAPTURE_REFUSAL_TEXT, DESIGNER_REFUSALS } from "./option-capture.ts";
+import { LOCK_FINDING_TEXT, PIXEL_EXACT, screenLockRef } from "./screen-lock.ts";
 import { QA_FAIL_GUARD } from "./run-reports.ts";
 import { DISPATCH_GUARD } from "./run-start.ts";
 import { ESCALATION_GUARD, STAGING_FAIL_GUARD } from "./staging.ts";
 import type { AgentRole, Evidence, Json, Node, Store, Transition } from "./store.ts";
-import { PUSHING_ROLES, type ReturnReason } from "./task-input.ts";
+import { PUSHING_ROLES, type ChangedArea, type ReturnReason } from "./task-input.ts";
 
 /** The guard of the move back to exploration after Didi asks for changes (contracts/machine-2). */
 export const CHANGES_REQUESTED_GUARD = "changes_requested_recorded";
@@ -134,6 +138,18 @@ const field = (value: Json | undefined, key: string): Json | undefined =>
     : undefined;
 const text = (value: Json | undefined): string | null =>
   typeof value === "string" && value !== "" ? value : null;
+const whole = (value: Json | undefined): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+/** A changed area as the screen lock records it: four whole numbers, a box with some size. */
+function areaOf(value: Json | undefined): ChangedArea | null {
+  const x = whole(field(value, "x"));
+  const y = whole(field(value, "y"));
+  const width = whole(field(value, "width"));
+  const height = whole(field(value, "height"));
+  if (x === null || y === null || width === null || height === null) return null;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
 
 export function createBuilderRuns(options: BuilderRunsOptions) {
   const { store, contracts } = options;
@@ -412,23 +428,120 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
 
   /**
    * D-259: QA's fail move carried only the head `ci_run` when the PR still carried option folders
-   * Didi did not approve. The folders are read again from that `ci_run`'s changed paths and the
-   * approved option, so they are the ones the merge refused. Paths only.
+   * (none may remain since ADR 0120). The folders are read again from that `ci_run`'s changed
+   * paths, so they are the ones the merge refused. Paths only.
    */
   async function leftOptions(node: Node, carried: Set<string>): Promise<ReturnReason> {
     const ciRun = (await store.listEvidence({ nodeId: node.id, kind: "ci_run" }))
       .filter((e) => carried.has(e.id))
       .at(-1);
     if (!ciRun) return { kind: "not_recorded" };
-    const found = await optionFoldersAt(store, node.id, ciRun);
-    if ("problem" in found || !found.approved || found.unpicked.length === 0) {
+    const found = optionFoldersIn(ciRun);
+    if ("problem" in found || found.folders.length === 0) {
       return { kind: "not_recorded" };
     }
     return {
-      kind: "unpicked_options_left",
+      kind: "option_folders_left",
+      refused: "merge",
       commitSha: ciRun.commitSha,
-      folders: found.unpicked,
+      folders: found.folders,
+      earlier: null,
     };
+  }
+
+  /**
+   * When `option_folders_removed` refused a done report in Finishing design (D-550, O-184): the
+   * option folders on that report's head, read again from the head's latest `ci_run`, as the fix
+   * round's reason around the refusal, or null when none are recorded there. Paths only.
+   */
+  async function folderRefusal(
+    node: Node,
+    reported: Extract<ReturnReason, { kind: "report_refused" }>,
+    earlier: ReturnReason,
+  ): Promise<ReturnReason | null> {
+    const head = reported.commitSha;
+    if (!reported.failedGuards.includes(OPTION_FOLDERS_GUARD) || head === null) {
+      return null;
+    }
+    const ciRun = (
+      await store.listEvidence({ nodeId: node.id, kind: "ci_run", commitSha: head })
+    ).at(-1);
+    if (!ciRun) return null;
+    const found = optionFoldersIn(ciRun);
+    if ("problem" in found || found.folders.length === 0) return null;
+    return {
+      kind: "option_folders_left",
+      refused: "report",
+      commitSha: head,
+      folders: found.folders,
+      earlier,
+    };
+  }
+
+  /**
+   * The screen lock's record (ADR 0120 section 6.6, D-550) as the fix round's reason, or null when
+   * the row is not the runner's lock or does not say `differs`. Each changed screen and render,
+   * the lock's fixed finding found by matching the table (never the row's text), and the changed
+   * area when the lock measured one: whole numbers only.
+   */
+  function screensChanged(
+    row: Evidence,
+    earlier: ReturnReason | null,
+  ): ReturnReason | null {
+    if (
+      row.recordedBy !== "runner" ||
+      row.commitSha === null ||
+      row.ref !== screenLockRef(row.commitSha) ||
+      field(row.payload, "method") !== PIXEL_EXACT
+    ) {
+      return null;
+    }
+    const lock = readVisualComparison(row.payload);
+    if (!lock || lock.outcome !== "differs") return null;
+    const raw = field(row.payload, "components");
+    const entries = Array.isArray(raw) ? raw : [];
+    const known = Object.values(LOCK_FINDING_TEXT);
+    return {
+      kind: "screens_changed",
+      commitSha: row.commitSha,
+      screens: lock.components.flatMap((c, i) => {
+        if (c.result === "match") return [];
+        const what = c.findings[0]?.what;
+        return [
+          {
+            screen: c.component,
+            render: c.variant,
+            finding: known.find((t) => t === what) ?? null,
+            changedArea: areaOf(field(entries[i], "changedArea")),
+          },
+        ];
+      }),
+      earlier,
+    };
+  }
+
+  /**
+   * When the screen lock's guard refused a done report: the lock's record on that report's head,
+   * as the fix round's reason around the refusal, or null when none says `differs`.
+   */
+  async function lockRefusal(
+    node: Node,
+    reported: Extract<ReturnReason, { kind: "report_refused" }>,
+  ): Promise<ReturnReason | null> {
+    if (!reported.failedGuards.includes(LOCK_GUARD) || reported.commitSha === null) {
+      return null;
+    }
+    const head = reported.commitSha;
+    const row = (
+      await store.listEvidence({
+        nodeId: node.id,
+        kind: "visual_comparison",
+        commitSha: head,
+      })
+    )
+      .filter((e) => e.recordedBy === "runner" && e.ref === screenLockRef(head))
+      .at(-1);
+    return row ? screensChanged(row, reported) : null;
   }
 
   /** The evidence the fail move carried, of the kinds that say why. */
@@ -465,6 +578,9 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
       };
     }
     if (evidence.kind === "visual_comparison") {
+      // D-252, ADR 0120: the screen lock found approved screens that changed on the head.
+      const locked = screensChanged(evidence, null);
+      if (locked) return locked;
       // D-252: QA's visual run found the components differ from the approved option.
       const visual = readVisualComparison(evidence.payload);
       if (!visual || visual.outcome !== "differs") return { kind: "not_recorded" };
@@ -541,19 +657,30 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
             earlier,
           }
         : earlier;
+      // ADR 0120 section 6.6: a report the screen lock refused names the changed screens, and
+      // one `option_folders_removed` refused names the folders left (O-184), the lock's around it.
+      const locked =
+        reported?.kind === "report_refused" && refused
+          ? await lockRefusal(node, reported)
+          : null;
+      const folders =
+        reported?.kind === "report_refused" && refused
+          ? await folderRefusal(node, reported, locked ?? reported)
+          : null;
+      const why = folders ?? locked ?? reported;
       const capture = latest ? await refusedCapture(node, latest.id) : undefined;
-      if (!capture) return reported;
+      if (!capture) return why;
       // The text comes from the runner's own table by the refusal's code, never from the row.
       const refusal = DESIGNER_REFUSALS.find(
         (r) => r === field(capture.payload, "refusal"),
       );
-      if (!refusal) return reported ?? { kind: "not_recorded" };
+      if (!refusal) return why ?? { kind: "not_recorded" };
       return {
         kind: "capture_refused",
         refusal,
         text: CAPTURE_REFUSAL_TEXT[refusal],
         commitSha: capture.commitSha,
-        earlier: reported,
+        earlier: why,
       };
     },
   };

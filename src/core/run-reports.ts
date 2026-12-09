@@ -28,23 +28,25 @@
 // (Developer, Designer) finds every move it triggers refused by the guards, `failure` goes up by
 // one, once per report (src/core/failures.ts), and the escalation is asked for. That includes a
 // done report on a head QA already failed, which `no_failed_qa_verdict_on_head` refuses (O-42).
-// Three refusals do not count: CI still `pending` on the head (no result yet, not a failure; the
+// Two refusals do not count: CI still `pending` on the head (no result yet, not a failure; the
 // report counts when it is asked for again once CI is red: `reportWaitingOnCi` finds it, and the
-// ingest flow and the reconcile flow ask it again, D-506), a refusal by `scope_matches_plan`
-// alone (a scope change, which the contract sends to the Council, not to the counter), and a
-// refusal by `options_attached` alone (the Designer's options are captured by the runner once CI
-// has rendered them, after the report; the capture then asks for the same report's move again,
-// src/core/option-capture.ts, O-88). When the capture itself refuses for a reason the Designer
-// caused, the capture counts that, once per head and Designer run (src/core/failures.ts, O-89, D-293). A QA run's
-// report never counts: a merge waiting on a condition is not a failure.
+// ingest flow and the reconcile flow ask it again, D-506), and a refusal by `options_attached`
+// alone (the Designer's options are captured by the runner once CI has rendered them, after the
+// report; the capture then asks for the same report's move again, src/core/option-capture.ts,
+// O-88). When the capture itself refuses for a reason the Designer caused, the capture counts
+// that, once per head and Designer run (src/core/failures.ts, O-89, D-293). A Finishing design
+// report the screen lock refuses on a green head counts like any other refusal
+// (`approved_screens_locked_on_head`, ADR 0120 section 6.6, D-550). A QA run's report never
+// counts: a merge waiting on a condition is not a failure.
 //
-// QA's visual comparison (D-252): a `differs` record passes `qa_failed_with_findings`, so the
-// visual run's report takes QA's fail move like a fail verdict. A visual run that could not tell
-// asks for the escalation after its moves are refused; the guards allow it only on the second
-// `cannot_tell` on the head in the current state, and refuse it, writing nothing, on the first.
+// A `visual_comparison` that differs (D-252), today only the runner's screen lock, passes
+// `qa_failed_with_findings`, so QA's report takes QA's fail move like a fail verdict. QA's visual
+// runs (`qa:visual`) are gone from the contracts (ADR 0120 slice 5b, D-550): the code below that
+// handles a visual run that could not tell is no longer reached, and slice 6 removes it. The
+// guards no longer allow the escalation it asks for.
 //
-// Option folders Didi did not approve (D-259): when QA's report finds the merge refused because
-// the PR still carries such folders (`unpicked_options_removed`), `qa_failed_with_findings`
+// Option folders (D-259, widened by D-550): when QA's report finds the merge refused because the
+// PR still carries an option folder (`option_folders_removed`), `qa_failed_with_findings`
 // passes too, so the same report goes on to QA's fail move in contract order, counted and
 // escalated at the cap as above, with the run's trigger. When the check fails closed for missing
 // data, the fail move is refused as well and the item stays In QA review (the merge's fallback).
@@ -97,8 +99,6 @@ export const QA_FAIL_GUARD = "qa_failed_with_findings";
 /** The guard on QA's fail move that refuses the round that reaches the cap. */
 export const ROUND_CAP_GUARD = "not_third_failed_round";
 
-/** The guard whose refusal alone is a scope change for the Council, not a failure (O-43). */
-export const SCOPE_GUARD = "scope_matches_plan";
 /** The guard that reads CI on the head: a `pending` head is not yet a failure (O-43). */
 const CI_GUARD = "ci_green_on_head";
 
@@ -217,8 +217,8 @@ export function createRunReports(options: RunReportsOptions) {
 
   /**
    * Whether a report whose moves the guards all refused counts toward `failure` (O-43): the run's
-   * role pushes a branch, and the refusal is not CI still pending on the head, nor a scope change
-   * alone. Reads only.
+   * role pushes a branch, and the refusal is not CI still pending on the head, nor the options
+   * not yet captured alone. Reads only.
    */
   async function refusalCounts(
     node: Node,
@@ -230,7 +230,6 @@ export function createRunReports(options: RunReportsOptions) {
     if (!PUSHING_ROLES.includes(run.bot as AgentRole) || failed.length === 0) {
       return { counts: false, headSha };
     }
-    if (failed.every((name) => name === SCOPE_GUARD)) return { counts: false, headSha };
     // The options are the runner's to capture once CI has rendered them, after the Designer's
     // report (./option-capture.ts, O-88): their absence alone is not the Designer's failure.
     if (failed.every((name) => name === OPTIONS_GUARD))
@@ -535,9 +534,9 @@ export function createRunReports(options: RunReportsOptions) {
         // Only a move the guards refused leaves room for the next one.
         if (result.outcome !== "rejected") break;
       }
-      // D-252: a visual run that could not tell asks for the escalation. The guards allow it on
-      // the second `cannot_tell` on the head (`escalation_trigger_met`); on the first they refuse
-      // it, nothing is written, and the run-end flow starts the one more run instead.
+      // D-252: a visual run that could not tell asks for the escalation. No visual run starts
+      // since D-550, and `escalation_trigger_met` no longer reads `cannot_tell`, so the guards
+      // refuse it and nothing is written. Slice 6 removes this branch.
       if (
         last?.requested &&
         last.outcome === "rejected" &&

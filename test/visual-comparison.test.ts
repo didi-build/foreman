@@ -856,7 +856,7 @@ describe("a comparison that does not pass, as the guards read it (D-252)", () =>
     expect((await noFailedQaVerdictOnHead(code)).pass).toBe(true);
   });
 
-  it("the first cannot_tell makes one more run due; the second meets the escalation trigger instead", async () => {
+  it("the first cannot_tell makes one more run due, the second none, and neither meets the escalation trigger (D-550)", async () => {
     const once = await recorded(["cannot_tell"]);
     expect(await visualRerunCheck(once.f.store, once.v.nodeId)).toEqual({
       due: true,
@@ -871,10 +871,8 @@ describe("a comparison that does not pass, as the guards read it (D-252)", () =>
       due: false,
       reason: "attempts_used",
     });
-    expect(await escalationTriggerMet(twice.ctx)).toMatchObject({
-      pass: true,
-      detail: `the visual comparison could not tell 2 times on head ${HEAD}`,
-    });
+    // `escalation_trigger_met` no longer reads `cannot_tell` (ADR 0120 slice 5b).
+    expect((await escalationTriggerMet(twice.ctx)).pass).toBe(false);
   });
 
   it("no more run is due after a match or a differs, or while a run on the item is active", async () => {

@@ -273,15 +273,12 @@ describe("which moves a report triggers (from the contracts)", () => {
     expect(await moves("in_design_exploration", "designer", "design")).toEqual([
       "in_design_exploration>waiting_for_didi",
     ]);
-    expect(await moves("writing_spec", "designer", "design")).toEqual([
-      "writing_spec>building_components",
-    ]);
-    expect(await moves("building_components", "designer", "design")).toEqual([
-      "building_components>in_qa_review",
+    expect(await moves("finishing_design", "designer", "design")).toEqual([
+      "finishing_design>in_qa_review",
     ]);
     expect(await moves("in_qa_review", "qa", "design")).toEqual([
       "in_qa_review>verifying_on_staging",
-      "in_qa_review>building_components",
+      "in_qa_review>finishing_design",
     ]);
     // The dispatch move is the runner's, not a report's.
     expect(await moves("ready_for_dev", "developer", "code")).toEqual([]);

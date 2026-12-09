@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { run as answerRequest } from "../../flows/answer-request.ts";
+import { run as dispatch } from "../../flows/dispatch.ts";
 import {
   MAX_REQUEST_CHOICES,
   openRequestChoices,
@@ -45,7 +46,7 @@ async function waiting() {
 }
 
 describe("the Answer a request form (flow: fake adapters, D-501)", () => {
-  it("records Approve as Didi's approval from the form, with no page link, moves the item into Writing spec and starts the Designer's spec run (D-502)", async () => {
+  it("records Approve as Didi's approval from the form, with no page link, moves the item into Finishing design and starts the Designer's finishing run (D-502, D-550)", async () => {
     const { f, node, gate, form } = await waiting();
     // Option capture's screenshot of option b, which the Designer's input names (D-243 rule 3).
     const path = "design/gallery/how-it-works/options/b";
@@ -80,15 +81,17 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
       },
     });
     const input = f.tasksFor.at(-1)?.input ?? "";
-    expect(input).toContain("## The item's state\n\nwriting_spec (Writing spec).");
+    expect(input).toContain(
+      "## The item's state\n\nfinishing_design (Finishing design).",
+    );
     expect(input).toContain(`Didi approved option b, from ${path}, as committed at`);
     expect(input).not.toContain("Why the item came back");
-    // The wrapper removes the other option folders beside it before the pull request (D-515),
-    // and puts it back as it was at the commit the approval captured (D-523).
+    // The wrapper removes the other option folders beside it before the pull request (D-515).
+    // A Finishing design run moves the approved folder, so it gets no commit to put it back from
+    // (D-523, D-548 point 4), and no spec step: there is none any more (D-535, D-550).
     expect(f.tasksFor.at(-1)?.approvedOptionFolder).toBe(path);
-    expect(f.tasksFor.at(-1)?.approvedOptionCommit).toBe("c".repeat(40));
-    // The spec step, from the item's state: the wrapper saves only design/ (D-535).
-    expect(f.tasksFor.at(-1)?.specStep).toBe(true);
+    expect(f.tasksFor.at(-1)).not.toHaveProperty("approvedOptionCommit");
+    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",
@@ -106,7 +109,55 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
     });
     expect(decision?.scope).not.toHaveProperty("pageUrl");
     expect(await f.store.getGateRequest(gate.id)).toMatchObject({ status: "answered" });
-    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+    expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
+  });
+
+  it("still sends the approval's commit to a Designer run outside Finishing design, so the wrapper puts the folder back there (D-523, D-548 point 4)", async () => {
+    const f = await createFlowFixture();
+    await f.live();
+    // An item back in exploration with Didi's earlier pick still on record.
+    const node = await f.node("in_design_exploration", {
+      track: "design",
+      ownerRole: "designer",
+    });
+    const path = "design/gallery/how-it-works/options/b";
+    await f.evidence(
+      node.id,
+      "screenshot",
+      optionScreenshotPayload({
+        option: "b",
+        path,
+        file: "options/b.png",
+        sha256: "e".repeat(64),
+        width: 300,
+        height: 200,
+        regions: [],
+      }),
+      { commitSha: "c".repeat(40) },
+    );
+    await f.store.insertDecision({
+      id: f.deps.ids.next(),
+      projectId: f.projectId,
+      nodeId: node.id,
+      kind: "approval",
+      scope: {
+        topicKey: visualApprovalTopic(node.id),
+        outcome: "approved",
+        option: "b",
+      },
+      textVerbatim: "",
+      byActor: "didi",
+      recordedAt: f.clock.now(),
+    });
+    expect(await dispatch(f.deps, { nodeId: node.id, role: "designer" })).toMatchObject(
+      {
+        outcome: "started",
+      },
+    );
+    expect(f.tasksFor.at(-1)).toMatchObject({
+      approvedOptionFolder: path,
+      approvedOptionCommit: "c".repeat(40),
+    });
   });
 
   it("records Request changes with Didi's words, sends the item back to exploration and starts the Designer's fix round", async () => {
@@ -225,8 +276,8 @@ describe("the visual answer pass (flow: fake adapters, D-501)", () => {
     expect(await visualAnswerPass(f.deps)).toMatchObject([
       { nodeId: node.id, step: "approved", move: { outcome: "applied" } },
     ]);
-    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
-    // In Writing spec the item has no move on a visual answer, so the next pass passes it by.
+    expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
+    // In Finishing design the item has no move on a visual answer, so the next pass passes it by.
     expect(await visualAnswerPass(f.deps)).toEqual([]);
     expect(await f.transitions(node.id)).toHaveLength(1);
   });
@@ -279,7 +330,7 @@ describe("the visual answer pass (flow: fake adapters, D-501)", () => {
   it("passes by an item in a state with no move on a visual answer", async () => {
     const f = await createFlowFixture();
     await f.live();
-    const node = await f.node("writing_spec", { track: "design" });
+    const node = await f.node("finishing_design", { track: "design" });
     expect(await createVisualAnswers(f.deps).step(node.id)).toEqual({
       nodeId: node.id,
       step: "not_waiting",

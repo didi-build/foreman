@@ -239,13 +239,13 @@ describe("a done report on a head QA already failed (unit, O-41's gap, O-42)", (
     expect(await t.counters(node.id)).toEqual({ failure: 1, qaRound: 1 });
   });
 
-  it("is refused on the design track too, in Building components", async () => {
+  it("is refused on the design track too, in Finishing design", async () => {
     const t = await setup();
     const node = await t.node("in_qa_review", { ownerRole: "qa", track: "design" });
     await t.head(node.id, HEAD);
     expect(await t.qaFails(node.id, HEAD)).toMatchObject({
       outcome: "applied",
-      toState: "building_components",
+      toState: "finishing_design",
     });
     const designer = await t.ended(node.id, "designer");
     const move = await t.reports.requestReportedMove(designer.id);
@@ -256,7 +256,7 @@ describe("a done report on a head QA already failed (unit, O-41's gap, O-42)", (
     expect(move.requested && move.failedGuards).toContain(
       "no_failed_qa_verdict_on_head",
     );
-    expect(await t.state(node.id)).toBe("building_components");
+    expect(await t.state(node.id)).toBe("finishing_design");
   });
 });
 
@@ -322,28 +322,37 @@ describe("a failed guard after a done report (unit, P-03, O-43)", () => {
     expect(await t.counters(node.id)).toEqual({ failure: 0, qaRound: 0 });
   });
 
-  it("does not count a scope change alone, which goes to the Council instead", async () => {
+  it("counts a Finishing design report the screen lock refuses on a green head, not one on a pending head (D-550)", async () => {
     const t = await setup();
-    const node = await t.node("writing_spec", {
+    const pending = await t.node("finishing_design", {
       ownerRole: "designer",
       track: "design",
     });
-    await t.setting("designer_identity", "designer[bot]");
-    await t.evidence(node.id, "spec_paths", {
-      paths: ["design/a/b/spec.md"],
-      components: [],
-      commits: [{ sha: HEAD, author: "designer[bot]" }],
-      newFeatures: ["export to PDF"],
-      newFlows: [],
+    await t.head(pending.id, HEAD, "pending");
+    const waiting = await t.reports.requestReportedMove(
+      (await t.ended(pending.id, "designer")).id,
+    );
+    expect(waiting).toMatchObject({ outcome: "rejected" });
+    expect(waiting.requested && waiting.failedGuards).toEqual(
+      expect.arrayContaining(["ci_green_on_head", "approved_screens_locked_on_head"]),
+    );
+    expect(waiting.requested && waiting.failureCount).toBeUndefined();
+    expect(await t.counters(pending.id)).toEqual({ failure: 0, qaRound: 0 });
+
+    const green = await t.node("finishing_design", {
+      ownerRole: "designer",
+      track: "design",
     });
-    const designer = await t.ended(node.id, "designer");
-    const move = await t.reports.requestReportedMove(designer.id);
+    await t.head(green.id, HEAD);
+    const move = await t.reports.requestReportedMove(
+      (await t.ended(green.id, "designer")).id,
+    );
     expect(move).toMatchObject({
       outcome: "rejected",
-      failedGuards: ["scope_matches_plan"],
+      failedGuards: ["approved_screens_locked_on_head"],
+      failureCount: { counted: true },
     });
-    expect(move.requested && move.failureCount).toBeUndefined();
-    expect(await t.counters(node.id)).toEqual({ failure: 0, qaRound: 0 });
+    expect(await t.counters(green.id)).toEqual({ failure: 1, qaRound: 0 });
   });
 
   it("counts nothing in dry run or under the kill switch", async () => {

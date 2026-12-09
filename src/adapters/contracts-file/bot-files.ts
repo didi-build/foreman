@@ -114,11 +114,9 @@ const PUSHING: readonly AgentRole[] = ["developer", "designer"];
 const SCHEMA_NAMES: Partial<Record<AgentRole, readonly string[]>> = {
   council: COUNCIL_QUESTION_KINDS,
   triage: ["answer"],
-  qa: ["visual"],
 };
-/** Task types whose runs need instructions of their own (D-242). */
+/** Task types whose runs need instructions of their own (D-242). `qa:visual` left (D-550). */
 const TASK_INSTRUCTIONS: Partial<Record<AgentRole, readonly string[]>> = {
-  qa: ["qa:visual"],
   council: ["council:visual"],
 };
 /**

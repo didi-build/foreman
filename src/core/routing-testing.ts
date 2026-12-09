@@ -437,8 +437,6 @@ export const TEST_TASK_TYPES: TaskTypes = {
     "designer:close":
       "The Designer's close-only run of a cancelled item's pull request, with no model (D-318).",
     "qa:review": "QA review of a pull request.",
-    "qa:visual":
-      "QA's visual comparison of a design item's components with the approved option (D-242).",
     council: "A Council question.",
     "council:visual":
       "The Council's call on a visual approval, from the option screenshots (D-263, D-270).",
@@ -450,7 +448,7 @@ export const TEST_TASK_TYPES: TaskTypes = {
       default: "developer:code",
     },
     designer: { allowed: ["designer", "designer:close"], default: "designer" },
-    qa: { allowed: ["qa:review", "qa:visual"], default: "qa:review" },
+    qa: { allowed: ["qa:review"], default: "qa:review" },
     council: { allowed: ["council", "council:visual"], default: "council" },
     triage: { allowed: ["triage"], default: "triage" },
   },

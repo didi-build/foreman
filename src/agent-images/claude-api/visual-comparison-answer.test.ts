@@ -1,9 +1,11 @@
 // Unit seam: the Messages API image's check of QA's visual comparison answer (D-524), with QA's
-// real answer schema and labels made the runner's way. The image runs it on the final text before
-// it hands the answer over, so the rule it returns is the one the runner would refuse it for.
+// answer schema as its bot file gave it before D-550 took it out (test/qa-visual-legacy.ts;
+// slice 6 removes this check) and labels made the runner's way. The image runs it on the final
+// text before it hands the answer over, so the rule it returns is the one the runner would refuse
+// it for.
 import { describe, expect, it } from "vitest";
 
-import { readBotFiles } from "../../adapters/contracts-file/bot-files.ts";
+import { LEGACY_QA_VISUAL_SCHEMA } from "../../../test/qa-visual-legacy.ts";
 import { visualImageLabels } from "../../core/visual-comparison-answer.ts";
 import {
   cleanVisualAnswer,
@@ -12,7 +14,7 @@ import {
 } from "./visual-comparison-answer.ts";
 
 const SECRET = "secret-value-not-real-0123456789";
-const schema = readBotFiles().qa?.outputSchemas?.visual as Record<string, unknown>;
+const schema = LEGACY_QA_VISUAL_SCHEMA;
 const pair = { component: "status-button", variant: "Default" };
 const images = visualImageLabels(1, pair).map((label) => ({ label }));
 const finding = { what: "The label is bold.", specLine: "Labels are regular weight." };

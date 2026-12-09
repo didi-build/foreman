@@ -26,7 +26,6 @@ import {
   type Personas,
 } from "../../core/personas.ts";
 import { REHEARSAL_RUN_LIMITS } from "../../core/runs.ts";
-import { OPTION_MARKERS } from "../../core/visual-comparison.ts";
 import {
   BOT_FILES_DIR,
   BOT_ROLES,
@@ -155,61 +154,87 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     }
   });
 
-  it("tell the Designer to mark option components and to delete the options Didi did not pick (D-255, D-253)", () => {
+  it("tell the Designer to explore exactly two options as real components and screens, and to finish the approved one without changing a locked screen (ADR 0120, D-550)", () => {
     const text = readBotFiles().designer.instructions.replace(/\s+/g, " ");
     expect(text).toContain(
-      'Wrap each component on an option page in an element with data-component="<name>" and, where it has variants, data-variant="<name>"',
+      "Exploring: build exactly two options in the project's framework, each in its own folder design/<area>/<feature>/options/<name>/ on your branch. Put the option's new or changed components under components/ in that folder, and its screens under screens/ as <screen>.screen.tsx files.",
     );
     expect(text).toContain(
-      "Delete the folders of the options Didi did not pick; the approved option's folder stays, unchanged.",
+      "Finishing: the input names the option Didi approved and its locked screens. Move the option's components into components/<name>/, each with its gallery entry, and its screens into screens/<feature>/, keeping each screen's id.",
     );
-    // The markers are the ones the runner's region lookup reads.
-    expect(text).toContain(OPTION_MARKERS.component);
-    expect(text).toContain(OPTION_MARKERS.variant);
+    expect(text).toContain(
+      "Leave data and API wiring to the developer item that follows.",
+    );
+    expect(text).toContain(
+      "Never change how a locked screen renders: the runner compares each one pixel for pixel with the image Didi approved. If one must change, stop and say so in your final message.",
+    );
+    expect(text).toContain(
+      "Pick your step from it: Ready for design exploration or In design exploration, you explore; Finishing design, you finish.",
+    );
+    // No spec, no marks, no HTML option pages (D-255, D-253 superseded).
+    for (const gone of [
+      "Writing spec",
+      "Building components",
+      "spec.md",
+      "data-component",
+      "index.html",
+    ]) {
+      expect(text, gone).not.toContain(gone);
+    }
   });
 
-  it("tell the Designer to write Didi's pick into the brief on the spec step, and QA that it is part of the item (D-535)", () => {
+  it("tell the Designer to write Didi's pick into the brief while finishing, and QA that it is part of the item (D-535, D-550)", () => {
     const bots = readBotFiles();
     const designer = bots.designer.instructions.replace(/\s+/g, " ");
     expect(designer).toContain(
       "When the project has design/BRIEF.md, write Didi's pick into it: each line marked Open that the approved option settles, such as its colours with their hex values and roles or its typefaces and what each is for, becomes Locked with those values and names the option it came from, and each pattern the option settles is added to the brief's patterns. Change nothing else in the brief.",
     );
     expect(designer).toContain(
-      "Edit only your item's feature directory under design/, and design/BRIEF.md when you write the spec; never another feature's spec.",
+      "While you explore, edit only your item's option folders under design/. While you finish, edit only what moving and finishing the approved option needs, and design/BRIEF.md.",
     );
-    // The wrapper saves only design/ on the spec step, so the brief is always saved with it.
-    expect(designer).toContain("A spec pull request changes only files under design/.");
     expect(bots.qa.instructions.replace(/\s+/g, " ")).toContain(
-      "Writing Didi's pick into the design brief, design/BRIEF.md, is part of a design item's spec step, never a change beyond the item.",
+      "Writing Didi's pick into the design brief, design/BRIEF.md, is part of a design item, never a change beyond the item.",
     );
   });
 
-  it("tell Triage that one feature's design work is one design item, with its developer counterpart (D-509)", () => {
+  it("tell Triage that one feature's design work is one design item, with its developer counterpart wiring data and the API (D-509, D-550)", () => {
     const text = readBotFiles().triage.instructions.replace(/\s+/g, " ");
     expect(text).toContain(
-      "Make one feature's design work one design item. A design item carries the whole design track: the Designer's options, Didi's pick, the spec and the gallery components. Never split those steps into separate items, even when the plan lists them.",
+      "Make one feature's design work one design item. A design item carries the whole design track: the Designer's two options, Didi's pick, and the finished components and screens. Never split those steps into separate items, even when the plan lists them.",
     );
     expect(text).toContain(
-      "Give every design item a developer counterpart that wires its components into the app",
+      "Give every design item a developer counterpart that wires its components and screens to the app's data and API",
     );
   });
 
-  it("tell QA never to fail a design item for removing the unpicked options, nor to report it, and Triage to keep its criteria off them (D-512, D-521)", () => {
+  it("tell QA never to judge the locked screens' look, never to fail or report the option folders' removal, and Triage to keep its criteria off the options (D-512, D-521, D-550)", () => {
     const bots = readBotFiles();
     const qa = bots.qa.instructions.replace(/\s+/g, " ");
     expect(qa).toContain(
-      "On a design item, the folders of the options Didi did not pick are deleted before merge, and the approved option's folder stays as it was: never fail a pull request for that, and never report it in outOfScopeFindings.",
+      "On a design item, Didi approved the screens of one option, and Foreman locks how those screens render, pixel for pixel. Never judge or fail how an approved screen looks: the lock checks that.",
     );
     expect(qa).toContain(
-      "When your input names the approved option, its folder is the only option folder meant to remain.",
+      "Check the rest as for any item: the acceptance criteria, the states and screens added after Didi's pick, accessibility, tests, scope and code standards.",
     );
     expect(qa).toContain(
-      "An acceptance criterion about the exploration options themselves, such as how many there are or their notes, was met when Didi chose one; judge the pull request on its spec and its components.",
+      "The option folders are removed on purpose: Foreman deletes the folders of the options Didi did not pick, and the Designer moves the approved option out of its folder. Never fail a pull request for that, and never report it in outOfScopeFindings.",
     );
+    expect(qa).toContain(
+      "An acceptance criterion about the exploration options themselves, such as how many there are or their notes, was met when Didi chose one.",
+    );
+    expect(qa).not.toMatch(/\bspec\b/);
     const triage = bots.triage.instructions.replace(/\s+/g, " ");
     expect(triage).toContain(
-      "Write a design item's acceptance criteria about its spec and its components, never about the exploration options: the options are only for Didi's pick, and the ones Didi does not pick are deleted before merge.",
+      "Write a design item's acceptance criteria about its finished components and screens, never about the exploration options: the options are only for Didi's pick, and no option folder remains at the merge.",
     );
+  });
+
+  it("tell the Developer that design/ is the Designer's, and to change components and screens only for props or wiring (D-550)", () => {
+    const text = readBotFiles().developer.instructions.replace(/\s+/g, " ");
+    expect(text).toContain(
+      "Never edit design/: it is the Designer's. In components/ and screens/, change only props or wiring, never how a component or screen looks or behaves.",
+    );
+    expect(text).not.toMatch(/\bspecs?\b/);
   });
 
   it("carry D-185's caps, equal to the copy the tests use, and name no model", () => {
@@ -635,7 +660,7 @@ describe("a malformed bot file (unit: contracts-file adapter)", () => {
         "browser",
       );
     }
-    // The review's text (instructions); the visual comparison's own text never names it.
+    // The review's text (instructions): QA's only task text since qa:visual left (D-550).
     const review = bots.qa.instructions.replace(/\s+/g, " ");
     expect(review).toContain("When your run has a browser");
     expect(review).toContain("a failed request to /api/ is not a defect on its own");
@@ -644,35 +669,28 @@ describe("a malformed bot file (unit: contracts-file adapter)", () => {
       "For a problem you saw in the browser, cite the code lines",
     );
     expect(review).not.toContain("This task gives you no browser");
-    expect(bots.qa.taskInstructions?.["qa:visual"]).not.toContain("browser");
+    expect(bots.qa.taskInstructions).toBeUndefined();
   });
 
-  it("give QA's visual comparison its answer schema and its own instructions, and no other role any (D-242)", () => {
+  it("give QA no answer schema and no task text of its own since qa:visual left, and refuse either (D-242, D-550)", () => {
     const bots = readBotFiles();
-    expect(Object.keys(bots.qa.outputSchemas ?? {})).toEqual(["visual"]);
-    expect(bots.qa.taskInstructions?.["qa:visual"]).toContain("cannot_tell");
-    expect(botProfiles(bots).qa.outputSchemas).toEqual(bots.qa.outputSchemas);
+    expect(bots.qa.outputSchemas).toBeUndefined();
+    expect(bots.qa.taskInstructions).toBeUndefined();
+    expect(botProfiles(bots).qa).not.toHaveProperty("outputSchemas");
     expect(
       check(
         withData("qa", (d) => {
-          d.task_types = { allowed: ["qa:review"], default: "qa:review" };
+          d.task_types = { allowed: ["qa:review", "qa:visual"], default: "qa:review" };
+          d.task_instructions = { "qa:visual": "Compare." };
+          d.output_schemas = { visual: { type: "object" } };
         }),
       ).problems,
-    ).toEqual([
-      "qa.yaml: task_instructions.qa:visual must be an allowed task type other than the default",
-      "qa.yaml: task_personas.qa:visual must be one of the role's allowed task types",
-    ]);
-    expect(
-      check(
-        withData("qa", (d) => {
-          delete d.task_instructions;
-          delete d.output_schemas;
-        }),
-      ).problems,
-    ).toEqual([
-      "qa.yaml: output_schemas must give exactly: visual",
-      "qa.yaml: task_instructions must give exactly: qa:visual",
-    ]);
+    ).toEqual(
+      expect.arrayContaining([
+        "qa.yaml: output_schemas: a qa run has no structured answer here",
+        "qa.yaml: task_instructions: a qa run has only its instructions",
+      ]),
+    );
     expect(
       check(
         withData("developer", (d) => {
@@ -836,7 +854,6 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
     });
     expect(bots.qa.taskPersonas).toEqual({
       "qa:review": { persona: "quality" },
-      "qa:visual": { persona: "quality", withCraftStandardsOf: "designer" },
     });
     expect(bots.council.taskPersonas).toBeUndefined();
   });
@@ -869,7 +886,6 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
     expect(instructionsFor(bots.designer, "designer")).toContain(
       `The Developer's ${also}`,
     );
-    expect(instructionsFor(bots.qa, "qa:visual")).toContain(`The Designer's ${also}`);
     for (const taskType of ["qa:review"]) {
       expect(instructionsFor(bots.qa, taskType)).not.toContain(also);
     }
@@ -1011,14 +1027,14 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
       withData("qa", (d) => {
         d.task_personas = {
           "qa:review": { persona: PASTED_KEY, extra: 1 },
-          "qa:visual": { persona: "quality", with_craft_standards_of: "quality" },
+          "qa:visual": { persona: "quality" },
         };
       }),
     ).problems;
     expect(qa).toEqual([
       "qa.yaml: task_personas.qa:review: unknown field extra",
       "qa.yaml: task_personas.qa:review.persona must be one of: product, developer, designer, quality",
-      "qa.yaml: task_personas.qa:visual.with_craft_standards_of must be one of: product, developer, designer, quality, other than its persona",
+      "qa.yaml: task_personas.qa:visual must be one of the role's allowed task types",
     ]);
     const designer = check(
       withData("designer", (d) => {
@@ -1057,13 +1073,15 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
     ]);
     expect(
       check(
-        withData("qa", (d) => {
-          (d.task_instructions as Record<string, unknown>)["qa:visual"] = long;
+        withData("council", (d) => {
+          (d.task_instructions as Record<string, unknown>)["council:visual"] = long;
         }),
       ).problems,
-    ).toEqual([
-      "qa.yaml: the composed instructions of qa:visual must be at most 32000 characters",
-    ]);
+    ).toEqual(
+      expect.arrayContaining([
+        "council.yaml: the composed instructions of council:visual must be at most 32000 characters",
+      ]),
+    );
     // The Council's discussion text is composed too, with all four personas (ADR 0119 slice 6e).
     expect(
       check(
@@ -1162,8 +1180,8 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
       changedBy((p) => {
         p.personas.designer.craftStandards[0] = "A reworded standard.";
       }),
-    ).toEqual(["designer", "qa", "council"]);
-    // qa:visual holds the Designer's craft standards only, not what the Designer watches for.
+    ).toEqual(["designer", "council"]);
+    // No QA task type holds the Designer's craft standards since qa:visual left (D-550).
     expect(
       changedBy((p) => {
         p.personas.designer.watchesFor.push("A new risk.");

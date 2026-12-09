@@ -1,9 +1,10 @@
 // The model test for the visual comparison (D-242, D-249, docs/costs.md section 7). It sends each
 // synthetic pair (./pairs.ts) through the same input builder the runner uses
-// (src/core/visual-comparison.ts: `locatedPair`, `visualTaskInput`), with QA's real `qa:visual`
-// instructions and answer schema from contracts/bots/qa.yaml and the Messages API image's fixed
-// frame, to a model adapter, three times, and scores the answers with the runner's own check
-// (`readVisualAnswer`): false-pass rate, false-fail rate, consistency over the runs, the
+// (src/core/visual-comparison.ts: `locatedPair`, `visualTaskInput`), with QA's `qa:visual`
+// instructions and answer schema as contracts/bots/qa.yaml gave them before ADR 0120 slice 5b
+// took `qa:visual` out (D-550, test/fixtures/qa-visual-legacy.yaml) and the Messages API image's
+// fixed frame, to a model adapter, three times, and scores the answers with the runner's own
+// check (`readVisualAnswer`): false-pass rate, false-fail rate, consistency over the runs, the
 // cannot_tell rate and unusable answers.
 //
 // Each run is what a `qa:visual` run in the Messages API image would do (D-524): the answer is
@@ -22,7 +23,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { pngCodec } from "../../src/adapters/screenshots/png.ts";
-import { readBotFiles } from "../../src/adapters/contracts-file/bot-files.ts";
 import { firstMessage, retrySentence } from "../../src/agent-images/claude-api/loop.ts";
 import { fencedInput, systemText } from "../../src/agent-images/claude-api/prompts.ts";
 import {
@@ -34,12 +34,14 @@ import {
   locatedPair,
   readVisualAnswer,
   specSection,
-  VISUAL_SCHEMA,
-  VISUAL_TASK_TYPE,
   visualPairsFromLabels,
   visualTaskInput,
   type ComponentResult,
 } from "../../src/core/visual-comparison.ts";
+import {
+  LEGACY_QA_VISUAL_INSTRUCTIONS,
+  LEGACY_QA_VISUAL_SCHEMA,
+} from "../../test/qa-visual-legacy.ts";
 import { syntheticPairs, type SyntheticPair } from "./pairs.ts";
 
 export interface TaskImageData {
@@ -109,13 +111,12 @@ const NODE = {
 const HEAD = "0".repeat(40);
 const OPTION = { name: "a", commitSha: "1".repeat(40) };
 
-/** QA's instructions and answer schema for `qa:visual`, from the real bot file. */
+/** QA's instructions and answer schema for `qa:visual`, as its bot file gave them before D-550. */
 export function visualBotParts(): { instructions: string; schema: OutputSchema } {
-  const qa = readBotFiles().qa;
-  const instructions = qa.taskInstructions?.[VISUAL_TASK_TYPE];
-  const schema = qa.outputSchemas?.[VISUAL_SCHEMA];
-  if (!instructions || !schema) throw new Error("qa.yaml has no qa:visual parts");
-  return { instructions, schema };
+  return {
+    instructions: LEGACY_QA_VISUAL_INSTRUCTIONS,
+    schema: LEGACY_QA_VISUAL_SCHEMA,
+  };
 }
 
 /** The request for one synthetic pair, built exactly as the runner builds a run's task. */

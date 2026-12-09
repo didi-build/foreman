@@ -44,8 +44,8 @@ function readOnly(store: Store): Store {
 
 const CYCLE = 120;
 
-async function fixture() {
-  const f = await createReconcileFixture();
+async function fixture(options: Parameters<typeof createReconcileFixture>[0] = {}) {
+  const f = await createReconcileFixture(options);
   const items = (
     store: Store = f.store,
     visualPlans?: StalledItemsDeps["visualPlans"],
@@ -98,7 +98,10 @@ async function endRun(f: ReconcileFixture, runId: string, outcome: "success") {
   });
 }
 
-/** A design item in review whose QA review passed on the head: the visual comparison is due. */
+/**
+ * A design item in review whose QA review passed on the head: the visual comparison is due, on a
+ * fixture whose task types still allow `qa:visual` (`legacyVisual`, D-550: slice 6 removes this).
+ */
 async function visualDue(f: ReconcileFixture) {
   // The test's own route for `qa:visual`, not a model choice (D-249).
   const policy = structuredClone(FIRST_ROUTING_POLICY) as {
@@ -406,7 +409,7 @@ describe("the stall check, stalled items (unit: D-112, D-302)", () => {
   });
 
   it("names why QA's visual comparison cannot be built, when the plan is given (D-537)", async () => {
-    const f = await fixture();
+    const f = await fixture({ legacyVisual: true });
     await f.live();
     const node = await visualDue(f);
     const asked: [string, string][] = [];
@@ -455,7 +458,7 @@ describe("the stall check, stalled items (unit: D-112, D-302)", () => {
   });
 
   it("asks admission for QA's visual run with its task type", async () => {
-    const f = await fixture();
+    const f = await fixture({ legacyVisual: true });
     await f.live();
     await visualDue(f);
     // No route for `qa:visual`, while the review's route is still there.

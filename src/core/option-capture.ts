@@ -103,6 +103,7 @@ import {
   type ScreenshotBundle,
   type ScreenshotBundles,
 } from "./visual-comparison.ts";
+import type { Raster } from "./visual-diff.ts";
 
 /** The guard of the move into Waiting for Didi, whose evidence capture makes (contracts/machine-2). */
 export const OPTIONS_GUARD = "options_attached";
@@ -304,6 +305,27 @@ export async function readScreenshotBundle(
 }
 
 /**
+ * A screen's PNG decoded with the injected PNG reader, or null when the file is missing, does not
+ * match the manifest's SHA-256, does not decode, or does not decode to the manifest's width and
+ * height. The screen lock also compares the decoded pixels to show where a screen changed.
+ */
+export async function screenRaster(
+  png: Pick<PngCodec, "decode">,
+  bundle: ScreenshotBundle,
+  shot: ScreenShot,
+): Promise<Raster | null> {
+  try {
+    const bytes = await bundle.file(shot.file);
+    if (bytes === null || sha256(bytes) !== shot.sha256) return null;
+    const raster = png.decode(bytes);
+    if (raster.width !== shot.width || raster.height !== shot.height) return null;
+    return raster;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The raster fingerprint of a screen's PNG, computed from the pixels the injected PNG reader
  * decodes, or null when the file is missing, does not match the manifest's SHA-256, does not
  * decode, or does not decode to the manifest's width and height. Capture and the screen lock
@@ -314,12 +336,9 @@ export async function screenFingerprint(
   bundle: ScreenshotBundle,
   shot: ScreenShot,
 ): Promise<string | null> {
+  const raster = await screenRaster(png, bundle, shot);
   try {
-    const bytes = await bundle.file(shot.file);
-    if (bytes === null || sha256(bytes) !== shot.sha256) return null;
-    const raster = png.decode(bytes);
-    if (raster.width !== shot.width || raster.height !== shot.height) return null;
-    return rasterFingerprint(raster);
+    return raster === null ? null : rasterFingerprint(raster);
   } catch {
     return null;
   }

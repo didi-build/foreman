@@ -232,12 +232,12 @@ describe("a failed staging check (unit: M3.4, D-104, P-03, O-37)", () => {
     ).toHaveLength(1);
   });
 
-  it("sends a design item back to Building components", async () => {
+  it("sends a design item back to Finishing design", async () => {
     const t = await setup({ track: "design" });
     await t.deploy();
     t.checker.answers.push({ result: "fail", servedCommitSha: t.mergeSha });
     await t.staging().verify(t.node.id);
-    expect(await t.state()).toBe("building_components");
+    expect(await t.state()).toBe("finishing_design");
     expect(await t.counter("failure")).toBe(1);
   });
 
@@ -774,11 +774,11 @@ describe("a refused file set (unit: D-225 rule 2, O-116)", () => {
     });
   }
 
-  it("sends a design item back to Building components", async () => {
+  it("sends a design item back to Finishing design", async () => {
     const t = await setup({ track: "design" });
     await t.deploy(t.mergeSha, "failure");
     await t.staging().verify(t.node.id);
-    expect(await t.state()).toBe("building_components");
+    expect(await t.state()).toBe("finishing_design");
     expect(await t.counter("failure")).toBe(1);
   });
 

@@ -11,10 +11,10 @@
 // the receiver used to start as their own flows after it recorded the evidence (O-101, O-104):
 // for each item whose final `ci_run` this delivery newly recorded (`finishedCi`, never a pending
 // result or a fact recorded before), option capture when capture's own due check says a capture
-// is due (`createCaptureReads`, ./option-capture.ts), the gallery report on a design item's head
-// in Building components when one is due (D-504, ./gallery-reports.ts), which the advance's guard
-// `spec_components_exist` reads, the screen lock on a design item's head in a state whose move
-// reads `visual_comparison` when one is due (ADR 0120 slice 4, D-546, ./screen-locks.ts), which
+// is due (`createCaptureReads`, ./option-capture.ts), the gallery report when one is due, which
+// since D-550 it never is (D-504, ./gallery-reports.ts; slice 6 removes it), the screen lock on a
+// design item's head in a state whose move reads `visual_comparison` (Finishing design and In QA
+// review) when one is due (ADR 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts), which
 // is never due for an item whose approved option has no screens, and the advance into In QA
 // review when the advance check says its guards pass now (`createAdvances`, `advanceItem` in
 // ./reconcile-steps.ts), and then a builder's done report asked while CI was still pending on that

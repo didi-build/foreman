@@ -20,11 +20,12 @@
 // head, the item may be dispatched, and the wait after a `usage_exhausted` end has passed. QA's
 // runs on a head come in a fixed order, one at a time since admission allows one active run per
 // item: the review first (task type `qa:review`), then on the design track, once the review's
-// verdict on the head is a pass, the visual comparison (`qa:visual`, D-242). A run counts as QA
-// having run unless it never started (it ended `fail` with no handle, ./failures.ts), it is the
-// node's latest run, queued after `usage_exhausted`, which goes on once its wait has passed, or it
-// started and ended `fail`, `timeout` or `budget_exceeded` (D-516, D-518): it left no review the
-// runner kept, so QA runs again, and the check names each such run (`failedRunIds`) for the
+// verdict on the head is a pass, the visual comparison (`qa:visual`, D-242), but only while QA's
+// bot file allows that task type, which it no longer does (ADR 0120 slice 5b, D-550). A run
+// counts as QA having run unless it never started (it ended `fail` with no handle,
+// ./failures.ts), it is the node's latest run, queued after `usage_exhausted`, which goes on once
+// its wait has passed, or it started and ended `fail`, `timeout` or `budget_exceeded` (D-516,
+// D-518): it left no review the runner kept, so QA runs again, and the check names each such run (`failedRunIds`) for the
 // caller to count toward `failure` first, which escalates at the threshold, and at once for a run
 // over budget in the current state, so QA runs again once the Council sends the item back. A run
 // the kill switch cancelled counts, as before: nothing restarts on its own. The second
@@ -154,6 +155,11 @@ export function createReadyRuns(options: ReadyRunsOptions) {
   const { store, contracts } = options;
   const library = createLibrary(options);
   const runs = createRuns(options);
+  // `qa:visual` left the contracts with ADR 0120 slice 5b (D-550): QA's visual run is scheduled
+  // only while QA's bot file still allows it, so at today's spec version never. Slice 6 removes
+  // the scheduling.
+  const visualAllowed =
+    options.taskTypes.roles.qa?.allowed.includes(VISUAL_TASK_TYPE) ?? false;
 
   const stateOf = (name: string) =>
     Object.hasOwn(contracts.states, name) ? contracts.states[name] : undefined;
@@ -252,6 +258,7 @@ export function createReadyRuns(options: ReadyRunsOptions) {
     if (!ran.some((r) => r.taskType !== VISUAL_TASK_TYPE)) {
       taskType = null;
     } else if (
+      visualAllowed &&
       node.track === "design" &&
       !ran.some((r) => r.taskType === VISUAL_TASK_TYPE)
     ) {

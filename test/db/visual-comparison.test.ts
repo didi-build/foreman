@@ -97,14 +97,10 @@ describe.skipIf(!adminUrl)(
       reportedCostUsd: null,
     };
 
-    it("a differs record sends the item back through QA's fail move, counted, and two cannot_tell escalate it (D-252)", async () => {
+    it("a differs record sends the item back through QA's fail move, counted, and two cannot_tell no longer escalate it (D-252, D-550)", async () => {
       for (const [prefix, results, state] of [
-        ["8e100000-0000-4000-8000", ["differs"], "building_components"],
-        [
-          "8e200000-0000-4000-8000",
-          ["cannot_tell", "cannot_tell"],
-          "escalated_to_council",
-        ],
+        ["8e100000-0000-4000-8000", ["differs"], "finishing_design"],
+        ["8e200000-0000-4000-8000", ["cannot_tell", "cannot_tell"], "in_qa_review"],
       ] as const) {
         const t = await createReconcileFixture({
           store,
@@ -136,7 +132,7 @@ describe.skipIf(!adminUrl)(
         const node = await store.getNode(v.nodeId);
         expect(node?.state, state).toBe(state);
         expect(await store.getCounter(v.nodeId, "qa_round")).toBe(
-          state === "building_components" ? 1 : 0,
+          state === "finishing_design" ? 1 : 0,
         );
       }
     });

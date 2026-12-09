@@ -2,7 +2,7 @@
 // design.yaml). Didi's answer is recorded by the approval step as on any request: an approval
 // page (M4.2), or until those exist, Didi's Answer a request form (flows/answer-request.ts). The
 // contract's moves out of Waiting for Didi then follow from it, and nothing else took them: on
-// Approve the move guarded by `approval_recorded` (into Writing spec); on Request changes or
+// Approve the move guarded by `approval_recorded` (into Finishing design); on Request changes or
 // Reject the move guarded by `changes_requested_recorded` (back to In design exploration with
 // Didi's words, where the builder runs pass starts the Designer's fix round, ./builder-runs.ts).
 // Which states and moves those are comes from the contracts, never from a list of state names.

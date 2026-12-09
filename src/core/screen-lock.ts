@@ -13,7 +13,7 @@
 // pages, the lock does nothing at all (`no_locked_screens`): it reads no bundle and writes nothing.
 //
 // When. For a design item in a state whose move needs `visual_comparison` evidence (from the
-// contracts: In QA review, and Finishing design too once ADR 0120 slice 5b adds it), at its head
+// contracts: Finishing design and In QA review, ADR 0120 slice 5b, D-550), at its head
 // (the newest `ci_run`), once per head: after the ingest flow records CI's end on that head and
 // before it asks for the advance (flows/lib/ingest-delivery.ts), and in the reconcile flow's live
 // passes as the backstop (flows/lib/screen-locks.ts).
@@ -29,6 +29,15 @@
 // locked screen and render (component: the screen id; variant: the render's name), each `match`
 // or `differs`. A `differs` entry has one finding with fixed text (not rendered, another size,
 // other pixels), so a lock that differs is a QA fail as D-252 has it.
+//
+// The changed area (ADR 0120 section 6.6, D-550). When a render has other pixels at the same
+// size, the lock also reads the approved option's `screens` bundle at the capture commit, while
+// GitHub still holds it, takes that render (its fingerprint must be the baseline's), and compares
+// the two images in place, pixel by pixel (./visual-diff.ts). The entry then carries
+// `changedArea`: the box around every pixel that differs, in pixels of the approved image.
+// Numbers only. When that bundle cannot be read, or the images cannot be compared, the entry has
+// no area; the lock's result does not depend on it. The Designer's fix round names it
+// (./task-input.ts).
 //
 // Refusals record nothing and carry fixed text that never quotes a path, a URL or an id: a pull
 // request that changes the screenshot pipeline or whose changed paths are not recorded (D-279,
@@ -49,9 +58,13 @@ import {
   heldBy,
   readScreenScreenshot,
   readScreenshotBundle,
-  screenFingerprint,
+  screenRaster,
 } from "./option-capture.ts";
-import type { Renderer, ScreenShot } from "./screenshot-manifest.ts";
+import {
+  rasterFingerprint,
+  type Renderer,
+  type ScreenShot,
+} from "./screenshot-manifest.ts";
 import {
   CHANGED_PATHS_UNKNOWN_REASON,
   SCREENSHOT_PIPELINE_REASON,
@@ -62,8 +75,10 @@ import {
   approvedPick,
   readScreenshotManifest,
   type PngCodec,
+  type ScreenshotBundle,
   type ScreenshotBundles,
 } from "./visual-comparison.ts";
+import { changedBox, type Raster, type Region } from "./visual-diff.ts";
 
 /** The lock's `visual_comparison` method (ADR 0120 section 5). */
 export const PIXEL_EXACT = "pixel_exact";
@@ -250,7 +265,11 @@ const pinned = (renderer: Renderer | null | undefined): renderer is Renderer =>
   renderer !== null && renderer !== undefined && renderer.image !== null;
 
 /** One entry of the record: a locked screen and render, and how it compares at the head. */
-function entry(locked: LockedScreen, difference: LockDifference | null): Json {
+function entry(
+  locked: LockedScreen,
+  difference: LockDifference | null,
+  changedArea: Region | null = null,
+): Json {
   return {
     component: locked.screen,
     variant: locked.render,
@@ -259,7 +278,20 @@ function entry(locked: LockedScreen, difference: LockDifference | null): Json {
       difference === null
         ? []
         : [{ what: LOCK_FINDING_TEXT[difference], specLine: "" }],
+    ...(changedArea === null ? {} : { changedArea: { ...changedArea } }),
   };
+}
+
+/**
+ * Where two images of one size differ: the box around every pixel that differs, in pixels of the
+ * approved image (./visual-diff.ts), or null when none differs or they cannot be compared.
+ */
+export function changedAreaOf(approved: Raster, built: Raster): Region | null {
+  try {
+    return changedBox(approved, built);
+  } catch {
+    return null;
+  }
 }
 
 export function createScreenLocks(options: ScreenLocksOptions) {
@@ -364,24 +396,65 @@ export function createScreenLocks(options: ScreenLocksOptions) {
     if (found.some((shots) => shots.length > 1)) {
       return { refused: "screen_rendered_twice" };
     }
+    // The approved images, read only when a render has other pixels (section 6.6): null when
+    // the capture commit's bundle is gone or cannot be read.
+    let approvedShots: Promise<{
+      bundle: ScreenshotBundle;
+      shots: ScreenShot[];
+    } | null> | null = null;
+    const approvedImages = () =>
+      (approvedShots ??= (async () => {
+        const captured = await readScreenshotBundle(
+          screenshots,
+          repo,
+          baseline.captureCommitSha,
+          "screens",
+        );
+        if (captured === null || captured === "unreadable") return null;
+        const manifest = readScreenshotManifest(
+          captured.manifest,
+          baseline.captureCommitSha,
+          "screens",
+        );
+        if ("problem" in manifest || manifest.manifest.kind !== "screens") return null;
+        return { bundle: captured, shots: manifest.manifest.screens };
+      })().catch(() => null));
+    const approvedRaster = async (locked: LockedScreen): Promise<Raster | null> => {
+      const images = await approvedImages();
+      if (!images) return null;
+      const shots = images.shots.filter(
+        (s) =>
+          s.screen === locked.screen &&
+          s.render === locked.render &&
+          s.option?.path === baseline.path,
+      );
+      if (shots.length !== 1) return null;
+      const raster = await screenRaster(png, images.bundle, shots[0] as ScreenShot);
+      return raster !== null && rasterFingerprint(raster) === locked.fingerprint
+        ? raster
+        : null;
+    };
     const entries: Json[] = [];
     let pass = true;
     for (const [i, locked] of baseline.screens.entries()) {
       const shot: ScreenShot | undefined = found[i]?.[0];
       let difference: LockDifference | null = null;
+      let area: Region | null = null;
       if (!shot) {
         difference = "not_rendered";
       } else {
-        const fingerprint = await screenFingerprint(png, bundle, shot);
-        if (fingerprint === null) return { refused: "screen_file_changed" };
+        const raster = await screenRaster(png, bundle, shot);
+        if (raster === null) return { refused: "screen_file_changed" };
         if (shot.width !== locked.width || shot.height !== locked.height) {
           difference = "size_differs";
-        } else if (fingerprint !== locked.fingerprint) {
+        } else if (rasterFingerprint(raster) !== locked.fingerprint) {
           difference = "pixels_differ";
+          const approved = await approvedRaster(locked);
+          area = approved === null ? null : changedAreaOf(approved, raster);
         }
       }
       if (difference !== null) pass = false;
-      entries.push(entry(locked, difference));
+      entries.push(entry(locked, difference, area));
     }
     return { entries, pass };
   }

@@ -10,7 +10,7 @@ import {
   mapRunEnd,
   parseAgentResult,
 } from "../../adapters/agent-runtime/kubernetes/result.ts";
-import { readBotFiles } from "../../adapters/contracts-file/bot-files.ts";
+import { LEGACY_QA_VISUAL_SCHEMA } from "../../../test/qa-visual-legacy.ts";
 import { CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 import { firstRunPrice } from "../../core/routing-testing.ts";
 import { visualImageLabels } from "../../core/visual-comparison-answer.ts";
@@ -1098,10 +1098,11 @@ describe("QA's visual comparison (integration: images in, structured output, no 
   });
 
   describe("a second try for an answer the runner would refuse (D-524)", () => {
-    // QA's real answer schema, and labels made the runner's way, so they name the compared pair.
+    // QA's answer schema as its bot file gave it before D-550 (test/qa-visual-legacy.ts), and
+    // labels made the runner's way, so they name the compared pair.
     const pair = { component: "status-button", variant: "Default" };
     const [approvedLabel, builtLabel] = visualImageLabels(1, pair);
-    const realSchema = readBotFiles().qa?.outputSchemas?.visual;
+    const realSchema = LEGACY_QA_VISUAL_SCHEMA;
     const pairTask = {
       ...visualTask,
       outputSchema: realSchema,
