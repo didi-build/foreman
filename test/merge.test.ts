@@ -535,8 +535,10 @@ describe("option folders at the merge (unit: D-258, widened by D-550)", () => {
       const builders = createBuilderRuns(t.deps);
       expect(await builders.returnReason(t.node.id)).toEqual({
         kind: "option_folders_left",
+        refused: "merge",
         commitSha: HEAD,
         folders: [`${OPTIONS}/a`, `${OPTIONS}/b`, `${OPTIONS}/c`],
+        earlier: null,
       });
     });
 
@@ -553,7 +555,32 @@ describe("option folders at the merge (unit: D-258, widened by D-550)", () => {
       expect(done.requested && done.failedGuards).toContain(
         "no_failed_qa_verdict_on_head",
       );
+      expect(done.requested && done.failedGuards).toContain("option_folders_removed");
       expect(await t.state()).toBe("finishing_design");
+      // The next fix round names the folders left, then the refused report, then the merge's
+      // refusal that sent the item back (D-550, O-184).
+      const folders = [`${OPTIONS}/a`, `${OPTIONS}/b`, `${OPTIONS}/c`];
+      expect(await createBuilderRuns(t.deps).returnReason(t.node.id)).toEqual({
+        kind: "option_folders_left",
+        refused: "report",
+        commitSha: HEAD,
+        folders,
+        earlier: {
+          kind: "report_refused",
+          failedGuards: expect.arrayContaining([
+            "no_failed_qa_verdict_on_head",
+            "option_folders_removed",
+          ]),
+          commitSha: HEAD,
+          earlier: {
+            kind: "option_folders_left",
+            refused: "merge",
+            commitSha: HEAD,
+            folders,
+            earlier: null,
+          },
+        },
+      });
     });
 
     it("sends the round that reaches the cap to the Council, counted once", async () => {

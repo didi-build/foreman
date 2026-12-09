@@ -18,6 +18,7 @@ import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
 import { readVisualComparison } from "../src/core/guards/evidence.ts";
 import { GUARDS } from "../src/core/guards/index.ts";
 import { createRunReports } from "../src/core/run-reports.ts";
+import { reconcile } from "../src/core/reconcile.ts";
 import {
   createScreenLocks,
   LOCK_FINDING_TEXT,
@@ -626,6 +627,58 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
       pass: false,
       detail: `approved screens changed on head ${NEXT}: ${HOME} (phone)`,
     });
+  });
+
+  it("keeps an item in Finishing design on the head Didi approved, where the lock already passes, until no option folder is left (D-550, O-184)", async () => {
+    // Right after the pick the head is the capture commit, whose PR still carries both options.
+    const { f, t, locks, guard } = await setup({ review: false, buildCi: false });
+    const node = await f.store.getNode(t.nodeId);
+    await f.store.changeNodeState(t.nodeId, node!.version, {
+      state: "finishing_design",
+      substate: null,
+      ownerRole: "designer",
+      blockedReason: null,
+      stateSince: f.clock.now(),
+      updatedAt: f.clock.now(),
+    });
+    t.putHead(t.approvedScreens(), { sha: HEAD });
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      headSha: HEAD,
+      outcome: "match",
+    });
+    expect((await guard("ci_green_on_head")).pass).toBe(true);
+    expect((await guard("approved_screens_locked_on_head")).pass).toBe(true);
+    const failed = (plan: { guardReport?: { name: string; pass: boolean }[] }) =>
+      (plan.guardReport ?? []).filter((g) => !g.pass).map((g) => g.name);
+    const early = (await reconcile(f.deps)).advances.filter(
+      (a) => a.nodeId === t.nodeId,
+    );
+    expect(early).toMatchObject([{ toState: "in_qa_review", outcome: "rejected" }]);
+    expect(failed(early[0]!)).toEqual(["option_folders_removed"]);
+    expect((await f.store.getNode(t.nodeId))?.state).toBe("finishing_design");
+
+    // The Designer's finished head: the approved screens moved under screens/, no option folder.
+    f.advanceMinutes(1);
+    t.putHead(t.approvedScreens("screens"), { sha: NEXT });
+    await f.evidence(
+      t.nodeId,
+      "ci_run",
+      {
+        conclusion: "success",
+        pr: 7,
+        changedPaths: ["components/example-button/ExampleButton.tsx"],
+      },
+      { commitSha: NEXT },
+    );
+    expect(await locks.lock(t.nodeId)).toMatchObject({
+      step: "recorded",
+      outcome: "match",
+    });
+    const finished = (await reconcile(f.deps)).advances.filter(
+      (a) => a.nodeId === t.nodeId,
+    );
+    expect(finished).toMatchObject([{ toState: "in_qa_review", outcome: "due" }]);
   });
 
   it("writes nothing more on the same head, and records again on a new head", async () => {

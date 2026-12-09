@@ -56,7 +56,7 @@ import {
   readVisualComparison,
 } from "./guards/evidence.ts";
 import { LOCK_GUARD } from "./guards/lock.ts";
-import { optionFoldersIn } from "./guards/options.ts";
+import { OPTION_FOLDERS_GUARD, optionFoldersIn } from "./guards/options.ts";
 import { askedDidiAbout, ideaOf, readCancelOn } from "./cancel.ts";
 import { COUNCIL_TRIGGER, DIDI_TRIGGER } from "./escalations.ts";
 import { captureRefusalKey, FAILED_RUN_OUTCOMES, failureCountKey } from "./failures.ts";
@@ -442,8 +442,39 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
     }
     return {
       kind: "option_folders_left",
+      refused: "merge",
       commitSha: ciRun.commitSha,
       folders: found.folders,
+      earlier: null,
+    };
+  }
+
+  /**
+   * When `option_folders_removed` refused a done report in Finishing design (D-550, O-184): the
+   * option folders on that report's head, read again from the head's latest `ci_run`, as the fix
+   * round's reason around the refusal, or null when none are recorded there. Paths only.
+   */
+  async function folderRefusal(
+    node: Node,
+    reported: Extract<ReturnReason, { kind: "report_refused" }>,
+    earlier: ReturnReason,
+  ): Promise<ReturnReason | null> {
+    const head = reported.commitSha;
+    if (!reported.failedGuards.includes(OPTION_FOLDERS_GUARD) || head === null) {
+      return null;
+    }
+    const ciRun = (
+      await store.listEvidence({ nodeId: node.id, kind: "ci_run", commitSha: head })
+    ).at(-1);
+    if (!ciRun) return null;
+    const found = optionFoldersIn(ciRun);
+    if ("problem" in found || found.folders.length === 0) return null;
+    return {
+      kind: "option_folders_left",
+      refused: "report",
+      commitSha: head,
+      folders: found.folders,
+      earlier,
     };
   }
 
@@ -626,24 +657,30 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
             earlier,
           }
         : earlier;
-      // ADR 0120 section 6.6: a report the screen lock refused names the changed screens.
+      // ADR 0120 section 6.6: a report the screen lock refused names the changed screens, and
+      // one `option_folders_removed` refused names the folders left (O-184), the lock's around it.
       const locked =
         reported?.kind === "report_refused" && refused
           ? await lockRefusal(node, reported)
           : null;
+      const folders =
+        reported?.kind === "report_refused" && refused
+          ? await folderRefusal(node, reported, locked ?? reported)
+          : null;
+      const why = folders ?? locked ?? reported;
       const capture = latest ? await refusedCapture(node, latest.id) : undefined;
-      if (!capture) return locked ?? reported;
+      if (!capture) return why;
       // The text comes from the runner's own table by the refusal's code, never from the row.
       const refusal = DESIGNER_REFUSALS.find(
         (r) => r === field(capture.payload, "refusal"),
       );
-      if (!refusal) return locked ?? reported ?? { kind: "not_recorded" };
+      if (!refusal) return why ?? { kind: "not_recorded" };
       return {
         kind: "capture_refused",
         refusal,
         text: CAPTURE_REFUSAL_TEXT[refusal],
         commitSha: capture.commitSha,
-        earlier: locked ?? reported,
+        earlier: why,
       };
     },
   };

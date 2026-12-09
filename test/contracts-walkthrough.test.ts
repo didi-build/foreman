@@ -194,6 +194,7 @@ describe("the real contracts drive the library (contract walkthrough, ADR 0105)"
           "approved_screens_locked_on_head",
           "ci_green_on_head",
           "no_failed_qa_verdict_on_head",
+          "option_folders_removed",
         ],
       ],
       ["ready_for_design_exploration", ["council_redo_recorded"]],

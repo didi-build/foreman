@@ -107,10 +107,16 @@ transitions:
     tracks: [design]
     trigger: The Designer reports the design is finished.
     # The screen lock on the head, which the runner records from CI's screens bundle, never from
-    # an agent's words (ADR 0120 sections 5 and 6, D-546). A head QA failed goes back to QA only
-    # as a new commit (M3.5, O-42).
+    # an agent's words (ADR 0120 sections 5 and 6, D-546). No option folder may be left, so the
+    # capture head Didi approved cannot pass before the Designer finishes (D-550, O-184). A head
+    # QA failed goes back to QA only as a new commit (M3.5, O-42).
     guards:
-      [ci_green_on_head, approved_screens_locked_on_head, no_failed_qa_verdict_on_head]
+      [
+        ci_green_on_head,
+        approved_screens_locked_on_head,
+        option_folders_removed,
+        no_failed_qa_verdict_on_head,
+      ]
     evidence: [ci_run, visual_comparison, qa_verdict]
     timeout: The Designer's budget (not set).
     fallback: Stays Finishing design and the failure counter goes up by one.

@@ -1,15 +1,19 @@
 // The design track's merge check for exploration options (D-258, widened by ADR 0120, D-550). A
 // design item keeps one branch and one PR. In Finishing design the Designer moves what it keeps
 // of the approved option into the project's permanent folders, and the runner removes the
-// options Didi did not pick (D-515). This guard checks it before the runner merges: the PR at the
-// head carries no option folder at all, the approved option's included. It reads the files the
-// PR changes from the head `ci_run`'s `changedPaths`, as `privileged_paths_approved` does. It
-// needs no approval: any folder under `design/**/options/` in the PR refuses the merge.
+// options Didi did not pick (D-515). This guard checks it on the move into In QA review, so the
+// capture head Didi approved cannot pass before the Designer finishes (O-184), and again before
+// the runner merges: the PR at the head carries no option folder at all, the approved option's
+// included. It reads the files the PR changes from the head `ci_run`'s `changedPaths`, as
+// `privileged_paths_approved` does. It needs no approval: any folder under `design/**/options/`
+// in the PR refuses both moves.
 import type { GuardCheck, GuardContext } from "../contracts.ts";
 import type { Evidence } from "../store.ts";
 import { NO_HEAD, headCommit, readCiRun, result } from "./evidence.ts";
 
-const NAME = "option_folders_removed";
+/** The guard's name in the registry and the contracts. */
+export const OPTION_FOLDERS_GUARD = "option_folders_removed";
+const NAME = OPTION_FOLDERS_GUARD;
 
 /** At most this many folders are named in the detail; the rest are counted. */
 export const MAX_NAMED_FOLDERS = 20;
