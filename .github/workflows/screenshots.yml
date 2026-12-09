@@ -6,9 +6,11 @@ name: Screenshots
 # (D-276, src/adapters/screenshots/github-artifacts.ts). The third one (`head-options`) is rendered
 # in this same job, on the same machine with the same browser and fonts as the gallery, so the
 # visual comparison crops the approved option from it and a difference left is a design difference,
-# not a change of runner image (D-281). Last, it renders every screen entry at phone width
-# (`screens`, manifest version 2, ADR 0120 slice 2), after the three bundles the deployed runner
-# reads are uploaded, so a screen that fails to render never holds them back. No secrets are used.
+# not a change of runner image (D-281). After the gallery and before the options, it renders every
+# screen entry at phone width (`screens`, manifest version 2, ADR 0120 slice 2), so the screens
+# bundle, which option capture reads first, is uploaded before the options bundle is (D-545). The
+# two screens steps continue on error, so a screen that fails never holds back the other bundles,
+# and the last step fails the job for it. No secrets are used.
 #
 # The renderer is pinned (ADR 0120 section 6.2, D-540): every job runs in Microsoft's Playwright
 # image for the exact playwright-core version in package.json, pinned by digest, and renders with
@@ -68,6 +70,23 @@ jobs:
           name: foreman-screenshots-gallery
           path: screenshots/gallery/
           if-no-files-found: error
+      # The screens go before the options: option capture reads the screens bundle first and takes
+      # the option pages only when the head has none of the item's option screens, so the screens
+      # bundle must be uploaded before the options one (D-545). A screen that fails does not hold
+      # back the bundles after it; the last step fails the job for it.
+      - name: Render every screen entry at the head
+        id: screens
+        continue-on-error: true
+        run: node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens
+      - name: Upload the screens bundle
+        id: screens-upload
+        if: steps.screens.outcome == 'success' && hashFiles('screenshots/screens/manifest.json') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: foreman-screenshots-screens
+          path: screenshots/screens/
+          if-no-files-found: error
       - name: Render the options this pull request changes
         run: node scripts/render-screenshots.ts --kind options --commit "$HEAD_SHA" --changed-since "$BASE_SHA" --out screenshots/options
       - name: Upload the options bundle
@@ -86,15 +105,11 @@ jobs:
           name: foreman-screenshots-head-options
           path: screenshots/head-options/
           if-no-files-found: error
-      - name: Render every screen entry at the head
-        run: node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens
-      - name: Upload the screens bundle
-        if: hashFiles('screenshots/screens/manifest.json') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: foreman-screenshots-screens
-          path: screenshots/screens/
-          if-no-files-found: error
+      - name: Fail when the screens did not render or upload
+        if: steps.screens.outcome == 'failure' || steps.screens-upload.outcome == 'failure'
+        run: |
+          echo "The screens did not render or upload: see the screens steps above."
+          exit 1
 
   render-determinism:
     name: render-determinism

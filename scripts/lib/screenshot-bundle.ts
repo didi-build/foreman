@@ -36,6 +36,8 @@ const OPTION_FILE = /^(design\/[^/]+\/[^/]+\/options\/([^/]+))\/./;
 const OPTION_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** The page CI renders in each option folder. */
 export const OPTION_PAGE = "index.html";
+/** A screen entry in an option folder, from the folder (ADR 0120 sections 3 and 4). */
+const OPTION_FOLDER_SCREEN = /^screens\/[^/]+\.screen\.tsx$/;
 
 export interface OptionFolder {
   option: string;
@@ -44,9 +46,11 @@ export interface OptionFolder {
 
 /**
  * The option folders to render, from the commit's tracked files. With `changed` (the files the
- * pull request changes), only folders with a changed file under them. A folder whose name the
- * manifest would refuse, a folder without `index.html`, or two folders of the same option name
- * are problems, so the step fails instead of writing a bundle the runner refuses.
+ * pull request changes), only folders with a changed file under them. A folder with screen entries
+ * under its `screens/` and no `index.html` is an option made of screens only: the `screens` bundle
+ * renders it, so it is left out here (ADR 0120, D-545). A folder whose name the manifest would
+ * refuse, a folder with neither `index.html` nor a screen entry, or two folders of the same option
+ * name are problems, so the step fails instead of writing a bundle the runner refuses.
  */
 export function optionFolders(
   tracked: readonly string[],
@@ -65,8 +69,9 @@ export function optionFolders(
  * Every option folder tracked at the commit, for the `head-options` bundle the visual comparison
  * reads (D-281). After a feature's spec step only its approved option's folder stays (D-253), so
  * this is one folder per designed feature plus the options of features still being explored.
- * Option names repeat across features, so folders are told apart by path, not by name. A folder
- * whose name the manifest would refuse, or one without `index.html`, is a problem.
+ * Option names repeat across features, so folders are told apart by path, not by name. A folder of
+ * screens only is left out, as for `options`. A folder whose name the manifest would refuse, or one
+ * with neither `index.html` nor a screen entry, is a problem.
  */
 export function headOptionFolders(
   tracked: readonly string[],
@@ -99,7 +104,11 @@ function listOptionFolders(
       };
     }
     if (!inside.has(OPTION_PAGE)) {
-      return { problem: `${path}: an option folder has no ${OPTION_PAGE} to render` };
+      // An option of screens only is rendered in the `screens` bundle (ADR 0120, D-545).
+      if ([...inside].some((file) => OPTION_FOLDER_SCREEN.test(file))) continue;
+      return {
+        problem: `${path}: an option folder has no ${OPTION_PAGE} and no screen entry to render`,
+      };
     }
     folders.push({ option, path });
   }
