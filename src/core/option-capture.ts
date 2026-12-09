@@ -78,7 +78,9 @@ import { latest, readCiRun } from "./guards/evidence.ts";
 import { optionFolderOf } from "./guards/options.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
 import {
+  MANIFEST_FIELDS,
   rasterFingerprint,
+  readRenderer,
   type BundleKind,
   type Renderer,
   type ScreenOption,
@@ -93,7 +95,9 @@ import type { GateRequest, Json, Node, Run, Store, StoreOps } from "./store.ts";
 import { VISUAL_CALL_LIMITS } from "./visual-call.ts";
 import {
   optionScreenshotPayload,
+  readOptionScreenshot,
   readScreenshotManifest,
+  type OptionScreenshotPayload,
   type OptionShot,
   type PngCodec,
   type ScreenshotBundle,
@@ -263,6 +267,8 @@ interface CapturedShot {
 const isObject = (value: unknown): value is Record<string, Json> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const { SHA256 } = MANIFEST_FIELDS.patterns;
+
 const sha256 = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -278,6 +284,46 @@ export const optionScreenshotRef = (headSha: string, option: string): string =>
 
 /** A screen in an exploration option's folder, as the `screens` manifest lists it. */
 export type OptionScreen = ScreenShot & { option: ScreenOption };
+
+/**
+ * Reads one bundle of the head through the screenshot port: the bundle, null when CI has not
+ * saved it, or `unreadable` when the port throws. The screen lock reads the same way.
+ */
+export async function readScreenshotBundle(
+  screenshots: ScreenshotBundles,
+  repo: string,
+  headSha: string,
+  kind: BundleKind,
+): Promise<ScreenshotBundle | null | "unreadable"> {
+  try {
+    return await screenshots.read(repo, headSha, kind);
+  } catch {
+    // A refused token or read is unreadable; any error is kept out of results.
+    return "unreadable";
+  }
+}
+
+/**
+ * The raster fingerprint of a screen's PNG, computed from the pixels the injected PNG reader
+ * decodes, or null when the file is missing, does not match the manifest's SHA-256, does not
+ * decode, or does not decode to the manifest's width and height. Capture and the screen lock
+ * both compute it this way, so neither takes a fingerprint from the bundle.
+ */
+export async function screenFingerprint(
+  png: Pick<PngCodec, "decode">,
+  bundle: ScreenshotBundle,
+  shot: ScreenShot,
+): Promise<string | null> {
+  try {
+    const bytes = await bundle.file(shot.file);
+    if (bytes === null || sha256(bytes) !== shot.sha256) return null;
+    const raster = png.decode(bytes);
+    if (raster.width !== shot.width || raster.height !== shot.height) return null;
+    return rasterFingerprint(raster);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The `ref` of one render of one option's screen: one per head, option, screen and render. It
@@ -311,6 +357,32 @@ export const screenScreenshotPayload = (
   renderer: renderer ? { image: renderer.image, browser: renderer.browser } : null,
 });
 
+/** One render of an option's screen as its `screenshot` row records it. */
+export interface ScreenScreenshotPayload extends OptionScreenshotPayload {
+  screen: string;
+  render: string;
+  fingerprint: string;
+  renderer: Renderer | null;
+}
+
+/**
+ * Reads the `screenshot` row of one render of an option's screen, or null when it is not one: an
+ * option's fields as `readOptionScreenshot` reads them, plus the screen id and the render's name
+ * (the values the `screens` manifest gave), a fingerprint of 64 hex characters, and the renderer,
+ * well formed or null. The screen lock reads its baseline with it (./screen-lock.ts).
+ */
+export function readScreenScreenshot(payload: Json): ScreenScreenshotPayload | null {
+  const option = readOptionScreenshot(payload);
+  if (!option || !isObject(payload)) return null;
+  const { screen, render, fingerprint, renderer } = payload;
+  if (typeof screen !== "string" || screen === "") return null;
+  if (typeof render !== "string" || render === "") return null;
+  if (typeof fingerprint !== "string" || !SHA256.test(fingerprint)) return null;
+  const read = renderer === null ? null : readRenderer(renderer);
+  if (renderer !== null && read === null) return null;
+  return { ...option, screen, render, fingerprint, renderer: read };
+}
+
 /**
  * The feature folder `design/<area>/<feature>` of each option folder among a PR's changed paths,
  * sorted and unique.
@@ -326,8 +398,9 @@ export function featuresOf(changedPaths: readonly string[]): string[] {
 /**
  * Which switch holds capture now, read as the library reads them: the kill switch is on only when
  * set to true, and dry run is on unless set to false, so a missing setting never acts for real.
+ * The screen lock reads them the same way (./screen-lock.ts).
  */
-async function heldBy(
+export async function heldBy(
   ops: Pick<StoreOps, "getSetting">,
 ): Promise<"kill_switch" | "dry_run" | null> {
   if ((await ops.getSetting("kill_switch"))?.value === true) return "kill_switch";
@@ -483,18 +556,8 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
     };
   }
 
-  async function readBundle(
-    repo: string,
-    headSha: string,
-    kind: BundleKind,
-  ): Promise<ScreenshotBundle | null | "unreadable"> {
-    try {
-      return await screenshots.read(repo, headSha, kind);
-    } catch {
-      // A refused token or read is unreadable; any error is kept out of results.
-      return "unreadable";
-    }
-  }
+  const readBundle = (repo: string, headSha: string, kind: BundleKind) =>
+    readScreenshotBundle(screenshots, repo, headSha, kind);
 
   async function fileMatches(bundle: ScreenshotBundle, shot: OptionShot) {
     try {
@@ -544,26 +607,6 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
     return { read: "kept", bundle, renderer: read.manifest.renderer ?? null, shots };
   }
 
-  /**
-   * The raster fingerprint of a screen's PNG, computed here from the decoded pixels, or null
-   * when the file is missing, does not match the manifest's SHA-256, does not decode, or does not
-   * decode to the manifest's width and height.
-   */
-  async function screenFingerprint(
-    bundle: ScreenshotBundle,
-    shot: OptionScreen,
-  ): Promise<string | null> {
-    try {
-      const bytes = await bundle.file(shot.file);
-      if (bytes === null || sha256(bytes) !== shot.sha256) return null;
-      const raster = png.decode(bytes);
-      if (raster.width !== shot.width || raster.height !== shot.height) return null;
-      return rasterFingerprint(raster);
-    } catch {
-      return null;
-    }
-  }
-
   /** The screens' rows, or null when any screen's PNG does not check out (`screen_file_changed`). */
   async function screenRows(
     bundle: ScreenshotBundle,
@@ -573,7 +616,7 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
   ): Promise<CapturedShot[] | null> {
     const rows: CapturedShot[] = [];
     for (const shot of shots) {
-      const fingerprint = await screenFingerprint(bundle, shot);
+      const fingerprint = await screenFingerprint(png, bundle, shot);
       if (fingerprint === null) return null;
       rows.push({
         ref: screenScreenshotRef(headSha, shot),
