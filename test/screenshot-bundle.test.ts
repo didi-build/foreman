@@ -100,6 +100,34 @@ describe("option folders to render", () => {
     ).toEqual({ problem: expect.stringContaining("same name") });
   });
 
+  it("leaves out an option of screens only, which the screens bundle renders, and refuses a folder with neither a page nor a screen entry (ADR 0120, D-545)", () => {
+    const screensOnly = [
+      "design/a/b/options/bold/screens/home.screen.tsx",
+      "design/a/b/options/bold/screens/home.css",
+      "design/a/b/options/calm/index.html",
+      "design/a/b/options/calm/screens/home.screen.tsx",
+    ];
+    const calm = { option: "calm", path: "design/a/b/options/calm" };
+    expect(optionFolders(screensOnly)).toEqual({ folders: [calm] });
+    expect(headOptionFolders(screensOnly)).toEqual({ folders: [calm] });
+    expect(
+      optionFolders(screensOnly, ["design/a/b/options/bold/screens/home.screen.tsx"]),
+    ).toEqual({ folders: [] });
+    // A screen file the gallery would not find is no screen entry, so the folder has nothing.
+    for (const file of [
+      "design/a/b/options/bold/screens/deep/home.screen.tsx",
+      "design/a/b/options/bold/home.screen.tsx",
+      "design/a/b/options/bold/screens/home.tsx",
+    ]) {
+      expect(optionFolders([file]), file).toEqual({
+        problem: expect.stringContaining("no index.html and no screen entry"),
+      });
+      expect(headOptionFolders([file]), file).toEqual({
+        problem: expect.stringContaining("no index.html and no screen entry"),
+      });
+    }
+  });
+
   it("renders every option folder at the head, two features' options of one name included (D-281)", () => {
     const both = [
       ...tracked,
@@ -679,7 +707,14 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
         permissions: Record<string, string>;
         container?: { image?: string };
         env?: Record<string, string>;
-        steps: { uses?: string; run?: string; with?: Record<string, unknown> }[];
+        steps: {
+          id?: string;
+          if?: string;
+          "continue-on-error"?: boolean;
+          uses?: string;
+          run?: string;
+          with?: Record<string, unknown>;
+        }[];
       }
     >;
   };
@@ -722,16 +757,16 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     );
     expect(uploads.map((s) => s.with?.name)).toEqual([
       artifactName("gallery"),
+      artifactName("screens"),
       artifactName("options"),
       artifactName("head-options"),
-      artifactName("screens"),
     ]);
     expect(artifactName("screens")).toBe("foreman-screenshots-screens");
     expect(uploads.map((s) => s.with?.path)).toEqual([
       "screenshots/gallery/",
+      "screenshots/screens/",
       "screenshots/options/",
       "screenshots/head-options/",
-      "screenshots/screens/",
     ]);
     // The determinism jobs upload only their fingerprints, under a name the runner never reads.
     const others = jobs
@@ -753,23 +788,45 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     expect(runs[head]).not.toContain("--changed-since");
   });
 
-  it("renders the screens last, after the three bundles the deployed runner reads are uploaded, and uploads them only when written (ADR 0120 slice 2)", () => {
+  it("uploads the screens before rendering the options, and a screen that fails holds back no other bundle but still fails the job (ADR 0120, D-545)", () => {
     const steps = job.steps;
-    const screens = steps.findIndex((s) => s.run?.includes("--kind screens"));
+    const at = (name: string) =>
+      steps.findIndex((s) => s.run?.includes(`--kind ${name}`));
+    const screens = at("screens");
     const upload = steps.findIndex((s) => s.with?.name === artifactName("screens"));
-    const lastOld = steps.findIndex(
-      (s) => s.with?.name === artifactName("head-options"),
+    const galleryUpload = steps.findIndex(
+      (s) => s.with?.name === artifactName("gallery"),
     );
-    expect(lastOld).toBeGreaterThanOrEqual(0);
-    expect(screens).toBeGreaterThan(lastOld);
+    expect(screens).toBe(galleryUpload + 1);
     expect(upload).toBe(screens + 1);
-    expect(upload).toBe(steps.length - 1);
-    expect(steps[screens]?.run).toBe(
-      'node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens',
+    expect(at("options")).toBe(upload + 1);
+    expect(at("head-options")).toBeGreaterThan(at("options"));
+    expect(steps[screens]).toMatchObject({
+      id: "screens",
+      "continue-on-error": true,
+      run: 'node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens',
+    });
+    expect(steps[upload]).toMatchObject({
+      id: "screens-upload",
+      "continue-on-error": true,
+      if: "steps.screens.outcome == 'success' && hashFiles('screenshots/screens/manifest.json') != ''",
+    });
+    // Only the two screens steps continue on error, and the last step fails the job for them.
+    expect(steps.filter((s) => s["continue-on-error"])).toEqual([
+      steps[screens],
+      steps[upload],
+    ]);
+    const last = steps[steps.length - 1];
+    expect(last?.if).toBe(
+      "steps.screens.outcome == 'failure' || steps.screens-upload.outcome == 'failure'",
     );
-    expect((steps[upload] as { if?: string }).if).toBe(
-      "hashFiles('screenshots/screens/manifest.json') != ''",
-    );
+    expect(last?.run).toMatch(/\nexit 1\n?$/);
+    // The steps after the screens keep their own conditions: none reads the screens' outcome.
+    for (const step of steps.slice(upload + 1, -1)) {
+      expect(step.if ?? "", step.run ?? String(step.with?.name)).not.toContain(
+        "steps.",
+      );
+    }
   });
 
   it("drives the browser through playwright-core at an exact version", () => {
