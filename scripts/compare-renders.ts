@@ -1,7 +1,7 @@
-// CI's determinism check for the screenshot bundles (ADR 0120 slice 1, D-540). It proves that the
-// same commit renders to the same pixels every time in the pinned renderer, before anything
-// depends on it: the Screenshots workflow renders the gallery three times in one job and once more
-// in a second job on a fresh machine, and this script compares them.
+// CI's determinism check for the screenshot bundles (ADR 0120 slices 1 and 2, D-540). It proves
+// that the same commit renders to the same pixels every time in the pinned renderer, before
+// anything depends on it: the Screenshots workflow renders the gallery and the screens three times
+// in one job and once more in a second job on a fresh machine, and this script compares them.
 //
 // Each source is a bundle folder, read with the runner's own check (scripts/lib/screenshot-bundle.ts
 // `checkBundle`), or a fingerprint file an earlier run wrote with --out. Every image is fingerprinted
@@ -12,7 +12,7 @@
 // shot. No tolerance.
 //
 // Usage:
-//   node scripts/compare-renders.ts --kind gallery|options|head-options --commit <sha>
+//   node scripts/compare-renders.ts --kind gallery|options|head-options|screens --commit <sha>
 //     [--out <fingerprint file>] <source> <source> [<source> ...]
 //
 // --out writes the first source's fingerprints, once every source matches, for a later job.
@@ -30,11 +30,11 @@ import {
   type BundleKind,
   type Renderer,
 } from "../src/core/screenshot-manifest.ts";
-import { checkBundle } from "./lib/screenshot-bundle.ts";
+import { checkBundle, manifestImages } from "./lib/screenshot-bundle.ts";
 
 /** One image of a render: its name, its size and its fingerprint. */
 export interface ShotFingerprint {
-  /** A gallery shot as `<component> (<variant>)`; an option page by its folder. */
+  /** The image's name in its bundle (`ManifestImage.name`, scripts/lib/screenshot-bundle.ts). */
   shot: string;
   width: number;
   height: number;
@@ -55,7 +55,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const SHOT = /^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,399}$/;
 const MAX_SIDE = 8000;
-const KINDS: readonly BundleKind[] = ["gallery", "options", "head-options"];
+const KINDS: readonly BundleKind[] = ["gallery", "options", "head-options", "screens"];
 
 class CompareError extends Error {}
 
@@ -77,17 +77,10 @@ export function bundleFingerprints(
   );
   if ("problem" in read) return read;
   const manifest = read.manifest;
-  const images =
-    manifest.kind === "gallery"
-      ? manifest.shots.map((s) => ({
-          shot: `${s.component} (${s.variant})`,
-          file: s.file,
-        }))
-      : manifest.options.map((o) => ({ shot: o.path, file: o.file }));
-  const shots = images.map(({ shot, file }) => {
+  const shots = manifestImages(manifest).map(({ name, file }) => {
     const raster = pngCodec.decode(readFileSync(join(dir, file)));
     return {
-      shot,
+      shot: name,
       width: raster.width,
       height: raster.height,
       fingerprint: rasterFingerprint(raster),
@@ -245,7 +238,9 @@ function main(argv: string[]): void {
     strict: true,
   });
   const kind = KINDS.find((k) => k === values.kind);
-  if (!kind) throw new CompareError("--kind must be gallery, options or head-options");
+  if (!kind) {
+    throw new CompareError("--kind must be gallery, options, head-options or screens");
+  }
   const commit = values.commit ?? "";
   if (!COMMIT.test(commit)) {
     throw new CompareError("--commit must be a full 40-character commit sha");
