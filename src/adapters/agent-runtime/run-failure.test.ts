@@ -7,9 +7,18 @@ import {
   parseVerdict,
 } from "../../agent-images/claude-api/verdict.ts";
 import { FINISH_FAILURES } from "../../agent-images/opencode/finish.ts";
+import {
+  SAVED_WORK,
+  savedWorkSentence,
+} from "../../agent-images/opencode/save-work.ts";
 import { CEILING_MESSAGE, REJECTED_CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 import { readConfig, text } from "../../service-kit/config.ts";
-import { FIXED_RUN_ERROR_STARTS, fixedRunError, runFailure } from "./run-failure.ts";
+import {
+  FIXED_RUN_ERROR_STARTS,
+  SAVED_WORK_ENDING,
+  fixedRunError,
+  runFailure,
+} from "./run-failure.ts";
 
 const configError = (env: NodeJS.ProcessEnv): string => {
   try {
@@ -136,6 +145,94 @@ describe("a failed run's cause (unit: run-failure.ts, D-385)", () => {
     "",
   ])("keeps nothing of %j", (text) => {
     expect(fixedRunError(text)).toBeUndefined();
+  });
+
+  describe("where a failed Designer run's work is (D-538)", () => {
+    const SHA = "0123456789abcdef0123456789abcdef01234567";
+    // Built as the OpenCode image builds them (opencode/save-work.ts, image.ts).
+    const endings = [
+      `; ${savedWorkSentence({ saved: true, committed: true, head: SHA })}`,
+      `; ${savedWorkSentence({ saved: false, reason: "nothing_to_save" })}`,
+      `; ${savedWorkSentence({ saved: false, reason: "push_failed" })}`,
+      `; ${savedWorkSentence(null)}`,
+    ];
+
+    it("builds the three sentences the image ends a failed run's error with", () => {
+      expect(endings).toEqual([
+        `; the run's work is saved at commit ${SHA}`,
+        "; the run changed nothing",
+        "; the run's work could not be saved",
+        "; the run's work could not be saved",
+      ]);
+      expect(SAVED_WORK.notSaved).toBe("the run's work could not be saved");
+      for (const ending of endings) expect(SAVED_WORK_ENDING.test(ending)).toBe(true);
+    });
+
+    it.each(endings)("keeps %j whole after a fixed sentence", (ending) => {
+      for (const sentence of [
+        "the run reached its turn limit; OpenCode was stopped",
+        "the run reached its dollar cap; OpenCode was stopped",
+        "OpenCode exited with code 1",
+        CEILING_MESSAGE,
+      ]) {
+        expect(fixedRunError(`${sentence}${ending}`)).toBe(`${sentence}${ending}`);
+      }
+    });
+
+    it.each(endings)(
+      "keeps %j after a fixed start, whose model words are dropped as before",
+      (ending) => {
+        for (const start of Object.values(FINISH_FAILURES)) {
+          expect(fixedRunError(`${start}: made-up words${ending}`)).toBe(
+            `${start}${ending}`,
+          );
+          expect(fixedRunError(`${start}${ending}`)).toBe(`${start}${ending}`);
+        }
+      },
+    );
+
+    it("is not fooled by a sentence like it in the model's words: only the last one, after what is kept", () => {
+      const fake = `; the run's work is saved at commit ${"f".repeat(40)}`;
+      expect(
+        fixedRunError(
+          `${FINISH_FAILURES.report}: made-up words${fake}; the run changed nothing`,
+        ),
+      ).toBe(`${FINISH_FAILURES.report}; the run changed nothing`);
+      // Words that are not a fixed sentence keep nothing, the sentence after them included.
+      for (const text of [
+        `made-up words${fake}`,
+        "made-up words; the run changed nothing",
+        "; the run changed nothing",
+        `the run reached its turn limit; OpenCode was stopped and more${fake}`,
+      ]) {
+        expect(fixedRunError(text)).toBeUndefined();
+      }
+    });
+
+    it.each([
+      `; the run's work is saved at commit ${"a".repeat(39)}`,
+      `; the run's work is saved at commit ${"a".repeat(41)}`,
+      `; the run's work is saved at commit ${"A".repeat(40)}`,
+      `; the run's work is saved at commit ${"a".repeat(40)} and more`,
+      "; the run changed nothing at all",
+      "; The run changed nothing",
+      ";the run changed nothing",
+      "; the run changed nothing\nand more",
+      "\n; the run changed nothing",
+      "; the run changed nothing; the run changed nothing",
+    ])(
+      "keeps nothing of a fixed sentence followed by anything else, here %j",
+      (after) => {
+        expect(
+          fixedRunError(`the run reached its turn limit; OpenCode was stopped${after}`),
+        ).toBeUndefined();
+      },
+    );
+
+    it("gives the runner the error with its sentence as the run's cause", () => {
+      const sentence = `the run reached its turn limit; OpenCode was stopped; the run's work is saved at commit ${SHA}`;
+      expect(runFailure(sentence, null)).toEqual({ error: sentence });
+    });
   });
 
   it("keeps the provider's status and type, never its message, and checks both", () => {

@@ -18,6 +18,11 @@
 // slice 4): each host once, none already on the run's trusted list and none holding a credential
 // value, with credential values removed from each reason. The runner opens the requests; the
 // wrapper sends them nowhere.
+//
+// On a Designer run (D-538) the result it reads may come from the run's report turn
+// (./report-turn.ts), and the run's work was already committed and pushed before it, whatever the
+// end (./save-work.ts); a result it ends as an error gets the sentence that says where that work
+// is from ./image.ts, not here.
 import { withinFindingBounds } from "../../core/out-of-scope-findings.ts";
 import { withinSiteRequestBounds, type SiteRequest } from "../../core/site-requests.ts";
 import type { AgentResult } from "../shared/result.ts";
@@ -40,12 +45,11 @@ export interface FinishContext {
   docsLookupHosts?: readonly string[];
   /**
    * Runs once the report is read and is not the stopped form, before the pull request is opened:
-   * on a Designer run, the work the model left uncommitted or unpushed committed and pushed,
-   * only under design/ on the spec step (./save-work.ts, D-526, D-535), then, past Didi's pick,
-   * the option folders Didi did not pick removed (./unpicked-options.ts, D-515), then the run's
-   * changed files formatted with the project's Prettier (./format-changes.ts, D-507), then,
-   * last, the approved option's folder put back as Didi approved it (./approved-option.ts,
-   * D-523). It never fails the run.
+   * past Didi's pick, the option folders Didi did not pick removed (./unpicked-options.ts,
+   * D-515), then the run's changed files formatted with the project's Prettier
+   * (./format-changes.ts, D-507), then, last, the approved option's folder put back as Didi
+   * approved it (./approved-option.ts, D-523). It never fails the run. A Designer run's work was
+   * committed and pushed before the run got here (./save-work.ts, D-526, D-538).
    */
   beforePullRequest?: () => Promise<unknown>;
   fetchImpl?: typeof fetch;

@@ -11,6 +11,10 @@
 // than one text part (Anthropic's text blocks), so the final message is every non-empty text
 // part of the latest message that had one, in order, joined by a blank line. An empty part, or a
 // synthetic one OpenCode wrote itself, never replaces it. Until O-148 only the last part was kept.
+//
+// The session (D-538). The tally keeps the first event's `sessionID`, when it has OpenCode's form
+// (`ses_` and letters and digits), so a Designer run's report turn continues that session with
+// `--session` (./report-turn.ts). A later event never changes it.
 import type { RunTokens } from "../../core/runs.ts";
 import type { ServiceTier } from "../../core/store.ts";
 import { requestCostUsd, type RunPrice } from "../shared/price.ts";
@@ -39,6 +43,8 @@ export interface RunTally {
   error: TallyError | null;
   /** Each step's reported tier, in order (null: none reported). */
   tiers: (ServiceTier | null)[];
+  /** The run's OpenCode session, from the first event that names one in OpenCode's form. */
+  sessionId: string | null;
 }
 
 /** One non-empty text part of the final message, by its part id (null: the event named none). */
@@ -67,7 +73,11 @@ export const EMPTY_TALLY: RunTally = {
   finalParts: [],
   error: null,
   tiers: [],
+  sessionId: null,
 };
+
+/** OpenCode's session id, as its events give it: never an option or anything else on its own. */
+const SESSION_ID = /^ses_[0-9A-Za-z]{1,64}$/;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -202,6 +212,13 @@ export function addEventLine(
     return tally;
   }
   if (!isObject(event)) return tally;
+  if (
+    tally.sessionId === null &&
+    typeof event.sessionID === "string" &&
+    SESSION_ID.test(event.sessionID)
+  ) {
+    tally = { ...tally, sessionId: event.sessionID };
+  }
   const part = isObject(event.part) ? event.part : {};
   switch (event.type) {
     case "step_finish": {

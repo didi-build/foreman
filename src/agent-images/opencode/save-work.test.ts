@@ -9,7 +9,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkoutRepository, execGit, type GitRunner } from "./repo-checkout.ts";
 import { headSha } from "./format-changes.ts";
-import { SAVE_COMMIT_MESSAGE, saveRunWork } from "./save-work.ts";
+import {
+  SAVE_COMMIT_MESSAGE,
+  SAVED_WORK,
+  saveRunWork,
+  savedWorkSentence,
+  type SaveOutcome,
+} from "./save-work.ts";
 
 const BRANCH = "foreman/0b8f6f8e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
 const CLEAN_ENV = {
@@ -122,7 +128,12 @@ describe("saveRunWork (integration with real git, D-526)", () => {
     rmSync(join(work, "README.md"));
     expect(remoteBranch()).toBeNull();
 
-    expect(await save()).toEqual({ saved: true, committed: true });
+    // The head it names is the one now on GitHub, the run's work in it (D-538).
+    expect(await save()).toEqual({
+      saved: true,
+      committed: true,
+      head: modelGit(work, "rev-parse", "HEAD"),
+    });
     expect(remoteBranch()).toBe(modelGit(work, "rev-parse", "HEAD"));
     expect(remoteFiles()).toEqual([
       ".gitignore",
@@ -145,7 +156,7 @@ describe("saveRunWork (integration with real git, D-526)", () => {
     modelGit(work, "commit", "--quiet", "-m", "Three options for the chat");
     const modelHead = modelGit(work, "rev-parse", "HEAD");
 
-    expect(await save()).toEqual({ saved: true, committed: false });
+    expect(await save()).toEqual({ saved: true, committed: false, head: modelHead });
     expect(remoteBranch()).toBe(modelHead);
     expect(remoteGit("log", "-1", "--format=%s", BRANCH)).toBe(
       "Three options for the chat",
@@ -159,12 +170,16 @@ describe("saveRunWork (integration with real git, D-526)", () => {
     modelGit(work, "push", "--quiet");
     write(work, { "design/chat/options/warm/index.html": "<p>warm</p>\n" });
 
-    expect(await save()).toEqual({ saved: true, committed: true });
+    expect(await save()).toEqual({
+      saved: true,
+      committed: true,
+      head: modelGit(work, "rev-parse", "HEAD"),
+    });
     expect(
       remoteGit("log", "--format=%s", `${startSha}..${BRANCH}`).split("\n"),
     ).toEqual([SAVE_COMMIT_MESSAGE, "Plain option"]);
     const pushed = remoteBranch();
-    expect(await save()).toEqual({ saved: true, committed: false });
+    expect(await save()).toEqual({ saved: true, committed: false, head: pushed });
     expect(remoteBranch()).toBe(pushed);
   });
 
@@ -229,7 +244,11 @@ describe("saveRunWork on the spec step (integration with real git, D-535)", () =
     });
     rmSync(join(work, "README.md"));
 
-    expect(await saveSpecStep()).toEqual({ saved: true, committed: true });
+    expect(await saveSpecStep()).toEqual({
+      saved: true,
+      committed: true,
+      head: modelGit(work, "rev-parse", "HEAD"),
+    });
     expect(remoteBranch()).toBe(modelGit(work, "rev-parse", "HEAD"));
     expect(remoteFiles()).toEqual([
       ".gitignore",
@@ -260,7 +279,11 @@ describe("saveRunWork on the spec step (integration with real git, D-535)", () =
     });
     modelGit(work, "add", "-A");
 
-    expect(await saveSpecStep()).toEqual({ saved: true, committed: true });
+    expect(await saveSpecStep()).toEqual({
+      saved: true,
+      committed: true,
+      head: remoteBranch(),
+    });
     expect(remoteFiles()).toEqual([".gitignore", "README.md", "design/chat/spec.md"]);
     expect(modelGit(work, "diff", "--cached", "--name-only")).toBe("");
   });
@@ -280,7 +303,11 @@ describe("saveRunWork on the spec step (integration with real git, D-535)", () =
     modelGit(work, "commit", "--quiet", "-m", "Write the chat spec");
     const modelHead = modelGit(work, "rev-parse", "HEAD");
 
-    expect(await saveSpecStep()).toEqual({ saved: true, committed: false });
+    expect(await saveSpecStep()).toEqual({
+      saved: true,
+      committed: false,
+      head: modelHead,
+    });
     expect(remoteBranch()).toBe(modelHead);
   });
 
@@ -293,6 +320,48 @@ describe("saveRunWork on the spec step (integration with real git, D-535)", () =
       saved: false,
       reason: "unstage_failed",
     });
+    expect(remoteBranch()).toBeNull();
+  });
+});
+
+describe("where the work is, in the sentence a failed run's error ends with (D-538)", () => {
+  it("names the head the save pushed, which is the run's branch on GitHub", async () => {
+    write(work, { "design/chat/options/plain/index.html": "<p>plain</p>\n" });
+    const outcome = await save();
+    expect(savedWorkSentence(outcome)).toBe(
+      `the run's work is saved at commit ${remoteBranch()}`,
+    );
+  });
+
+  it("says the run changed nothing when there was nothing to save, on the spec step nothing under design/", async () => {
+    expect(savedWorkSentence(await save())).toBe(SAVED_WORK.unchanged);
+    write(work, { "components/plan-card/PlanCard.css": ".card {}\n" });
+    expect(savedWorkSentence(await saveSpecStep())).toBe("the run changed nothing");
+  });
+
+  it.each([
+    "no_start",
+    "not_on_run_branch",
+    "unstage_failed",
+    "status_failed",
+    "commit_failed",
+    "push_failed",
+  ] as const)("says the work could not be saved after %s", (reason) => {
+    const outcome: SaveOutcome = { saved: false, reason };
+    expect(savedWorkSentence(outcome)).toBe("the run's work could not be saved");
+  });
+
+  it("says the work could not be saved after a save that threw", () => {
+    expect(savedWorkSentence(null)).toBe(SAVED_WORK.notSaved);
+  });
+
+  it("reports a head git cannot name as a failed status, never as saved", async () => {
+    write(work, { "design/chat/options/plain/index.html": "<p>plain</p>\n" });
+    const noHead: GitRunner = async (args, options) =>
+      args[0] === "rev-parse"
+        ? { code: 0, stdout: "not-a-sha\n" }
+        : execGit(args, options);
+    expect(await save(noHead)).toEqual({ saved: false, reason: "status_failed" });
     expect(remoteBranch()).toBeNull();
   });
 });

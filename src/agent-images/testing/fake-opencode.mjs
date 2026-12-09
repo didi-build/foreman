@@ -8,10 +8,18 @@
 // `block-only` and `split-final` scenarios print parts with every field OpenCode gives them, its
 // message ids included, to check how the final message is read (O-148). It never calls a model
 // and never uses the network.
-import { readFileSync, writeFileSync } from "node:fs";
+//
+// Called with `--session <id>` it is a Designer run's report turn (D-538): it records that call in
+// fake-opencode-report-call.json instead, and plays `report=<name>` from the main call's prompt
+// (read back from fake-opencode-call.json), with the base64 text after `reportfinal64=` as its
+// final message: `answer` (the default) answers in one step, `tool` calls a tool and goes on
+// until it is stopped, `error` reports an error, `crash` exits with nothing printed, `silent`
+// ends with no text, and `answer-then-more` prints another step after its answer.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const input = readFileSync(0, "utf8");
+const continued = process.argv.includes("--session");
 const configPath = process.env.OPENCODE_CONFIG ?? "";
 let config = null;
 try {
@@ -25,8 +33,16 @@ try {
 } catch {
   // Recorded as null.
 }
+const mainCall = join(process.cwd(), "fake-opencode-call.json");
+const mainInput =
+  continued && existsSync(mainCall)
+    ? JSON.parse(readFileSync(mainCall, "utf8")).input
+    : "";
 writeFileSync(
-  join(process.cwd(), "fake-opencode-call.json"),
+  join(
+    process.cwd(),
+    continued ? "fake-opencode-report-call.json" : "fake-opencode-call.json",
+  ),
   JSON.stringify({
     args: process.argv.slice(2),
     env: process.env,
@@ -282,8 +298,61 @@ const scenarios = {
   "no-output": () => 2,
 };
 
-// A model that calls a tool forever, as in the spike's cap runs. It stops only when killed.
-if (scenario === "forever" || scenario === "forever-ignore-term") {
+// A Designer run's report turn (D-538), played from the main call's prompt.
+const reportScenario = /report=([a-z-]+)/.exec(mainInput)?.[1] ?? "answer";
+const reportFinal64 = /reportfinal64=([A-Za-z0-9+/=]+)/.exec(mainInput)?.[1];
+const reportText =
+  reportFinal64 === undefined
+    ? DEFAULT_FINAL
+    : Buffer.from(reportFinal64, "base64").toString("utf8");
+const reportTokens = () => tokens(200, 50, 0, 3000, 0);
+const reportScenarios = {
+  answer: () => {
+    realStart("msg_report");
+    realText("msg_report", reportText);
+    realStep("msg_report", "stop", reportTokens());
+    return 0;
+  },
+  error: () => {
+    emit("error", {
+      error: { name: "UnknownError", data: { message: "The report turn broke" } },
+    });
+    return 1;
+  },
+  crash: () => 3,
+  silent: () => {
+    realStart("msg_report");
+    realStep("msg_report", "stop", reportTokens());
+    return 0;
+  },
+  "answer-then-more": () => {
+    realStart("msg_report");
+    realText("msg_report", reportText);
+    realStep("msg_report", "stop", reportTokens());
+    realStart("msg_more");
+    realText("msg_more", "Written after the one step.");
+    realStep("msg_more", "tool-calls", reportTokens());
+    return 0;
+  },
+};
+
+if (continued && reportScenario === "tool") {
+  // A tool call where the report should be, then more steps until the wrapper stops it.
+  realStart("msg_report");
+  realBash("msg_report", "git status", "clean");
+  realStep("msg_report", "tool-calls", reportTokens());
+  setInterval(() => {
+    emit("step_start", { part: { type: "step-start" } });
+    stepFinish("tool-calls", reportTokens());
+  }, 2);
+} else if (continued) {
+  process.exitCode = (reportScenarios[reportScenario] ?? reportScenarios.answer)();
+} else if (scenario === "hang") {
+  // One step, then nothing until it is stopped, as a run the pod's SIGTERM stops.
+  stepFinish("tool-calls", tokens(100, 10, 0, 1000, 0));
+  setInterval(() => {}, 1000);
+} else if (scenario === "forever" || scenario === "forever-ignore-term") {
+  // A model that calls a tool forever, as in the spike's cap runs. It stops only when killed.
   if (scenario === "forever-ignore-term") process.on("SIGTERM", () => {});
   setInterval(() => {
     emit("step_start", { part: { type: "step-start" } });
