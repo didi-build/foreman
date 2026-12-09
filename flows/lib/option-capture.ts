@@ -1,9 +1,11 @@
 // Option capture in the flows (N-70 point (3), O-88, src/core/option-capture.ts). The capture
 // step records the Designer's exploration options as `screenshot` evidence and opens Didi's
-// visual-approval request once CI has rendered them at the PR head. Once the request for the
-// head is open, the pass asks again for the move the Designer's report triggers (into Waiting
-// for Didi, guarded by `options_attached`), with that report's own trigger, so the move is taken
-// once, and the guards decide (src/core/run-reports.ts).
+// visual-approval request once CI has rendered them at the PR head: the option screens in CI's
+// `screens` bundle when the head has them, each with the raster fingerprint the runner computes
+// with the repository's PNG reader (ADR 0120 slice 3), or else the option pages. Once the
+// request for the head is open, the pass asks again for the move the Designer's report triggers
+// (into Waiting for Didi, guarded by `options_attached`), with that report's own trigger, so the
+// move is taken once, and the guards decide (src/core/run-reports.ts).
 //
 // A refusal the Designer caused (O-89) is counted toward `failure` by the capture itself, once per
 // head, and the pass then starts the item's fix round on the same branch (./builder-runs.ts),
@@ -17,6 +19,7 @@
 // captures in its own run when capture's own due check says a capture is due (D-291, O-101,
 // D-381, O-128, ./ingest-delivery.ts). The reconcile flow's capture pass, which runs every
 // pending item, stays as the safety net for a start that failed or never came.
+import { pngCodec } from "../../src/adapters/screenshots/png.ts";
 import {
   createOptionCaptures,
   type CaptureStep,
@@ -48,7 +51,7 @@ export async function optionCapturePass(
   deps: FlowDeps,
   nodeIds?: readonly string[],
 ): Promise<OptionCapturePassStep[]> {
-  const captures = createOptionCaptures(deps);
+  const captures = createOptionCaptures({ ...deps, png: pngCodec });
   const steps: OptionCapturePassStep[] = [];
   for (const nodeId of nodeIds ?? (await captures.pending())) {
     const capture = await captures.capture(nodeId);

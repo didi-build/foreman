@@ -660,7 +660,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
     // rendered them, so the report's move finds them (O-88).
     const optionCapture =
       run.bot === "designer" && run.nodeId
-        ? await createOptionCaptures(deps).capture(run.nodeId)
+        ? await createOptionCaptures({ ...deps, png: pngCodec }).capture(run.nodeId)
         : undefined;
     const after = await reportedMoveAndFixRound(deps, run.id);
     // A capture refusal the Designer caused counted toward `failure` (O-89): the report's own

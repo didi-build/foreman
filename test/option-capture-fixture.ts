@@ -4,7 +4,9 @@
 // that puts CI's `options` bundle at a commit in a fake port, with one more option of another
 // feature next to the item's. Option `a` is the page the visual comparison fixture uses (a blue
 // button marked as `example-button`), so a comparison can be planned from what capture records.
-// Synthetic images only.
+// Another helper puts CI's `screens` bundle (manifest version 2, ADR 0120): option screens of the
+// item's feature, a screen under `screens/` and another feature's option screen. Synthetic images
+// and a made-up renderer only.
 import { createHash } from "node:crypto";
 
 import {
@@ -12,15 +14,26 @@ import {
   type FakeScreenshotBundles,
 } from "../src/adapters/screenshots/fake.ts";
 import { encodePng } from "../src/adapters/screenshots/png.ts";
+import type { Renderer, ScreenShot } from "../src/core/screenshot-manifest.ts";
 import type { Run } from "../src/core/store.ts";
 import type { OptionShot } from "../src/core/visual-comparison.ts";
-import { paintBox, solidRaster } from "../src/core/visual-diff.ts";
+import { paintBox, solidRaster, type Raster } from "../src/core/visual-diff.ts";
 import { HEAD, REPO, type ReconcileFixture } from "./reconcile-fixture.ts";
 
 /** The item's feature folder, as the visual comparison fixture names it. */
 export const FEATURE = "design/gallery/example-button";
 /** Another feature's option folder, which capture ignores. */
 export const OTHER_OPTION_PATH = "design/gallery/other-feature/options/c";
+/** The feature part of the item's screen ids (`<feature>/<screen>`). */
+export const SCREEN_FEATURE = "example-button";
+/** The made-up renderer the fixture's `screens` manifest names (ADR 0120 section 6.2). */
+export const SCREENS_RENDERER: Renderer = {
+  image: `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${"1".repeat(64)}`,
+  browser: "159.0.8154.6",
+};
+/** The screens each option has in the fixture's `screens` bundle: option `a` has two. */
+export const optionScreens = (option: string): string[] =>
+  option === "a" ? ["home", "settings"] : ["home"];
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -43,6 +56,14 @@ function pageA(): Uint8Array {
 const plainPage = (i: number): Uint8Array =>
   encodePng(solidRaster(120, 80, [40 + i * 20, 120, 160, 255]));
 
+/** The `i`th screen render: a phone-width page of its own height, with a bar of its own colour. */
+export const screenRaster = (i: number): Raster =>
+  paintBox(
+    solidRaster(375, 600 + i * 20, [250, 250, 250, 255]),
+    { x: 16, y: 24 + i * 4, width: 343, height: 48 },
+    [20 + i * 30, 80, 200 - i * 10, 255],
+  );
+
 export interface CaptureSetup {
   screenshots: FakeScreenshotBundles;
   nodeId: string;
@@ -56,6 +77,18 @@ export interface CaptureSetup {
   putOptions(names: string[], extra?: { sha?: string; other?: boolean }): void;
   /** Records CI's run at a commit with the PR's changed paths: these option folders' pages. */
   ciAt(sha: string, names: string[], extraPaths?: string[]): Promise<string>;
+  /** The decoded pixels of each screen render in the `screens` bundles put, by its file. */
+  screenRasters: Map<string, Raster>;
+  /**
+   * Puts CI's `screens` bundle at a commit (the head unless given): each of these options of the
+   * item's feature with its screens (`optionScreens`) at the `phone` render, a screen under
+   * `screens/` and, unless `other` is false, another feature's option screen. The manifest names
+   * `SCREENS_RENDERER` unless `renderer` is false.
+   */
+  putScreens(
+    names: string[],
+    extra?: { sha?: string; other?: boolean; renderer?: boolean },
+  ): void;
 }
 
 export async function setupCapture(
@@ -135,6 +168,55 @@ export async function setupCapture(
     });
   }
 
+  const screenRasters = new Map<string, Raster>();
+  function putScreens(
+    optionNames: string[],
+    extra: { sha?: string; other?: boolean; renderer?: boolean } = {},
+  ) {
+    const sha = extra.sha ?? HEAD;
+    const files = new Map<string, Uint8Array>();
+    const screens: ScreenShot[] = [];
+    const add = (folder: string, screen: string, option: ScreenShot["option"]) => {
+      const raster = screenRaster(screens.length);
+      const png = encodePng(raster);
+      const file = `${folder}/${screen.slice(screen.indexOf("/") + 1)}/phone.png`;
+      files.set(file, png);
+      screenRasters.set(file, raster);
+      screens.push({
+        screen,
+        render: "phone",
+        option,
+        file,
+        sha256: sha256(png),
+        width: raster.width,
+        height: raster.height,
+      });
+    };
+    add("screens/example", "example/welcome", null);
+    for (const name of optionNames) {
+      const path = `${FEATURE}/options/${name}`;
+      for (const screen of optionScreens(name)) {
+        add(`${path}/screens`, `${SCREEN_FEATURE}/${screen}`, { name, path });
+      }
+    }
+    if (extra.other !== false) {
+      add(`${OTHER_OPTION_PATH}/screens`, "other-feature/home", {
+        name: "c",
+        path: OTHER_OPTION_PATH,
+      });
+    }
+    screenshots.put(REPO, sha, "screens", {
+      manifest: {
+        foremanScreenshots: 2,
+        kind: "screens",
+        commit: sha,
+        ...(extra.renderer === false ? {} : { renderer: SCREENS_RENDERER }),
+        screens,
+      },
+      files,
+    });
+  }
+
   const ciAt = (sha: string, optionNames: string[], extraPaths: string[] = []) =>
     f.evidence(
       node.id,
@@ -159,5 +241,7 @@ export async function setupCapture(
     pages,
     putOptions,
     ciAt,
+    screenRasters,
+    putScreens,
   };
 }
