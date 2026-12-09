@@ -16,8 +16,11 @@
 //    checkout, before OpenCode ran (`startSha`, read by ./image.ts), listed with
 //    `git ls-tree -d --name-only` of its `options/` folder. When the start commit is not a full
 //    commit id or cannot be read, nothing is removed (`start_commit_missing`). When the approved
-//    folder is not among the folders there, nothing is removed (`approved_folder_missing`), so a
-//    wrong path, or a folder of that name the run made, can never remove every option (D-547).
+//    folder is not among the folders there, it still counts when a commit in the history up to
+//    the start touched it (`git rev-list -1 <start> -- <folder>/`): an earlier run, such as a
+//    Finishing run that was stopped and saved, may have moved it already (D-548). When neither
+//    holds, nothing is removed (`approved_folder_missing`), so a wrong path, or a folder of that
+//    name the run made, can never remove every option (D-547).
 // 4. The tracked folders beside it at the branch's head, listed the same way (`remove_failed`
 //    when git cannot read the head). Every one but the approved folder is removed with
 //    `git rm -r`, committed once with the run's own git identity (set at checkout) and the fixed
@@ -97,7 +100,19 @@ export async function removeUnpickedOptions(
   const atStart = await foldersAt(startSha);
   if (atStart === null) return { removed: false, reason: "start_commit_missing" };
   if (!atStart.includes(approvedFolder)) {
-    return { removed: false, reason: "approved_folder_missing" };
+    // Not there at the start: an earlier run may have moved it, so a commit in the history up to
+    // the start that touched it counts too (D-548). The run's own commits come after the start.
+    const touched = await git(
+      ["rev-list", "-1", startSha, "--", `${approvedFolder}/`],
+      {
+        cwd: workDir,
+        env,
+      },
+    );
+    if (touched.code !== 0) return { removed: false, reason: "remove_failed" };
+    if (touched.stdout.trim() === "") {
+      return { removed: false, reason: "approved_folder_missing" };
+    }
   }
   const atHead = await foldersAt("HEAD");
   if (atHead === null) return { removed: false, reason: "remove_failed" };
