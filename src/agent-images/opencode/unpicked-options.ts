@@ -19,12 +19,13 @@
 //    folder is not among the folders there, nothing is removed (`approved_folder_missing`), so a
 //    wrong path, or a folder of that name the run made, can never remove every option (D-547).
 // 4. The tracked folders beside it at the branch's head, listed the same way (`remove_failed`
-//    when git cannot read the head). Every one but the approved folder is removed with `git rm -r`, committed once with the run's own git identity
-//    (set at checkout) and the fixed message below, and pushed. A project's husky hook does not
-//    run for this commit (`HUSKY=0`). The approved folder is kept when it is still at the head; a
-//    run that moved it away (ADR 0120's Finishing design moves its screens to `screens/<feature>/`)
-//    still has the others removed, and the removal never brings it back. On the spec and build
-//    steps the approved folder stays in place, so it is at both the start and the head (D-547).
+//    when git cannot read the head). Every one but the approved folder is removed with
+//    `git rm -r`, committed once with the run's own git identity (set at checkout) and the fixed
+//    message below, and pushed. A project's husky hook does not run for this commit (`HUSKY=0`).
+//    The approved folder is kept when it is still at the head; a run that moved it away (ADR
+//    0120's Finishing design moves its screens to `screens/<feature>/`) still has the others
+//    removed, and the removal never brings it back. On the spec and build steps the approved
+//    folder stays in place, so it is at both the start and the head (D-547).
 //
 // Every step runs with fixed arguments and no shell. Nothing here fails the run: a step that cannot
 // run is reported by name, and the merge's own guard still refuses a pull request that keeps an
