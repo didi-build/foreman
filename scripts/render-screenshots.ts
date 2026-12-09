@@ -24,10 +24,13 @@
 //
 // Usage:
 //   node scripts/render-screenshots.ts --kind gallery|options|head-options --commit <sha>
-//     --out <dir> [--root <dir>] [--changed-since <base sha>, options only] [--browser chrome]
+//     --out <dir> [--root <dir>] [--changed-since <base sha>, options only]
 //
-// --browser chrome drives the Google Chrome GitHub's Ubuntu runners carry; without it, the
-// Chromium of the installed Playwright browsers is used (local runs).
+// The browser is the Chromium headless shell of the installed Playwright browsers, at the revision
+// the pinned playwright-core names, launched with fixed flags (`LAUNCH_ARGS`). In CI it is the one
+// in Playwright's own container image, pinned by digest (ADR 0120 section 6.2, D-540); the
+// workflow passes that image's reference in `RENDERER_IMAGE`, and the manifest records it with the
+// browser's version. A local run records no image.
 import { execFileSync } from "node:child_process";
 import { readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -39,7 +42,12 @@ import { parseArgs } from "node:util";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 
 import { SHOT_ATTRIBUTES, SHOT_PARAMS } from "../gallery/shot-mode.ts";
-import { OPTION_MARKERS } from "../src/core/screenshot-manifest.ts";
+import {
+  OPTION_MARKERS,
+  isPinnedImage,
+  readRenderer,
+  type Renderer,
+} from "../src/core/screenshot-manifest.ts";
 import {
   OPTION_PAGE,
   checkBundle,
@@ -59,6 +67,29 @@ import {
 /** The fixed viewport and device scale every screenshot is taken at. */
 export const VIEWPORT = { width: 1280, height: 800 } as const;
 export const DEVICE_SCALE = 1;
+
+/**
+ * Fixed Chromium flags, so the same commit renders the same pixels on every machine that runs the
+ * pinned image (ADR 0120 section 6.2, D-540). They come on top of Playwright's own defaults, which
+ * already hide scrollbars in headless mode.
+ */
+export const LAUNCH_ARGS: readonly string[] = [
+  // Skia picks faster drawing code at run time from the CPU's features (SSE, AVX and so on). This
+  // keeps it on its baseline code, so another CPU model on another hosted runner draws the same.
+  "--disable-skia-runtime-opts",
+  // Draw on the CPU only: no GPU process and no SwiftShader GPU emulation, whose generated code
+  // also depends on the CPU. Hosted runners have no GPU; this makes the software path certain.
+  "--disable-gpu",
+  // Text without font hinting, so glyph shapes do not depend on the fonts' or fontconfig's
+  // hinting settings.
+  "--font-render-hinting=none",
+  // Text with greyscale antialiasing, never subpixel (LCD) colour fringes, which depend on whether
+  // a layer is opaque and on font settings.
+  "--disable-lcd-text",
+  // Colours in sRGB whatever colour profile the machine has. Playwright passes it today too; it
+  // is listed so the renders do not depend on Playwright's defaults.
+  "--force-color-profile=srgb",
+];
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const NAV_TIMEOUT_MS = 30_000;
@@ -177,6 +208,7 @@ export async function renderGallery(
   root: string,
   commit: string,
   out: string,
+  renderer: Renderer,
 ): Promise<BundleSummary> {
   const built = mkdtempSync(join(tmpdir(), "foreman-gallery-"));
   try {
@@ -246,7 +278,7 @@ export async function renderGallery(
       if (errors.length > 0)
         throw new RenderError(`the gallery threw an error: ${errors[0]}`);
       await context.close();
-      writeBundle(out, galleryBundle(commit, shots, specs));
+      writeBundle(out, galleryBundle(commit, shots, specs, renderer));
     } finally {
       server.close();
     }
@@ -269,6 +301,7 @@ export async function renderOptions(
   root: string,
   commit: string,
   out: string,
+  renderer: Renderer,
   changedSince?: string,
 ): Promise<BundleSummary | null> {
   const tracked = gitLines(root, ["ls-files"]);
@@ -279,7 +312,15 @@ export async function renderOptions(
   const found = optionFolders(tracked, changed);
   if ("problem" in found) throw new RenderError(found.problem);
   if (found.folders.length === 0) return null;
-  return renderOptionPages(browser, root, commit, out, found.folders, "options");
+  return renderOptionPages(
+    browser,
+    root,
+    commit,
+    out,
+    renderer,
+    found.folders,
+    "options",
+  );
 }
 
 /** Every option folder at the commit, for the visual comparison (D-281). */
@@ -288,11 +329,20 @@ export async function renderHeadOptions(
   root: string,
   commit: string,
   out: string,
+  renderer: Renderer,
 ): Promise<BundleSummary | null> {
   const found = headOptionFolders(gitLines(root, ["ls-files"]));
   if ("problem" in found) throw new RenderError(found.problem);
   if (found.folders.length === 0) return null;
-  return renderOptionPages(browser, root, commit, out, found.folders, "head-options");
+  return renderOptionPages(
+    browser,
+    root,
+    commit,
+    out,
+    renderer,
+    found.folders,
+    "head-options",
+  );
 }
 
 async function renderOptionPages(
@@ -300,6 +350,7 @@ async function renderOptionPages(
   root: string,
   commit: string,
   out: string,
+  renderer: Renderer,
   folders: readonly OptionFolder[],
   kind: "options" | "head-options",
 ): Promise<BundleSummary> {
@@ -356,7 +407,7 @@ async function renderOptionPages(
       rendered.push({ ...folder, png, regions: regions.regions });
     }
     await context.close();
-    writeBundle(out, optionsBundle(commit, rendered, kind));
+    writeBundle(out, optionsBundle(commit, rendered, kind, renderer));
   } finally {
     server.close();
   }
@@ -406,7 +457,6 @@ async function main(argv: string[]): Promise<void> {
       out: { type: "string" },
       root: { type: "string" },
       "changed-since": { type: "string" },
-      browser: { type: "string" },
     },
     strict: true,
   });
@@ -417,8 +467,11 @@ async function main(argv: string[]): Promise<void> {
   if (!COMMIT.test(commit))
     throw new RenderError("--commit must be a full 40-character commit sha");
   if (!values.out) throw new RenderError("--out is required");
-  if (values.browser !== undefined && values.browser !== "chrome") {
-    throw new RenderError("--browser takes only chrome");
+  const image = process.env.RENDERER_IMAGE;
+  if (image !== undefined && !isPinnedImage(image)) {
+    throw new RenderError(
+      "RENDERER_IMAGE must name an image pinned by digest, <name>:<tag>@sha256:<64 hex>",
+    );
   }
   const changedSince = values["changed-since"];
   if (changedSince !== undefined && !COMMIT.test(changedSince)) {
@@ -432,16 +485,17 @@ async function main(argv: string[]): Promise<void> {
   const head = gitLines(root, ["rev-parse", "HEAD"])[0];
   if (head !== commit) throw new RenderError("--commit is not the commit checked out");
 
-  const browser = await chromium.launch(
-    values.browser === "chrome" ? { channel: "chrome" } : {},
-  );
+  const browser = await chromium.launch({ args: [...LAUNCH_ARGS] });
   try {
+    const renderer = readRenderer({ image: image ?? null, browser: browser.version() });
+    if (!renderer)
+      throw new RenderError("the browser's version is not a version number");
     const summary =
       kind === "gallery"
-        ? await renderGallery(browser, root, commit, out)
+        ? await renderGallery(browser, root, commit, out, renderer)
         : kind === "options"
-          ? await renderOptions(browser, root, commit, out, changedSince)
-          : await renderHeadOptions(browser, root, commit, out);
+          ? await renderOptions(browser, root, commit, out, renderer, changedSince)
+          : await renderHeadOptions(browser, root, commit, out, renderer);
     console.log(
       summary
         ? describeSummary(summary, commit, out)

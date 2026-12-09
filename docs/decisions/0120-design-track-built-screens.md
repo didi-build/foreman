@@ -1,8 +1,8 @@
 # 0120. Design track: Didi approves built screens, and Foreman locks them pixel-exact
 
-- **Status:** proposed on 2026-12-09 (D-539). Didi agreed the direction that day ("yes let's go this way. 2 options instead of 3 is good to start with."). Merging the pull request that adds this ADR accepts it. Nothing in it is built yet: each slice of the build plan is its own pull request.
+- **Status:** proposed on 2026-12-09 (D-539). Didi agreed the direction that day ("yes let's go this way. 2 options instead of 3 is good to start with."). Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request. Slice 1 in foreman pins the renderer and adds the determinism check (D-540); launchpad, foreman-app and form-trial follow once foreman's CI shows identical renders.
 - **Date:** 2026-12-09
-- **Related:** D-539, D-242, D-243, D-250, D-252, D-253, D-254, D-255, D-258, D-259, D-260, D-263, D-270, D-279, D-281, D-285, D-399, D-458, D-501 to D-504, D-512, D-515, D-521, D-523 to D-526, D-533, D-535 to D-538, N-116, N-123, N-126 to N-129, [ADR 0004](./0004-component-gallery.md), [ADR 0107](./0107-agent-dispatch-adapters.md), [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0119](./0119-personas-and-tasks.md) open point 3
+- **Related:** D-539, D-540, D-242, D-243, D-250, D-252, D-253, D-254, D-255, D-258, D-259, D-260, D-263, D-270, D-279, D-281, D-285, D-399, D-458, D-501 to D-504, D-512, D-515, D-521, D-523 to D-526, D-533, D-535 to D-538, N-116, N-123, N-126 to N-129, [ADR 0004](./0004-component-gallery.md), [ADR 0107](./0107-agent-dispatch-adapters.md), [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0119](./0119-personas-and-tasks.md) open point 3
 
 ## Summary for Didi
 

@@ -6,8 +6,19 @@ name: Screenshots
 # (D-276, src/adapters/screenshots/github-artifacts.ts). The last one (`head-options`) is rendered
 # in this same job, on the same machine with the same browser and fonts as the gallery, so the
 # visual comparison crops the approved option from it and a difference left is a design difference,
-# not a change of runner image (D-281). No secrets; the browser is the Google Chrome on GitHub's
-# Ubuntu runners, driven by playwright-core at the exact version in package.json.
+# not a change of runner image (D-281). No secrets are used.
+#
+# The renderer is pinned (ADR 0120 section 6.2, D-540): every job runs in Microsoft's Playwright
+# image for the exact playwright-core version in package.json, pinned by digest, and renders with
+# that image's Chromium headless shell and fonts, with the fixed launch flags of
+# scripts/render-screenshots.ts. RENDERER_IMAGE repeats the image so each manifest records it with
+# the browser's version; test/screenshot-bundle.test.ts holds every copy to the same reference.
+#
+# The determinism check (ADR 0120 slice 1): render-determinism renders the gallery three times in
+# one job and compares the decoded pixels (scripts/compare-renders.ts), then render-determinism-fresh
+# renders it once more on a fresh machine and compares with the first job's fingerprints. A
+# difference fails the workflow and names the first shot that differs. Neither job uploads a bundle
+# the runner reads.
 
 on:
   pull_request:
@@ -25,15 +36,22 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      RENDERER_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # The checkout belongs to the runner's user and the container runs as root, so git refuses
+      # the folder until it is marked safe. The render step reads the commit and files with git.
+      - name: Trust the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
@@ -41,7 +59,7 @@ jobs:
       - name: npm ci
         run: npm ci
       - name: Render the gallery
-        run: node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out screenshots/gallery --browser chrome
+        run: node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out screenshots/gallery
       - name: Upload the gallery bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -49,7 +67,7 @@ jobs:
           path: screenshots/gallery/
           if-no-files-found: error
       - name: Render the options this pull request changes
-        run: node scripts/render-screenshots.ts --kind options --commit "$HEAD_SHA" --changed-since "$BASE_SHA" --out screenshots/options --browser chrome
+        run: node scripts/render-screenshots.ts --kind options --commit "$HEAD_SHA" --changed-since "$BASE_SHA" --out screenshots/options
       - name: Upload the options bundle
         if: hashFiles('screenshots/options/manifest.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -58,7 +76,7 @@ jobs:
           path: screenshots/options/
           if-no-files-found: error
       - name: Render every option folder at the head, for the visual comparison
-        run: node scripts/render-screenshots.ts --kind head-options --commit "$HEAD_SHA" --out screenshots/head-options --browser chrome
+        run: node scripts/render-screenshots.ts --kind head-options --commit "$HEAD_SHA" --out screenshots/head-options
       - name: Upload the head options bundle
         if: hashFiles('screenshots/head-options/manifest.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -66,3 +84,76 @@ jobs:
           name: foreman-screenshots-head-options
           path: screenshots/head-options/
           if-no-files-found: error
+
+  render-determinism:
+    name: render-determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RENDERER_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Trust the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Render the gallery three times on this machine
+        run: |
+          for run in 1 2 3; do
+            node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out "determinism/run-$run"
+          done
+      - name: Compare the three renders
+        run: node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fingerprints.json determinism/run-1 determinism/run-2 determinism/run-3
+      - name: Upload the fingerprints for the render on a fresh machine
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: render-determinism-fingerprints
+          path: determinism/fingerprints.json
+          if-no-files-found: error
+
+  render-determinism-fresh:
+    name: render-determinism-fresh
+    needs: render-determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RENDERER_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Trust the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Render the gallery once on this machine
+        run: node scripts/render-screenshots.ts --kind gallery --commit "$HEAD_SHA" --out determinism/fresh
+      - name: Download the first job's fingerprints
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: render-determinism-fingerprints
+          path: determinism/
+      - name: Compare with the first job's renders
+        run: node scripts/compare-renders.ts --kind gallery --commit "$HEAD_SHA" determinism/fingerprints.json determinism/fresh

@@ -16,6 +16,7 @@ import {
   type GalleryShot,
   type OptionRegion,
   type OptionShot,
+  type Renderer,
   type SpecFile,
 } from "../../src/core/screenshot-manifest.ts";
 import type { Region } from "../../src/core/visual-diff.ts";
@@ -179,6 +180,7 @@ export type BundleManifest =
       foremanScreenshots: 1;
       kind: "gallery";
       commit: string;
+      renderer?: Renderer;
       shots: GalleryShot[];
       specs: SpecFile[];
     }
@@ -186,6 +188,7 @@ export type BundleManifest =
       foremanScreenshots: 1;
       kind: "options" | "head-options";
       commit: string;
+      renderer?: Renderer;
       options: OptionShot[];
     };
 
@@ -215,11 +218,15 @@ const size = (png: Uint8Array) => {
   return { width: raster.width, height: raster.height };
 };
 
-/** The gallery bundle: each shot's PNG and each spec file once, with the version 1 manifest. */
+/**
+ * The gallery bundle: each shot's PNG and each spec file once, with the version 1 manifest and,
+ * when given, the renderer that drew it (ADR 0120 section 6.2).
+ */
 export function galleryBundle(
   commit: string,
   shots: readonly RenderedShot[],
   specs: ReadonlyMap<string, Uint8Array>,
+  renderer?: Renderer,
 ): Bundle {
   const files = new Map<string, Uint8Array>();
   const manifestShots: GalleryShot[] = shots.map((s) => {
@@ -244,6 +251,7 @@ export function galleryBundle(
       foremanScreenshots: 1,
       kind: "gallery",
       commit,
+      ...(renderer ? { renderer } : {}),
       shots: manifestShots,
       specs: manifestSpecs,
     },
@@ -253,13 +261,14 @@ export function galleryBundle(
 
 /**
  * The options bundle, or with `kind` the `head-options` bundle (D-281): each option page's PNG
- * and the regions it marks. The file is named by the folder, so two features' options of one name
- * never share a file.
+ * and the regions it marks, and, when given, the renderer that drew it. The file is named by the
+ * folder, so two features' options of one name never share a file.
  */
 export function optionsBundle(
   commit: string,
   options: readonly RenderedOption[],
   kind: "options" | "head-options" = "options",
+  renderer?: Renderer,
 ): Bundle {
   const files = new Map<string, Uint8Array>();
   const manifestOptions: OptionShot[] = options.map((o) => {
@@ -279,6 +288,7 @@ export function optionsBundle(
       foremanScreenshots: 1,
       kind,
       commit,
+      ...(renderer ? { renderer } : {}),
       options: manifestOptions,
     },
     files,
