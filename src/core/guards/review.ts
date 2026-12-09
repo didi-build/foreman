@@ -17,7 +17,7 @@ import {
   result,
   visualFindingCount,
 } from "./evidence.ts";
-import { optionFoldersAt } from "./options.ts";
+import { optionFoldersIn } from "./options.ts";
 import { pipelineCheckOf, pipelineReasonText } from "../screenshot-pipeline.ts";
 
 /** A linked PR exists and CI passed on its current head commit. */
@@ -322,16 +322,16 @@ export async function failedVisualComparison(
 }
 
 /**
- * On the design track, the option folders Didi did not approve that the PR at the head still
- * carries, once a QA run on that head has reported (D-259): the merge refuses them
- * (`unpicked_options_removed`), so QA's report failed the head, like a comparison that differs.
+ * On the design track, the option folders the PR at the head still carries, once a QA run on that
+ * head has reported (D-259, widened by ADR 0120): the merge refuses any option folder
+ * (`option_folders_removed`), so QA's report failed the head, like a comparison that differs.
  * `id` is the head `ci_run`, `folders` the leftover folders sorted, and `reportedAt` the latest
  * end of such a QA run. Null on the code track, with no QA run on the head that ended `success`,
- * with no such folder, and when the check fails closed for missing data (no changed paths, a
- * malformed `ci_run`, or no approved option's folder recorded): there is nothing for the Designer
- * to fix, so those stay at the merge's fallback.
+ * with no such folder, and when the check fails closed for missing data (no changed paths or a
+ * malformed `ci_run`): there is nothing for the Designer to fix, so those stay at the merge's
+ * fallback.
  */
-export async function unpickedOptionsLeft(
+export async function optionFoldersLeft(
   ctx: GuardContext,
   head: { sha: string; ciRun: Evidence },
 ): Promise<{ id: string; folders: string[]; reportedAt: Date } | null> {
@@ -341,11 +341,11 @@ export async function unpickedOptionsLeft(
     .map((r) => r.endedAt?.getTime() ?? null)
     .filter((t): t is number => t !== null);
   if (ends.length === 0) return null;
-  const found = await optionFoldersAt(ctx.store, ctx.node.id, head.ciRun);
-  if ("problem" in found || !found.approved || found.unpicked.length === 0) return null;
+  const found = optionFoldersIn(head.ciRun);
+  if ("problem" in found || found.folders.length === 0) return null;
   return {
     id: head.ciRun.id,
-    folders: found.unpicked,
+    folders: found.folders,
     reportedAt: new Date(Math.max(...ends)),
   };
 }
@@ -353,7 +353,7 @@ export async function unpickedOptionsLeft(
 /**
  * A fail verdict on the head commit lists findings, or, on the design track, the latest visual
  * comparison on the head says `differs` with findings (D-252), or QA reported on a head whose PR
- * still carries option folders Didi did not approve (D-259): each is QA failing the head.
+ * still carries option folders (D-259, widened by ADR 0120): each is QA failing the head.
  */
 export async function qaFailedWithFindings(ctx: GuardContext): Promise<GuardCheck> {
   const name = "qa_failed_with_findings";
@@ -378,13 +378,13 @@ export async function qaFailedWithFindings(ctx: GuardContext): Promise<GuardChec
       `the visual comparison differs on head ${head.sha}: ${visual.findings} finding(s)`,
     );
   }
-  const left = await unpickedOptionsLeft(ctx, head);
+  const left = await optionFoldersLeft(ctx, head);
   if (left) {
     return result(
       name,
       true,
       [left.id],
-      `option folders Didi did not approve are still in the PR on head ${head.sha}: ${left.folders.length} folder(s)`,
+      `option folders are still in the PR on head ${head.sha}: ${left.folders.length} folder(s)`,
     );
   }
   if (!evidence) return result(name, false, [], `no QA verdict on head ${head.sha}`);
@@ -398,10 +398,11 @@ export async function qaFailedWithFindings(ctx: GuardContext): Promise<GuardChec
 /**
  * QA has not failed the current head (M3.5, closes O-41's gap): no `qa_verdict` on the head says
  * `fail`, and on the design track the latest `visual_comparison` on it does not say `differs`
- * (D-252) and the PR does not still carry unpicked option folders after QA reported on it
- * (D-259). A head QA already failed goes back to QA only as a new commit, so a done report on the
- * unchanged head is refused (and counted, P-03) instead of paying for QA on code it failed. A
- * malformed verdict on the head fails the guard, since it cannot be read as anything but a fail.
+ * (D-252) and the PR does not still carry option folders after QA reported on it (D-259,
+ * widened by ADR 0120). A head QA already failed goes back to QA only as a new commit, so a done
+ * report on the unchanged head is refused (and counted, P-03) instead of paying for QA on code it
+ * failed. A malformed verdict on the head fails the guard, since it cannot be read as anything but
+ * a fail.
  */
 export async function noFailedQaVerdictOnHead(ctx: GuardContext): Promise<GuardCheck> {
   const name = "no_failed_qa_verdict_on_head";
@@ -423,8 +424,8 @@ export async function noFailedQaVerdictOnHead(ctx: GuardContext): Promise<GuardC
   // D-252: a visual comparison that differs on the head fails it too.
   const visual = await failedVisualComparison(ctx, head.sha);
   if (visual) failed.push(visual.id);
-  // D-259: so does a PR QA reported on that still carries unpicked option folders.
-  const left = await unpickedOptionsLeft(ctx, head);
+  // D-259: so does a PR QA reported on that still carries option folders.
+  const left = await optionFoldersLeft(ctx, head);
   if (left) failed.push(left.id);
   if (failed.length > 0) {
     return result(

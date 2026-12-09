@@ -215,9 +215,9 @@ describe("QA's run on the done report (flow: run-end, N-80, O-104)", () => {
     expect(f.runtime.started).toHaveLength(1);
   });
 
-  it("on a design item, QA's passing review starts the visual comparison at the review run's end (D-242)", async () => {
+  it("on a design item, QA's passing review starts no visual comparison: qa:visual left the contracts (D-550)", async () => {
     const f = await live();
-    // A `qa:visual` route, the test's own, not a model choice (D-249).
+    // Even with a `qa:visual` route in the settings, the test's own (D-249).
     const policy = structuredClone(FIRST_ROUTING_POLICY) as {
       taskTypes: Record<string, unknown>;
     };
@@ -241,27 +241,15 @@ describe("QA's run on the done report (flow: run-end, N-80, O-104)", () => {
     f.runtime.status.set(reviewRun.id, { state: "finished", result: RESULT });
 
     const ended = await recordRunEnd(f.deps, { runId: reviewRun.id });
-
-    // The merge waits for the visual comparison, which starts now on the same head.
-    expect(ended).toMatchObject({
-      outcome: "recorded",
-      qaRuns: [
-        {
-          nodeId: v.nodeId,
-          taskType: "qa:visual",
-          headSha: HEAD,
-          prNumber: 7,
-          result: { outcome: "started" },
-        },
-      ],
-    });
+    expect(ended).toMatchObject({ outcome: "recorded" });
+    expect(ended.outcome === "recorded" ? (ended.qaRuns ?? []) : []).toEqual([]);
+    // The merge waits for the screen lock's record on the head instead (ADR 0120).
     expect((await f.store.getNode(v.nodeId))?.state).toBe("in_qa_review");
-    expect(f.tasksFor.at(-1)?.run).toMatchObject({
-      bot: "qa",
-      taskType: "qa:visual",
-      headSha: HEAD,
-    });
-    expect(f.tasksFor.at(-1)?.images?.length).toBeGreaterThan(0);
+    expect(f.tasksFor.map((t) => t.run.taskType)).not.toContain("qa:visual");
+    const qa = (await f.store.listRuns({ nodeId: v.nodeId })).filter(
+      (r) => r.bot === "qa",
+    );
+    expect(qa.map((r) => r.id)).toEqual([reviewRun.id]);
   });
 
   it("the reconcile flow's dispatch step starts QA on an item in review that has none, once (the safety net)", async () => {

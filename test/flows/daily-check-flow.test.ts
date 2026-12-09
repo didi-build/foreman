@@ -125,7 +125,8 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
   });
 
   it("names why a due visual comparison cannot be built, from CI's bundles (D-537)", async () => {
-    const f = await createFlowFixture();
+    // Task types that still allow `qa:visual` (D-550: slice 6 removes this check).
+    const f = await createFlowFixture({ legacyVisual: true });
     await f.live();
     const v = await setupVisual(f, f.screenshots, f.repoFolders);
     // A new head whose CI saved the option render but no gallery bundle.

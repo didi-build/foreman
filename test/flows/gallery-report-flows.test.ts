@@ -1,15 +1,15 @@
 // Seam: the gallery report (src/core/gallery-report.ts, D-504) and its reconcile backstop
 // (flows/lib/gallery-reports.ts), with fake adapters on the memory store and the real machine-2
-// contracts and guards. What CI's gallery bundle holds at a design item's head becomes the
-// `test_report` the build step's guard `spec_components_exist` reads, once per head, and the
-// backstop then takes the item's advance into In QA review.
+// contracts and guards. Before ADR 0120 slice 5b CI's gallery bundle at a design item's head
+// became the `test_report` the build step's guard `spec_components_exist` read. Since D-550 that
+// guard and Building components are gone, so no state needs the report: it reads no bundle and
+// records nothing, and the backstop does nothing. Slice 6 removes both.
 import { describe, expect, it } from "vitest";
 
 import { galleryReportBackstop } from "../../flows/lib/gallery-reports.ts";
 import { createGalleryReports } from "../../src/core/gallery-report.ts";
-import { createLibrary } from "../../src/core/library.ts";
 import { REPO } from "../reconcile-fixture.ts";
-import { createFlowFixture, HEAD, type FlowFixture } from "./flow-fixture.ts";
+import { createFlowFixture, HEAD } from "./flow-fixture.ts";
 
 const SPEC_PATH = "design/gallery/how-it-works/spec.md";
 
@@ -35,11 +35,11 @@ function galleryBundle(commit: string, components: string[]) {
   };
 }
 
-/** A design item in Building components whose spec lists `how-it-works`, CI green on HEAD. */
+/** A design item in Finishing design whose spec lists `how-it-works`, CI green on HEAD. */
 async function building(changedPaths = ["components/how-it-works/index.tsx"]) {
   const f = await createFlowFixture();
   await f.live();
-  const node = await f.node("building_components", {
+  const node = await f.node("finishing_design", {
     track: "design",
     ownerRole: "designer",
   });
@@ -65,124 +65,36 @@ async function building(changedPaths = ["components/how-it-works/index.tsx"]) {
   return { f, node, reports: createGalleryReports(f.deps) };
 }
 
-async function componentsGuard(f: FlowFixture, nodeId: string) {
-  const check = await createLibrary(f.deps).checkTransition({
-    nodeId,
-    toState: "in_qa_review",
-    trigger: { kind: "reconcile", ref: null },
-    actor: { kind: "runner", id: "test" },
-  });
-  return check.guardReport.find((g) => g.name === "spec_components_exist");
-}
-
-describe("the gallery report (flow: fake adapters, D-504)", () => {
-  it("records the gallery's components at the head, once, and the build step's guard then reads them", async () => {
-    const { f, node, reports } = await building();
-    f.screenshots.put(
-      REPO,
-      HEAD,
-      "gallery",
-      galleryBundle(HEAD, ["how-it-works", "how-it-works", "footer"]),
-    );
-    expect((await componentsGuard(f, node.id))?.pass).toBe(false);
-    expect(await reports.due(node.id)).toBe(true);
-    expect(await reports.record(node.id)).toMatchObject({
-      step: "recorded",
-      headSha: HEAD,
-    });
-    expect(
-      await f.store.listEvidence({ nodeId: node.id, kind: "test_report" }),
-    ).toMatchObject([
-      {
-        commitSha: HEAD,
-        recordedBy: "runner",
-        ref: `runner:gallery_report:${HEAD}`,
-        payload: {
-          suite: "gallery",
-          pass: true,
-          galleryComponents: ["footer", "how-it-works"],
-        },
-      },
-    ]);
-    expect((await componentsGuard(f, node.id))?.pass).toBe(true);
-    expect(await reports.due(node.id)).toBe(false);
-    expect(await reports.record(node.id)).toEqual({
-      nodeId: node.id,
-      step: "already_recorded",
-    });
+describe("the gallery report, inert since D-550 (flow: fake adapters, D-504)", () => {
+  it("is not due, reads no bundle and records nothing in Finishing design, or in the old Building components", async () => {
+    for (const state of ["finishing_design", "building_components"]) {
+      const { f, node, reports } = await building();
+      await f.store.changeNodeState(node.id, node.version, {
+        state,
+        substate: null,
+        ownerRole: "designer",
+        blockedReason: null,
+        stateSince: f.clock.now(),
+        updatedAt: f.clock.now(),
+      });
+      f.screenshots.put(REPO, HEAD, "gallery", galleryBundle(HEAD, ["how-it-works"]));
+      expect(await reports.due(node.id), state).toBe(false);
+      expect(await reports.record(node.id), state).toEqual({
+        nodeId: node.id,
+        step: "not_building",
+      });
+      expect(f.screenshots.reads, state).toEqual([]);
+      expect(
+        await f.store.listEvidence({ nodeId: node.id, kind: "test_report" }),
+        state,
+      ).toEqual([]);
+    }
   });
 
-  it("fails the guard when the gallery lacks a component the spec lists", async () => {
-    const { f, node, reports } = await building();
-    f.screenshots.put(REPO, HEAD, "gallery", galleryBundle(HEAD, ["footer"]));
-    await reports.record(node.id);
-    expect(await componentsGuard(f, node.id)).toMatchObject({
-      pass: false,
-      detail: "missing components: how-it-works",
-    });
-  });
-
-  it("waits for a bundle not there yet, and records nothing", async () => {
-    const { f, node, reports } = await building();
-    expect(await reports.record(node.id)).toEqual({
-      nodeId: node.id,
-      step: "bundle_missing",
-    });
-    expect(
-      await f.store.listEvidence({ nodeId: node.id, kind: "test_report" }),
-    ).toEqual([]);
-  });
-
-  it("never reads a bundle from a pull request that changes the screenshot pipeline (D-279)", async () => {
-    const { f, node, reports } = await building(["gallery/App.tsx"]);
-    f.screenshots.put(REPO, HEAD, "gallery", galleryBundle(HEAD, ["how-it-works"]));
-    expect(await reports.record(node.id)).toEqual({
-      nodeId: node.id,
-      step: "untrusted",
-    });
-    expect(f.screenshots.reads).toEqual([]);
-  });
-
-  it("refuses a bundle whose manifest is for another commit", async () => {
-    const { f, node, reports } = await building();
-    f.screenshots.put(
-      REPO,
-      HEAD,
-      "gallery",
-      galleryBundle("9".repeat(40), ["how-it-works"]),
-    );
-    expect(await reports.record(node.id)).toEqual({
-      nodeId: node.id,
-      step: "bundle_invalid",
-    });
-  });
-
-  it("is not due for an item in another state", async () => {
-    const f = await createFlowFixture();
-    const node = await f.node("writing_spec", {
-      track: "design",
-      ownerRole: "designer",
-    });
-    expect(await createGalleryReports(f.deps).record(node.id)).toEqual({
-      nodeId: node.id,
-      step: "not_building",
-    });
-  });
-});
-
-describe("the gallery report backstop in the reconcile flow (flow: fake adapters, D-504)", () => {
-  it("records the report and takes the item's advance into In QA review at once", async () => {
+  it("the reconcile backstop does nothing", async () => {
     const { f, node } = await building();
     f.screenshots.put(REPO, HEAD, "gallery", galleryBundle(HEAD, ["how-it-works"]));
-    const steps = await galleryReportBackstop(f.deps);
-    expect(steps).toMatchObject([
-      {
-        report: { nodeId: node.id, step: "recorded" },
-        advance: { outcome: "advanced" },
-      },
-    ]);
-    expect((await f.store.getNode(node.id))?.state).toBe("in_qa_review");
-    // Nothing more on the next pass: the item has moved on.
     expect(await galleryReportBackstop(f.deps)).toEqual([]);
+    expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
   });
 });

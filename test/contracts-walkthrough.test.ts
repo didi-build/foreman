@@ -160,11 +160,52 @@ describe("the real contracts drive the library (contract walkthrough, ADR 0105)"
       "waiting_for_didi",
       "in_design_exploration", // Didi asked for changes (fallback move)
       "waiting_for_didi",
-      "writing_spec",
-      "building_components",
+      "finishing_design", // Didi approved: Finishing design replaces the spec and build (D-550)
+      "in_qa_review",
+      "finishing_design", // the QA fail loop goes back to Finishing design
+      "in_qa_review",
+      "verifying_on_staging",
+      "finishing_design", // the failed staging check (fallback move)
       "in_qa_review",
       "verifying_on_staging",
       "done",
+    ]);
+  });
+
+  it("has no Writing spec or Building components, and one redo and one cancel out of Finishing design (D-550)", () => {
+    const { contracts } = validateContracts(
+      loadContractFiles("c".repeat(40)).raw,
+      GUARD_NAMES,
+    );
+    if (!contracts) throw new Error("the contracts do not validate");
+    expect(Object.keys(contracts.states)).not.toContain("writing_spec");
+    expect(Object.keys(contracts.states)).not.toContain("building_components");
+    expect(contracts.states.finishing_design).toMatchObject({
+      label: "Finishing design",
+      owner: "Designer",
+    });
+    const out = contracts.transitions.filter(
+      (t) => !t.escalation && t.from === "finishing_design",
+    );
+    expect(out.map((t) => [t.to, [...t.guards].sort()])).toEqual([
+      [
+        "in_qa_review",
+        [
+          "approved_screens_locked_on_head",
+          "ci_green_on_head",
+          "no_failed_qa_verdict_on_head",
+        ],
+      ],
+      ["ready_for_design_exploration", ["council_redo_recorded"]],
+      ["cancelled", ["cancel_recorded"]],
+    ]);
+    const into = contracts.transitions.filter(
+      (t) => !t.escalation && t.to === "finishing_design",
+    );
+    expect(into.map((t) => [t.from, t.guards])).toEqual([
+      ["waiting_for_didi", ["approval_recorded"]],
+      ["in_qa_review", ["qa_failed_with_findings", "not_third_failed_round"]],
+      ["verifying_on_staging", ["staging_check_failed"]],
     ]);
   });
 
@@ -258,7 +299,7 @@ describe("the real contracts drive the library (contract walkthrough, ADR 0105)"
     await walk(library, code.id, ["ready_for_dev", "in_development", "in_qa_review"]);
     const crossTrack = await library.requestTransition({
       nodeId: code.id,
-      toState: "building_components",
+      toState: "finishing_design",
       trigger: RECONCILE,
       actor: RUNNER,
     });

@@ -339,7 +339,7 @@ export function createStaging(deps: StagingDeps) {
       .filter((m) => !m.fallbackMove && m.guards.includes(STAGING_PASS_GUARD))
       .map((m) => m.to),
   );
-  /** States a failed staging check leads back to (In development, Building components). */
+  /** States a failed staging check leads back to (In development, Finishing design). */
   const fallbackStates = new Set(
     contracts.transitions
       .filter((m) => m.fallbackMove && m.guards.includes(STAGING_FAIL_GUARD))

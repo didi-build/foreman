@@ -154,11 +154,11 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
       status: "answered",
       decisionId: decision?.id,
     });
-    expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+    expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
     expect(await f.transitions(node.id)).toMatchObject([
       {
         mode: "applied",
-        toState: "writing_spec",
+        toState: "finishing_design",
         triggerKind: "event",
         triggerRef: `visual_answer:${decision?.id}`,
       },
@@ -208,7 +208,7 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
       // Nothing acts: the move is refused, or written as a dry-run row only.
       const moved = await requestTransition(f.deps, {
         nodeId: node.id,
-        toState: "writing_spec",
+        toState: "finishing_design",
         trigger: { kind: "human", ref: `gate:${gateRequestId}` },
         actor: { kind: "operator", id: "didi" },
       });
@@ -278,7 +278,7 @@ describe("approval resume step (flow: fake adapters, M0.4, D-170, D-200, D-201, 
           scope: { option: "b", outcome: "approved" },
         },
       ]);
-      expect((await f.store.getNode(node.id))?.state).toBe("writing_spec");
+      expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
     });
 
     it("Request changes naming two options records a combine request with Didi's feedback", async () => {

@@ -9,6 +9,9 @@
 # cancelled item's pull request (D-318), which starts no model.
 #
 # Add a task type only when the scorecard shows that one type hides two different results.
+#
+# `qa:visual` left with ADR 0120 slice 5b (D-550): the runner's screen lock replaces QA's visual
+# comparison. Its routing entry stays in settings, unused, so no migration is needed.
 
 task_types:
   "developer:code": Developer work on application code. The Developer's default.
@@ -17,7 +20,6 @@ task_types:
   designer: Designer work.
   "designer:close": The Designer's close-only run of a cancelled item's pull request, with no model (D-318).
   "qa:review": QA review of a pull request.
-  "qa:visual": QA's visual comparison of a design item's components with the approved option (D-242).
   council: A Council question.
   "council:visual": The Council's call on a visual approval, from the option screenshots (D-263, D-270).
   triage: Triage, and similar short classification or breakdown work.

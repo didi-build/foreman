@@ -38,13 +38,13 @@ states:
   in_design_exploration:
     label: In design exploration
     owner: Designer
-    purpose: Produce visual options for Didi to choose from, for example on the MagicPath canvas.
+    purpose: Build two options in the project's framework, each components plus screens, for Didi to choose from (ADR 0120).
     input: The locked product direction and the approved plan.
-    output: Visual options as links or screenshots.
-    evidence_to_exit: Links to the options and the visual-approval request id.
-    tools: The design canvas. Never the spec directory of another item.
+    output: Two options on the item's branch, whose screens CI renders and the runner captures.
+    evidence_to_exit: The option screenshots and the visual-approval request id.
+    tools: The project repo. Never the option folders of another item.
     budget: not set
-    side_effects: Draft designs only. Reversible.
+    side_effects: Commits on a branch. Reversible until merge.
     failure: An overrun goes to the Council. Other failures stay here and increment the failure counter.
 
   waiting_for_didi:
@@ -52,33 +52,22 @@ states:
     owner: Operator
     purpose: Hold the item while Didi approves the look and ease of use. The only approval in the design track.
     input: Options attached and one visual-approval request open.
-    output: Didi's answer, saved verbatim with the time and scope.
+    output: Didi's answer, saved verbatim with the time and scope. Approve names one option, whose screens become the baseline.
     evidence_to_exit: The approval record.
     tools: The approval page. Nothing auto-approves.
     budget: not set
     side_effects: None while waiting.
     failure: No timeout. The request shows again in each daily check.
 
-  writing_spec:
-    label: Writing spec
+  # Replaces Writing spec and Building components (ADR 0120 section 1, D-550).
+  finishing_design:
+    label: Finishing design
     owner: Designer
-    purpose: Turn the approved option into the spec the components are built from.
-    input: Didi's approval record.
-    output: The spec at design/<area>/<feature>/ with spec.md and a mockups folder.
-    evidence_to_exit: Spec paths and commit, edited by the Designer only.
-    tools: The spec directory. Only the Designer edits it.
-    budget: not set
-    side_effects: Commits on a branch. Reversible until merge.
-    failure: A scope change goes to Escalated to Didi. Other failures stay here and increment the failure counter.
-
-  building_components:
-    label: Building components
-    owner: Designer
-    purpose: Build the component gallery from the spec.
-    input: The merged spec.
-    output: Components in the gallery, with CI green on the head commit.
-    evidence_to_exit: CI result and component screenshots for the comparison.
-    tools: The gallery and the project repo.
+    purpose: Finish the option Didi approved without changing how its screens look.
+    input: Didi's approval record, which names the approved option and its locked screens.
+    output: The option's components and screens moved into their permanent folders, with the states the screens do not show, accessibility, tests and each screen's own behaviour, and CI green on the head commit.
+    evidence_to_exit: CI result and the screen lock on the head commit.
+    tools: The gallery and the project repo. The approved screens are locked pixel for pixel.
     budget: not set
     side_effects: Commits on a branch. Reversible until merge.
     failure: Stays here and the failure counter goes up by one.
@@ -103,41 +92,36 @@ transitions:
     timeout: The Designer's budget (not set). An overrun goes to the Council.
     fallback: Stays In design exploration and the failure counter goes up by one.
 
+  # Didi's approval starts the Designer's Finishing run as it started the spec run (D-502).
   - from: waiting_for_didi
-    to: writing_spec
+    to: finishing_design
     tracks: [design]
     trigger: Didi approves. Nothing auto-approves.
     guards: [approval_recorded]
     evidence: []
     timeout: None. The request shows again in each daily check.
-    fallback: If Didi asks for changes or rejects, the item returns to In design exploration with his words attached.
+    fallback: If Didi asks for changes or rejects, the item returns to In design exploration with Didi's words attached.
 
-  - from: writing_spec
-    to: building_components
-    tracks: [design]
-    trigger: The Designer reports the spec is written.
-    guards: [spec_edited_by_designer_only, scope_matches_plan]
-    evidence: [spec_paths]
-    timeout: The Designer's budget (not set).
-    fallback: A scope change goes to Escalated to Council, which sends it on to Escalated to Didi only if it changes product direction or needs his approval (D-177). Any other failure stays in Writing spec and the failure counter goes up by one.
-
-  - from: building_components
+  - from: finishing_design
     to: in_qa_review
     tracks: [design]
-    trigger: The Designer reports the components are built.
-    # A head QA failed goes back to QA only as a new commit (M3.5, O-42).
-    guards: [ci_green_on_head, spec_components_exist, no_failed_qa_verdict_on_head]
-    evidence: [ci_run, screenshot, qa_verdict]
+    trigger: The Designer reports the design is finished.
+    # The screen lock on the head, which the runner records from CI's screens bundle, never from
+    # an agent's words (ADR 0120 sections 5 and 6, D-546). A head QA failed goes back to QA only
+    # as a new commit (M3.5, O-42).
+    guards:
+      [ci_green_on_head, approved_screens_locked_on_head, no_failed_qa_verdict_on_head]
+    evidence: [ci_run, visual_comparison, qa_verdict]
     timeout: The Designer's budget (not set).
-    fallback: Stays Building components and the failure counter goes up by one.
+    fallback: Stays Finishing design and the failure counter goes up by one.
 
   - from: in_qa_review
     to: verifying_on_staging
     tracks: [design]
     trigger: QA reports a pass on the preview branch. The runner then merges the PR.
     # The merge guard (build plan M3.3, D-218), as on the code track, with production protection
-    # too: a design PR merges into the same repo and main (D-224). The PR also no longer carries
-    # the folder of an option Didi did not approve (D-258).
+    # too: a design PR merges into the same repo and main (D-224). The PR also carries no option
+    # folder at all (D-258, widened by ADR 0120): the approved option's code has moved into place.
     guards:
       [
         qa_verdict_independent_on_head,
@@ -147,7 +131,7 @@ transitions:
         qa_rounds_below_cap,
         privileged_paths_approved,
         prod_env_protected,
-        unpicked_options_removed,
+        option_folders_removed,
       ]
     evidence:
       [visual_comparison, ci_run, preview_check, qa_verdict, merge_check, merge_commit]
@@ -164,7 +148,7 @@ transitions:
     guards: [staging_check_on_merge_commit, design_spec_merged]
     evidence: [staging_check, merge_commit]
     timeout: The QA bot's budget (not set). Re-dispatch once, then the Council.
-    fallback: A failed check sends the item back to Building components and the failure counter goes up by one. On Done, the runner adds a Spec section to the linked developer item and releases it from Blocked.
+    fallback: A failed check sends the item back to Finishing design and the failure counter goes up by one. On Done, the runner adds a section to the linked developer item naming the locked screens and the component paths on main, and releases it from Blocked.
 
   - from: verifying_on_staging
     to: done
@@ -176,8 +160,9 @@ transitions:
     timeout: None. The merge asks for it at once, and the reconcile pass is the backstop.
     fallback: Stays in Verifying on staging with the failed guard named; the reconcile pass asks again. On Done, the runner releases the items it blocked.
 
+  # A screen lock that differs on the head is a QA fail too (D-252).
   - from: in_qa_review
-    to: building_components
+    to: finishing_design
     tracks: [design]
     trigger: QA reports a fail.
     guards: [qa_failed_with_findings, not_third_failed_round]
@@ -198,7 +183,7 @@ transitions:
 
   # The spec's fallback for a failed staging check (prose, not a table row).
   - from: verifying_on_staging
-    to: building_components
+    to: finishing_design
     tracks: [design]
     fallback_move: true
     trigger: The staging check fails for the merge commit.
@@ -228,17 +213,7 @@ transitions:
     timeout: None.
     fallback: The item stays here, stale and paused. A merged item gets no move; the runner opens a linked rework item for it instead (D-233).
 
-  - from: writing_spec
-    to: ready_for_design_exploration
-    tracks: [design]
-    trigger: The Council's reversal answer gives the item redo (D-229, D-231).
-    guards: [council_redo_recorded]
-    runner_only: true
-    evidence: []
-    timeout: None.
-    fallback: The item stays here, stale and paused. A merged item gets no move; the runner opens a linked rework item for it instead (D-233).
-
-  - from: building_components
+  - from: finishing_design
     to: ready_for_design_exploration
     tracks: [design]
     trigger: The Council's reversal answer gives the item redo (D-229, D-231).
@@ -289,17 +264,7 @@ transitions:
     timeout: None. A run in progress ends first; the run-end flow or the next reconcile pass tries again.
     fallback: The item stays here. A Council stop on a plan Didi approved waits for Didi's Approve on the cancel request.
 
-  - from: writing_spec
-    to: cancelled
-    tracks: [design]
-    trigger: The item's cancel stands (D-308), because the Council cancels it on a plan the Council accepted, Didi confirms the Council's recommendation on a plan Didi approved, or Didi cancels it.
-    guards: [cancel_recorded]
-    runner_only: true
-    evidence: []
-    timeout: None. A run in progress ends first; the run-end flow or the next reconcile pass tries again.
-    fallback: The item stays here. A Council stop on a plan Didi approved waits for Didi's Approve on the cancel request.
-
-  - from: building_components
+  - from: finishing_design
     to: cancelled
     tracks: [design]
     trigger: The item's cancel stands (D-308), because the Council cancels it on a plan the Council accepted, Didi confirms the Council's recommendation on a plan Didi approved, or Didi cancels it.

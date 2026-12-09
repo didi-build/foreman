@@ -12,7 +12,7 @@ const roles = {
     default: "developer:code",
   },
   designer: { allowed: ["designer", "designer:close"], default: "designer" },
-  qa: { allowed: ["qa:review", "qa:visual"], default: "qa:review" },
+  qa: { allowed: ["qa:review"], default: "qa:review" },
   council: { allowed: ["council", "council:visual"], default: "council" },
   triage: { allowed: ["triage"], default: "triage" },
 };
@@ -23,7 +23,7 @@ const file = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe("task types (unit, ADR 0114 section 1)", () => {
-  it("accepts the ten task types with each role's allowed list and default", () => {
+  it("accepts the nine task types with each role's allowed list and default", () => {
     expect(validateTaskTypes("e".repeat(40), file(), roles)).toEqual({
       taskTypes: TEST_TASK_TYPES,
       problems: [],
@@ -37,7 +37,13 @@ describe("task types (unit, ADR 0114 section 1)", () => {
   });
 
   it("gives a requested task type only when the role's bot file allows it (D-242, D-318)", () => {
-    expect(taskTypeFor(TEST_TASK_TYPES, "qa", "qa:visual")).toBe("qa:visual");
+    expect(taskTypeFor(TEST_TASK_TYPES, "council", "council:visual")).toBe(
+      "council:visual",
+    );
+    // QA's visual comparison left with ADR 0120 slice 5b (D-550).
+    expect(() => taskTypeFor(TEST_TASK_TYPES, "qa", "qa:visual")).toThrow(
+      "does not allow the requested task type",
+    );
     expect(taskTypeFor(TEST_TASK_TYPES, "designer", "designer:close")).toBe(
       "designer:close",
     );

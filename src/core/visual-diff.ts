@@ -211,6 +211,46 @@ function checkOptions(options: DiffOptions): void {
 }
 
 /**
+ * The box around every pixel whose RGBA bytes differ between two images of one size, compared in
+ * place with no lining up and no threshold, or null when no pixel differs. The screen lock names
+ * it as the changed area of an approved screen (ADR 0120 section 6.6, D-550), where one changed
+ * byte already fails the lock. Throws `VisualDiffError` when the sizes differ.
+ */
+export function changedBox(approved: Raster, built: Raster): Region | null {
+  checkRaster(approved);
+  checkRaster(built);
+  if (approved.width !== built.width || approved.height !== built.height) {
+    throw new VisualDiffError("the two images must have the same size");
+  }
+  const { width, height } = approved;
+  const a = approved.data;
+  const b = built.data;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (
+        a[i] === b[i] &&
+        a[i + 1] === b[i + 1] &&
+        a[i + 2] === b[i + 2] &&
+        a[i + 3] === b[i + 3]
+      ) {
+        continue;
+      }
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+/**
  * Lines the two images up by their content and compares them (see the header). Returns the
  * summary and the two content crops the model is shown.
  */

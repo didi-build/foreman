@@ -11,7 +11,7 @@ import {
   readVisualComparison,
   result,
 } from "./evidence.ts";
-import { failedVisualComparison, unpickedOptionsLeft } from "./review.ts";
+import { failedVisualComparison, optionFoldersLeft } from "./review.ts";
 import { STAGING_CHECK_ATTEMPTS, stagingNoResults } from "./staging.ts";
 
 export const escalationTopic = (nodeId: string): string => `escalation:${nodeId}`;
@@ -35,7 +35,7 @@ async function numberSetting(ctx: GuardContext, key: string): Promise<number | n
 /**
  * The failed QA verdict on the head, recorded in the current state, when its round is the one
  * that reaches the cap (or a visual comparison that differs, D-252, or a QA report on a PR that
- * still carries unpicked option folders, D-259, in the current state): this round is
+ * still carries option folders, D-259, in the current state): this round is
  * `qa_round + 1`, as for `not_third_failed_round`, which refuses the fail move for the same round. Null otherwise. The runner counts that round with the
  * escalation (src/core/run-reports.ts).
  */
@@ -66,18 +66,23 @@ async function cappedFailedRound(
       )
     : undefined;
   if (visual && row && sinceState(ctx, row.recordedAt)) return { id: visual.id, round };
-  // D-259: so is a QA report, in the current state, on a PR that still carries unpicked option
-  // folders. The folders are read from the head, so the report's time is what places the round.
-  const left = await unpickedOptionsLeft(ctx, head);
+  // D-259: so is a QA report, in the current state, on a PR that still carries option folders.
+  // The folders are read from the head, so the report's time is what places the round.
+  const left = await optionFoldersLeft(ctx, head);
   return left && sinceState(ctx, left.reportedAt) ? { id: left.id, round } : null;
 }
 
-/** How many `cannot_tell` visual comparisons on one head escalate the item (D-252). */
+/**
+ * How many `cannot_tell` visual comparisons on one head allowed QA's visual run on it (D-252).
+ * `escalation_trigger_met` no longer reads them (ADR 0120, D-550); only the visual run's planner
+ * does, until slice 6 removes it.
+ */
 export const VISUAL_CANNOT_TELL_ATTEMPTS = 2;
 
 /**
  * The `visual_comparison` rows on the head, recorded in the current state, that say
- * `cannot_tell` (D-252): the first gets one more run on the same head, and the second escalates.
+ * `cannot_tell` (D-252). Read only by the visual run's planner, which nothing schedules since
+ * `qa:visual` left the contracts (ADR 0120, D-550).
  */
 export async function visualCannotTellOnHead(
   ctx: GuardContext,
@@ -94,11 +99,12 @@ export async function visualCannotTellOnHead(
 
 /**
  * The failure counter or the QA round count reached its limit, QA failed the round that reaches
- * the cap in the current state (a fail verdict, a visual comparison that differs, or a QA report
- * on a PR that still carries unpicked option folders), a run ended over budget in the current
- * state (D-518), the staging check ended without a result on its first try and its one re-dispatch in the current state (M3.4), the visual comparison said `cannot_tell`
- * twice on the head in the current state (D-252), or a bot asked to escalate with a written
- * reason in the current state.
+ * the cap in the current state (a fail verdict, a visual comparison or screen lock that differs,
+ * or a QA report on a PR that still carries option folders), a run ended over budget in the
+ * current state (D-518), the staging check ended without a result on its first try and its one
+ * re-dispatch in the current state (M3.4), or a bot asked to escalate with a written reason in
+ * the current state. A visual comparison that could not tell no longer escalates (ADR 0120,
+ * D-550): the screen lock has no such answer.
  */
 export async function escalationTriggerMet(ctx: GuardContext): Promise<GuardCheck> {
   const reasons: string[] = [];
@@ -134,13 +140,6 @@ export async function escalationTriggerMet(ctx: GuardContext): Promise<GuardChec
       `the staging check ended without a result ${noResults.rows.length} times for merge ${noResults.mergeSha}`,
     );
     ids.push(...noResults.rows.map((e) => e.id));
-  }
-  const unsure = await visualCannotTellOnHead(ctx);
-  if (unsure.ids.length >= VISUAL_CANNOT_TELL_ATTEMPTS) {
-    reasons.push(
-      `the visual comparison could not tell ${unsure.ids.length} times on head ${unsure.headSha}`,
-    );
-    ids.push(...unsure.ids);
   }
   for (const report of await ctx.store.listEvidence({
     nodeId: ctx.node.id,

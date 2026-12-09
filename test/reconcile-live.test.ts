@@ -394,7 +394,7 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       taskType: null,
       failedRunIds: [failed.id, timedOut.id, overBudget.id],
     });
-    // The review that then passes counts; the visual comparison that fails is due again too.
+    // The review that then passes counts, and nothing more is due on the head.
     const review = await qaRan(f, node.id);
     await f.evidence(
       node.id,
@@ -402,17 +402,10 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       { verdict: "pass", findings: [], evidenceIds: [] },
       { commitSha: HEAD, runId: review.id },
     );
-    const visual = await qaRan(f, node.id, "fail", "qa:visual");
-    expect(await ready.qaCheck(node.id)).toMatchObject({
-      due: true,
-      taskType: "qa:visual",
-      failedRunIds: [failed.id, timedOut.id, overBudget.id, visual.id],
-    });
-    await qaRan(f, node.id, "success", "qa:visual");
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
   });
 
-  it("on the design track, names the visual comparison once the review passed on the head, and then nothing", async () => {
+  it("on the design track, starts no visual comparison once the review passed on the head: qa:visual left the contracts (D-550)", async () => {
     const f = await createReconcileFixture();
     const node = await inReview(f, { track: "design" });
     const ready = createReadyRuns(f.deps);
@@ -425,14 +418,7 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       { verdict: "pass", findings: [], evidenceIds: [] },
       { commitSha: HEAD, runId: review.id },
     );
-    expect(await ready.qaCheck(node.id)).toMatchObject({
-      due: true,
-      headSha: HEAD,
-      prNumber: REVIEW_PR,
-      taskType: "qa:visual",
-    });
-    await qaRan(f, node.id, "success", "qa:visual");
-    // The one more visual run after a `cannot_tell` is visualRerunCheck's, not this check's.
+    // The screen lock checks the approved screens instead (ADR 0120); QA's review is the one run.
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
   });
 

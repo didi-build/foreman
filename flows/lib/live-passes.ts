@@ -52,27 +52,26 @@
 //    Designer report's move into Waiting for Didi (O-88, ./option-capture.ts). Then the visual
 //    answer pass takes each design item's move on Didi's answer to its visual approval, when the
 //    answer step could not (a switch held it, or it was cut short; D-501,
-//    src/core/visual-answers.ts): into Writing spec on Approve, or back to In design exploration
-//    on Request changes or Reject, whose next run (the spec run, or the fix round) the builder
-//    runs pass then starts. Then the gallery report backstop records what CI's gallery bundle
-//    holds at the head of each design item in Building components with none yet, and takes that
-//    item's advance into In QA review at once (D-504, ./gallery-reports.ts). Then the screen lock
-//    backstop records the pixel-exact check of the approved screens at the head of each design
-//    item in a state whose move reads `visual_comparison` with none yet; it does nothing for an
-//    item whose approved option has no screens (ADR 0120 slice 4, D-546, ./screen-locks.ts).
+//    src/core/visual-answers.ts): into Finishing design on Approve, or back to In design
+//    exploration on Request changes or Reject, whose next run (the finishing run, or the fix
+//    round) the builder runs pass then starts. Then the gallery report backstop, which since
+//    D-550 finds no state that needs the report and does nothing (./gallery-reports.ts; slice 6
+//    removes it). Then the screen lock backstop records the pixel-exact check of the approved
+//    screens at the head of each design item in a state whose move reads `visual_comparison`
+//    (Finishing design and In QA review) with none yet; it does nothing for an item whose
+//    approved option has no screens (ADR 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts).
 //    Then each builder's done report made while CI was still pending on its head is asked again
 //    now CI has a result (D-506, ./builder-runs.ts): its move on a green head, or on a red one its
 //    counted refusal and the fix round.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
-//    item a forward move handed on (Didi's approval into Writing spec, the Designer's spec report
-//    into Building components; D-502), resumes a builder run
-//    queued after `usage_exhausted` (O-41, O-43), and starts again a builder run that ended
-//    `fail`, `timeout` or `cancelled`, the first two counted first (D-413, O-142), so a run the
-//    kill switch cancelled starts again on the first pass after the switch is off. It runs after
-//    the staging and escalation passes, so an escalation that pass recovers is taken first, and
-//    after step 1, whose dispatch already started what the plan found due, so it finds those runs
-//    active and starts nothing twice.
+//    item a forward move handed on (Didi's approval into Finishing design; D-502), resumes a
+//    builder run queued after `usage_exhausted` (O-41, O-43), and starts again a builder run that
+//    ended `fail`, `timeout` or `cancelled`, the first two counted first (D-413, O-142), so a run
+//    the kill switch cancelled starts again on the first pass after the switch is off. It runs
+//    after the staging and escalation passes, so an escalation that pass recovers is taken first,
+//    and after step 1, whose dispatch already started what the plan found due, so it finds those
+//    runs active and starts nothing twice.
 // 16. In both modes, unless the kill switch stopped the pass, the backstop of `BOOTSTRAP_TOKEN`'s
 //    access (D-358 lock (2), O-114, src/core/bootstrap-access.ts): each repository on the secret's
 //    list outside its setup window is removed, and in dry run reported as one it would remove.
@@ -203,8 +202,8 @@ export interface LivePasses {
    */
   visualAnswers: VisualAnswerStep[] | null;
   /**
-   * What the gallery report backstop recorded for each design item in Building components, and
-   * the advance it then took (D-504).
+   * What the gallery report backstop recorded, and the advance it then took (D-504). Since D-550
+   * no state needs the report, so it is empty.
    */
   galleryReports: GalleryBackstopStep[] | null;
   /**

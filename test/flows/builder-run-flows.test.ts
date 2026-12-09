@@ -370,11 +370,11 @@ describe("a staging fail starts the builder's fix round (flow: fake adapters, O-
     expect(developerRuns).toHaveLength(2);
   });
 
-  it("starts a Designer run back in Building components on the design track, after a failed deploy", async () => {
+  it("starts a Designer run back in Finishing design on the design track, after a failed deploy", async () => {
     const { t, deps, tasksFor } = await stagingFlow("design");
     const runId = t.built(t.mergeSha, "failure");
     const result = await deployStaging(deps, { repo: REPO, runId });
-    expect(await t.state()).toBe("building_components");
+    expect(await t.state()).toBe("finishing_design");
     expect(result).toMatchObject({
       builderRuns: [{ role: "designer", result: { outcome: "started" } }],
     });
@@ -383,7 +383,7 @@ describe("a staging fail starts the builder's fix round (flow: fake adapters, O-
     );
     // The Designer is told its step from the item's state, by the contracts' name (D-238).
     expect(tasksFor.at(-1)?.input).toContain(
-      "## The item's state\n\nbuilding_components (Building components).",
+      "## The item's state\n\nfinishing_design (Finishing design).",
     );
   });
 

@@ -4,6 +4,7 @@ import type { GuardCheck, GuardContext } from "../contracts.ts";
 import { createMemoryStore } from "../memory-store.ts";
 import type {
   Decision,
+  Evidence,
   EvidenceKind,
   GateRequest,
   Json,
@@ -28,7 +29,12 @@ export interface Fixture {
     kind: EvidenceKind,
     commitSha: string | null,
     payload: Json,
-    extra?: { runId?: string; nodeId?: string },
+    extra?: {
+      runId?: string;
+      nodeId?: string;
+      ref?: string;
+      recordedBy?: Evidence["recordedBy"];
+    },
   ): Promise<string>;
   run(bot: string, model: string, extra?: Partial<Run>): Promise<string>;
   decision(
@@ -119,10 +125,10 @@ export async function fixture(nodePatch: Partial<Node> = {}): Promise<Fixture> {
         nodeId: extra.nodeId ?? NODE,
         runId: extra.runId ?? null,
         kind,
-        ref: kind,
+        ref: extra.ref ?? kind,
         commitSha,
         payload,
-        recordedBy: "runner",
+        recordedBy: extra.recordedBy ?? "runner",
         recordedAt: at(),
         supersedesId: null,
       });

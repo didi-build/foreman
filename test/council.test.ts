@@ -813,8 +813,7 @@ describe("the redo move (unit, D-231)", () => {
     ["code", "in_qa_review", "ready_for_dev"],
     ["design", "in_design_exploration", "ready_for_design_exploration"],
     ["design", "waiting_for_didi", "ready_for_design_exploration"],
-    ["design", "writing_spec", "ready_for_design_exploration"],
-    ["design", "building_components", "ready_for_design_exploration"],
+    ["design", "finishing_design", "ready_for_design_exploration"],
     ["design", "in_qa_review", "ready_for_design_exploration"],
   ] as const)(
     "sends a %s item in %s back to %s with its flag cleared and counters reset, once",

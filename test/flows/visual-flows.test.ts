@@ -14,7 +14,6 @@ import {
   SEEDED_ROUTING_POLICY,
 } from "../../src/core/routing-testing.ts";
 import { visualRerun } from "../../flows/lib/council-runs.ts";
-import { VISUAL_CANNOT_TELL_REASON } from "../../src/core/run-reports.ts";
 import { HEAD } from "../reconcile-fixture.ts";
 import {
   answer,
@@ -49,7 +48,7 @@ async function routeVisual(f: Awaited<ReturnType<typeof createFlowFixture>>) {
 }
 
 async function started() {
-  const f = await createFlowFixture();
+  const f = await createFlowFixture({ legacyVisual: true });
   await f.live();
   await routeVisual(f);
   const v = await setupVisual(f, f.screenshots, f.repoFolders);
@@ -84,7 +83,7 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
   });
 
   it("refuses to start when the comparison cannot be built, writing no run", async () => {
-    const f = await createFlowFixture();
+    const f = await createFlowFixture({ legacyVisual: true });
     await f.live();
     await routeVisual(f);
     const v = await setupVisual(f, f.screenshots, f.repoFolders);
@@ -112,7 +111,7 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
   });
 
   it("refuses to start on a PR that changes the screenshot pipeline, writing no run and nothing passing (D-279)", async () => {
-    const f = await createFlowFixture();
+    const f = await createFlowFixture({ legacyVisual: true });
     await f.live();
     await routeVisual(f);
     const v = await setupVisual(f, f.screenshots, f.repoFolders);
@@ -147,7 +146,7 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
   });
 
   it("finds no route while the routing policy names no model for qa:visual (D-249)", async () => {
-    const f = await createFlowFixture();
+    const f = await createFlowFixture({ legacyVisual: true });
     await f.live();
     // The seeded policy routes qa:visual since migration 0038 (D-525); this one names no model.
     const policy = structuredClone(SEEDED_ROUTING_POLICY) as {
@@ -229,15 +228,15 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
       return recordRunEnd(f.deps, { runId });
     };
 
-    it("differs: QA's fail move sends the item back to Building components, counted, and the Designer's input quotes the findings", async () => {
+    it("differs: QA's fail move sends the item back to Finishing design, counted, and the Designer's input quotes the findings", async () => {
       const { f, v, result } = await onHead();
       if (result.outcome !== "started") throw new Error("not started");
       const ended = await finish(f, result.runId, "differs");
       expect(ended).toMatchObject({
         visual: { recorded: true, outcome: "differs" },
-        move: { requested: true, outcome: "applied", toState: "building_components" },
+        move: { requested: true, outcome: "applied", toState: "finishing_design" },
       });
-      expect((await f.store.getNode(v.nodeId))?.state).toBe("building_components");
+      expect((await f.store.getNode(v.nodeId))?.state).toBe("finishing_design");
       expect(await f.store.getCounter(v.nodeId, "qa_round")).toBe(1);
       expect(await f.store.getCounter(v.nodeId, "failure")).toBe(1);
       // The fix round starts, and the Designer's input says why, quoting QA's words as data.
@@ -252,7 +251,7 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
       );
     });
 
-    it("a PR that keeps an unpicked option folder: QA's fail move, counted, and the Designer's input names the folders (D-259)", async () => {
+    it("a PR that keeps option folders: QA's fail move, counted, and the Designer's input names every one (D-259, D-550)", async () => {
       const { f, v, result } = await started();
       if (result.outcome !== "started") throw new Error("not started");
       const unpicked = "design/gallery/example-button/options/b";
@@ -269,20 +268,20 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
       const ended = await finish(f, result.runId, "match");
       expect(ended).toMatchObject({
         visual: { recorded: true, outcome: "match" },
-        move: { requested: true, outcome: "applied", toState: "building_components" },
+        move: { requested: true, outcome: "applied", toState: "finishing_design" },
       });
       expect(await f.store.getCounter(v.nodeId, "qa_round")).toBe(1);
       expect(await f.store.getCounter(v.nodeId, "failure")).toBe(1);
       const designer = f.tasksFor.find((t) => t.run.bot === "designer");
       expect(designer?.input).toContain("## Why the item came back");
       expect(designer?.input).toContain(
-        "the pull request still carries the folders of exploration options Didi did not approve",
+        "the pull request still carries exploration option folders, and none may remain at the merge",
       );
       expect(designer?.input).toContain(`> ${unpicked}\n`);
-      expect(designer?.input).not.toContain(`> ${OPTION_PATH}\n`);
+      expect(designer?.input).toContain(`> ${OPTION_PATH}\n`);
     });
 
-    it("cannot_tell: one more run on the same head, then the second cannot_tell escalates to the Council", async () => {
+    it("cannot_tell: one more run on the same head, and the second no longer escalates (D-550)", async () => {
       const { f, v, result } = await onHead();
       if (result.outcome !== "started") throw new Error("not started");
       const first = await finish(f, result.runId, "cannot_tell");
@@ -299,15 +298,14 @@ describe("QA's visual comparison through the flows (flow: fake adapters, D-242, 
       const rerun = await f.store.getRun(again.runId);
       expect(rerun).toMatchObject({ bot: "qa", taskType: "qa:visual", headSha: HEAD });
 
+      // `escalation_trigger_met` no longer reads `cannot_tell`: the escalation is refused.
       const second = await finish(f, again.runId, "cannot_tell");
       expect(second).toMatchObject({
         visual: { recorded: true, outcome: "cannot_tell" },
-        move: { escalation: { outcome: "applied", toState: "escalated_to_council" } },
       });
+      expect(second).not.toHaveProperty("move.escalation");
       expect(second).not.toHaveProperty("visualRerun");
-      const node = await f.store.getNode(v.nodeId);
-      expect(node?.state).toBe("escalated_to_council");
-      expect(node?.blockedReason).toBe(VISUAL_CANNOT_TELL_REASON);
+      expect((await f.store.getNode(v.nodeId))?.state).toBe("in_qa_review");
       // Not a failed QA round.
       expect(await f.store.getCounter(v.nodeId, "qa_round")).toBe(0);
     });

@@ -798,7 +798,7 @@ describe("the Council plans an idea filed from a bot's out-of-scope finding (uni
       });
     };
     const open = await ideaOn("in_qa_review");
-    const building = await ideaOn("building_components");
+    const building = await ideaOn("finishing_design");
     const cancelled = await ideaOn("cancelled");
     const gone = await ideaOn(null);
     // `t.idea` was found on a Done item (setup).

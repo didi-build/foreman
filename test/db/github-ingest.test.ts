@@ -440,7 +440,7 @@ describe.skipIf(!adminUrl)(
       }
     });
 
-    it("runs the advance check in the ingest flow as factory_runner, which reads the decision the receiver's role could not (O-104, O-128)", async () => {
+    it("runs the advance check in the ingest flow as factory_runner (O-104, O-128)", async () => {
       const at = deps.clock.now();
       const node = async (state: string, extra: Partial<Node> = {}): Promise<Node> => {
         const created: Node = {
@@ -504,9 +504,10 @@ describe.skipIf(!adminUrl)(
         repo: REPO,
         branch: "foreman/merged",
       });
-      // A design item back in Building components on a head QA passed, whose PR still carries
-      // an option folder: the guard asks which option Didi approved.
-      const design = await node("building_components", {
+      // A design item back in Finishing design on a head QA passed, whose PR still carries an
+      // option folder. Until D-550 the guard asked which option Didi approved; now it reads only
+      // the PR's files (`option_folders_removed`), so no guard on this advance reads a decision.
+      const design = await node("finishing_design", {
         track: "design",
         ownerRole: "designer",
       });
@@ -583,9 +584,9 @@ describe.skipIf(!adminUrl)(
           due: false,
           reason: "no_advance_move",
         });
-        // The runner reads the decision, so the check is decided now in the ingest flow; the
-        // receiver's role was refused here and left it to the reconcile pass (O-104, O-128).
-        await expect(asIngest.due(design.id)).rejects.toThrow(/permission denied/);
+        // The runner decides the check in the ingest flow (O-104, O-128). Since D-550 the design
+        // item's advance reads no decision, so the receiver's role would decide it the same way.
+        expect(await asIngest.due(design.id)).toMatchObject({ due: false });
         expect(await advances.due(design.id)).toMatchObject({ due: false });
         await set("kill_switch", true);
         expect(await advances.due(code.id)).toMatchObject({ reason: "kill_switch" });

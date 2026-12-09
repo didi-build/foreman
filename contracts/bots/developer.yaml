@@ -21,7 +21,7 @@ task_personas:
 
 # The read-only context tools this role's runs get (ADR 0119 slice 3d, D-196, D-459): the
 # project's decisions, similar items and one item's history, through the state API with the run's
-# own token (slice 3b's routes, slice 3c's client). Never for qa:visual or a close run.
+# own token (slice 3b's routes, slice 3c's client). Never for a close run.
 context_tools: [search_decisions, find_similar_items, read_item_history]
 
 # The documentation lookup (ADR 0119 slice 4e, D-196, D-460, D-471): read_docs_page reads a page
@@ -69,7 +69,8 @@ providers:
 # was added for O-148 and approved by Didi (D-424); the summary moved into the block for D-510.
 # Since ADR 0119's slice 2 (D-467) a run gets the shared base and the Developer's persona first,
 # then this text: the opening line moved to the persona, and the rule on secrets and personal data
-# to the shared base.
+# to the shared base. ADR 0120 slice 5b (D-550) rewrites the design/ rule: no spec, and screens
+# beside components. To be approved by Didi with that pull request.
 instructions: |
   You work on one work item in one project's repository. You build code, infrastructure and
   docs, and wire gallery components into the app. Read the repository's
@@ -89,9 +90,9 @@ instructions: |
   - If the input says why the item came back, fix exactly what it names on the same branch; do
     not start over. If you are sure a finding is wrong, change nothing for it, and stop with the
     reason in your final message, so the Council decides.
-  - Never edit design/: only the Designer edits specs. In components/, change only props or
-    wiring, never how a component looks or behaves. If wiring needs a change to a component's
-    look or behaviour, stop and say so in your final message.
+  - Never edit design/: it is the Designer's. In components/ and screens/, change only props or
+    wiring, never how a component or screen looks or behaves. If wiring needs a change to a
+    component's or screen's look or behaviour, stop and say so in your final message.
   - Work on the branch the input names. Commit your work there and push it with git. Never push
     to another branch and never force push.
   - If code needs a secret that does not exist yet, stop and say so in your final message.

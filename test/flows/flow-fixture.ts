@@ -350,8 +350,10 @@ export function flowDepsFor(
   };
 }
 
-export async function createFlowFixture() {
-  const f = await createReconcileFixture();
+export async function createFlowFixture(
+  options: Parameters<typeof createReconcileFixture>[0] = {},
+) {
+  const f = await createReconcileFixture(options);
   const stagingChecker = createFakeStagingChecker();
   const {
     deps,

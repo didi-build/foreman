@@ -417,7 +417,7 @@ describe("a privileged-path PR (unit: M3.3, D-102)", () => {
   });
 });
 
-describe("option folders Didi did not approve (unit: D-258)", () => {
+describe("option folders at the merge (unit: D-258, widened by D-550)", () => {
   const OPTIONS = "design/app/login/options";
 
   /** The runner's screenshot of option `a` and Didi's approval naming it. */
@@ -449,27 +449,34 @@ describe("option folders Didi did not approve (unit: D-258)", () => {
     });
   }
 
-  it("refuses a design PR that still carries an unpicked option folder, merging nothing", async () => {
-    const t = await setup({
-      track: "design",
-      paths: [`${OPTIONS}/a/index.html`, `${OPTIONS}/b/index.html`],
-    });
-    await approveOptionA(t);
-    await t.passedOn(HEAD);
-    const result = await t.merges().mergeOnPass(t.node.id, t.trigger);
-    // Refused before GitHub is read, so no merge check is recorded yet either.
-    expect(result).toMatchObject({ outcome: "rejected", reason: "guard_failed" });
-    expect(result.failedGuards).toContain("unpicked_options_removed");
-    expect(t.github.merges).toEqual([]);
-    expect(result.gateRequestId).toBeUndefined();
-    // The existing fallback: the item stays In QA review with the missing condition named.
-    expect(await t.state()).toBe("in_qa_review");
+  it("refuses a design PR that still carries an option folder, the approved option's included, merging nothing", async () => {
+    for (const paths of [
+      [`${OPTIONS}/a/index.html`, `${OPTIONS}/b/index.html`],
+      [`${OPTIONS}/a/index.html`, "components/LoginForm.tsx"],
+    ]) {
+      const t = await setup({ track: "design", paths });
+      await approveOptionA(t);
+      await t.passedOn(HEAD);
+      const result = await t.merges().mergeOnPass(t.node.id, t.trigger);
+      // Refused before GitHub is read, so no merge check is recorded yet either.
+      expect(result).toMatchObject({ outcome: "rejected", reason: "guard_failed" });
+      expect(result.failedGuards).toContain("option_folders_removed");
+      expect(t.github.merges).toEqual([]);
+      expect(result.gateRequestId).toBeUndefined();
+      // The existing fallback: the item stays In QA review with the missing condition named.
+      expect(await t.state()).toBe("in_qa_review");
+    }
   });
 
-  it("merges a design PR that keeps only the approved option's folder", async () => {
+  it("merges a design PR that carries no option folder", async () => {
     const t = await setup({
       track: "design",
-      paths: [`${OPTIONS}/a/index.html`, "design/app/login/spec.md"],
+      paths: [
+        "components/LoginForm.tsx",
+        "screens/login/page.tsx",
+        "design/BRIEF.md",
+        "design/app/login/notes.md",
+      ],
     });
     await approveOptionA(t);
     await t.passedOn(HEAD);
@@ -495,22 +502,22 @@ describe("option folders Didi did not approve (unit: D-258)", () => {
       return { t, qa, reports: createRunReports(t.deps) };
     }
 
-    it("sends the item back to Building components, counted once for a repeated report", async () => {
+    it("sends the item back to Finishing design, counted once for a repeated report", async () => {
       const { t, qa, reports } = await reported();
       const move = await reports.requestReportedMove(qa.id);
       expect(move).toMatchObject({
         requested: true,
         outcome: "applied",
-        toState: "building_components",
+        toState: "finishing_design",
       });
-      expect(move.requested && move.failedGuards).toContain("unpicked_options_removed");
+      expect(move.requested && move.failedGuards).toContain("option_folders_removed");
       expect(t.github.merges).toEqual([]);
-      expect(await t.state()).toBe("building_components");
+      expect(await t.state()).toBe("finishing_design");
       expect(await counters(t)).toEqual({ qaRound: 1, failure: 1 });
       const [back] = await t.transitions(t.node.id);
       expect(back).toMatchObject({
         fromState: "in_qa_review",
-        toState: "building_components",
+        toState: "finishing_design",
         triggerKind: "bot_report",
         triggerRef: `run:${qa.id}`,
       });
@@ -522,14 +529,14 @@ describe("option folders Didi did not approve (unit: D-258)", () => {
       expect(await t.transitions(t.node.id)).toHaveLength(1);
     });
 
-    it("tells the Designer which folders to delete, sorted", async () => {
+    it("tells the Designer every option folder left, the approved one's included, sorted", async () => {
       const { t, qa, reports } = await reported();
       await reports.requestReportedMove(qa.id);
       const builders = createBuilderRuns(t.deps);
       expect(await builders.returnReason(t.node.id)).toEqual({
-        kind: "unpicked_options_left",
+        kind: "option_folders_left",
         commitSha: HEAD,
-        folders: [`${OPTIONS}/b`, `${OPTIONS}/c`],
+        folders: [`${OPTIONS}/a`, `${OPTIONS}/b`, `${OPTIONS}/c`],
       });
     });
 
@@ -546,12 +553,11 @@ describe("option folders Didi did not approve (unit: D-258)", () => {
       expect(done.requested && done.failedGuards).toContain(
         "no_failed_qa_verdict_on_head",
       );
-      expect(await t.state()).toBe("building_components");
+      expect(await t.state()).toBe("finishing_design");
     });
 
     it("sends the round that reaches the cap to the Council, counted once", async () => {
       const t = await setup({ track: "design", paths: LEFT });
-      await approveOptionA(t);
       await t.store.setCounter(t.node.id, "qa_round", 2, t.clock.now());
       await t.store.setCounter(t.node.id, "failure", 2, t.clock.now());
       const qa = await t.passedOn(HEAD);
@@ -567,13 +573,21 @@ describe("option folders Didi did not approve (unit: D-258)", () => {
     });
 
     it("leaves the item In QA review when the check fails closed for missing data", async () => {
-      // Option folders, but no approved option's folder recorded: nothing for the Designer to fix.
+      // The head's changed paths are not recorded: nothing for the Designer to fix.
       const t = await setup({ track: "design", paths: LEFT });
       const qa = await t.passedOn(HEAD);
+      await t.evidence(
+        t.node.id,
+        "ci_run",
+        { conclusion: "success", pr: PR },
+        {
+          commitSha: HEAD,
+        },
+      );
       const move = await createRunReports(t.deps).requestReportedMove(qa.id);
       expect(move).toMatchObject({ outcome: "rejected" });
       expect(move.requested && move.failedGuards).toEqual(
-        expect.arrayContaining(["unpicked_options_removed", "qa_failed_with_findings"]),
+        expect.arrayContaining(["option_folders_removed", "qa_failed_with_findings"]),
       );
       expect(await t.state()).toBe("in_qa_review");
       expect(await counters(t)).toEqual({ qaRound: 0, failure: 0 });

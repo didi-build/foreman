@@ -49,7 +49,7 @@ async function withPullRequest(role: "developer" | "designer" = "developer") {
   f.deps.taskLimits = LIMITS;
   await f.live();
   const item = await f.node(
-    role === "designer" ? "building_components" : "in_development",
+    role === "designer" ? "finishing_design" : "in_development",
     {
       title: "Fix the link",
       ...(role === "designer" ? { track: "design", ownerRole: "designer" } : {}),
