@@ -1,9 +1,9 @@
-// Didi's Answer a request form (D-501): Didi answers a request waiting for Didi by hand, until the
-// approval pages are built (M4.1, M4.2). Started only by Didi from its page in the Windmill
-// workspace, signed in (D-295); no link, service, schedule, pass or other flow starts it. Didi picks
-// the request from a list (D-511), its options from a list of that request's own (D-534), and fills
-// in the page's other fields (D-254, D-278). The same code checks and records the answer verbatim,
-// as `scope.via` `answer_form`, and what follows it follows in this run (./lib/answer-request.ts).
+// Didi's Answer a request form (D-501), until the approval pages are built (M4.1, M4.2). Started by
+// Didi from its Windmill page, signed in (D-295), or by a Claude session on Didi's own message with
+// Didi's token limited to this form and cancel_item (D-549); no link, service, schedule, pass or
+// other flow starts it. Didi picks the request (D-511) and its options (D-534) from lists and fills
+// in the other fields (D-254, D-278). The same code checks and records the answer verbatim
+// (`scope.via` `answer_form`); what follows it follows in this run (./lib/answer-request.ts).
 import {
   answerRequest,
   openRequestChoices,

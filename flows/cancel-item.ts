@@ -1,7 +1,9 @@
 // Didi's own cancel of a work item (D-308 (2), O-97), or withdrawal of an idea with no work items
-// (D-412, O-141), with Didi's reason, started only by Didi from its Windmill page, signed in
-// (O-90, D-295): never from a public or signed-token link, and no schedule, pass or other flow
-// starts it. By default it records the reason as Didi's cancel and takes the cancel step at once
+// (D-412, O-141), with Didi's reason, started by Didi from its Windmill page, signed in
+// (O-90, D-295), or by a Claude session through Windmill's API with Didi's token limited to this
+// form and answer_request, only when Didi's own message asks for that cancel (D-549): never from
+// a public or signed-token link, and no service, schedule, pass or other flow starts it. By
+// default it records the reason as Didi's cancel and takes the cancel step at once
 // (src/core/cancel.ts): an item is cancelled once no run is active on it, its idea moves to
 // Rejected once all its items are finished, a merged item finishes normally, and a withdrawn idea
 // moves to Rejected; an idea with work items is refused with fixed text. `askCouncil` asks the
