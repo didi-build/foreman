@@ -152,7 +152,9 @@ export async function runOpenCodeImage(
       env,
     });
     refuseRepositoryConfig(settings.workDir);
-    // Where the run starts from, so only the files this run changes are formatted (D-507).
+    // Where the run starts from, before OpenCode runs: so only the files this run changes are
+    // formatted (D-507), and the unpicked options are removed only when the approved folder was
+    // on the branch here (D-515, D-547).
     const startSha = await headSha(settings.workDir, env);
     const tmpDir = env.TMPDIR ?? "/tmp";
     // The config and instructions live outside the repository, readable by this user only. The
@@ -253,11 +255,14 @@ export async function runOpenCodeImage(
       docsLookupHosts: task.docsLookupHosts ?? [],
       beforePullRequest: async () => {
         // The removal first, so the pull request is in the shape the merge needs whatever the
-        // model did (D-515); a removal that throws still lets the format step run.
+        // model did (D-515); it reads the approved folder at the run's start, so a run that moved
+        // it still has the others removed (D-547), and a missing start removes nothing. A removal
+        // that throws still lets the format step run.
         if (task.approvedOptionFolder !== undefined) {
           await (deps.removeOptions ?? removeUnpickedOptions)({
             workDir: settings.workDir,
             approvedFolder: task.approvedOptionFolder,
+            startSha,
             env,
           }).catch(() => undefined);
         }

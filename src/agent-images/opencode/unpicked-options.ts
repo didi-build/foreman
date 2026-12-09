@@ -12,12 +12,20 @@
 //    runner sends it once Didi approved an option; before that there is nothing to remove.
 // 2. The folder must look like `design/<area>/.../options/<name>`, with no `.` or `..` segment
 //    (../../core/option-folders.ts); anything else removes nothing (`no_approved_option`).
-// 3. The tracked folders beside it at the branch's head: `git ls-tree -d --name-only` of its
-//    `options/` folder. When the approved folder is not among them, nothing is removed
-//    (`approved_folder_missing`), so a wrong path can never remove every option.
-// 4. Every other folder there is removed with `git rm -r`, committed once with the run's own git
-//    identity (set at checkout) and the fixed message below, and pushed. A project's husky hook
-//    does not run for this commit (`HUSKY=0`).
+// 3. The approved folder must be tracked at the commit the run started from: the branch's head at
+//    checkout, before OpenCode ran (`startSha`, read by ./image.ts), listed with
+//    `git ls-tree -d --name-only` of its `options/` folder. When the start commit is not a full
+//    commit id or cannot be read, nothing is removed (`start_commit_missing`). When the approved
+//    folder is not among the folders there, nothing is removed (`approved_folder_missing`), so a
+//    wrong path, or a folder of that name the run made, can never remove every option (D-547).
+// 4. The tracked folders beside it at the branch's head, listed the same way (`remove_failed`
+//    when git cannot read the head). Every one but the approved folder is removed with
+//    `git rm -r`, committed once with the run's own git identity (set at checkout) and the fixed
+//    message below, and pushed. A project's husky hook does not run for this commit (`HUSKY=0`).
+//    The approved folder is kept when it is still at the head; a run that moved it away (ADR
+//    0120's Finishing design moves its screens to `screens/<feature>/`) still has the others
+//    removed, and the removal never brings it back. On the spec and build steps the approved
+//    folder stays in place, so it is at both the start and the head (D-547).
 //
 // Every step runs with fixed arguments and no shell. Nothing here fails the run: a step that cannot
 // run is reported by name, and the merge's own guard still refuses a pull request that keeps an
@@ -29,12 +37,16 @@ import { execGit, type GitRunner } from "./repo-checkout.ts";
 /** The commit's message, fixed. */
 export const REMOVE_COMMIT_MESSAGE = "Remove the options Didi did not pick";
 
+/** A full commit id, as git prints it. */
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
 export type RemoveOutcome =
   | { removed: true; folders: string[] }
   | {
       removed: false;
       reason:
         | "no_approved_option"
+        | "start_commit_missing"
         | "approved_folder_missing"
         | "none_to_remove"
         | "remove_failed"
@@ -46,6 +58,8 @@ export interface RemoveOptions {
   workDir: string;
   /** The approved option's folder, from the task (`approvedOptionFolder`). */
   approvedFolder: string | undefined;
+  /** The branch's head when the run started, before OpenCode ran; null when git could not say. */
+  startSha: string | null;
   /** The pod's environment: PATH, the proxy variables and GITHUB_TOKEN are passed on. */
   env: NodeJS.ProcessEnv;
   git?: GitRunner;
@@ -55,10 +69,13 @@ export interface RemoveOptions {
 export async function removeUnpickedOptions(
   options: RemoveOptions,
 ): Promise<RemoveOutcome> {
-  const { workDir, approvedFolder } = options;
+  const { workDir, approvedFolder, startSha } = options;
   const git = options.git ?? execGit;
   if (approvedFolder === undefined || !isOptionFolder(approvedFolder)) {
     return { removed: false, reason: "no_approved_option" };
+  }
+  if (startSha === null || !FULL_SHA.test(startSha)) {
+    return { removed: false, reason: "start_commit_missing" };
   }
   const env: NodeJS.ProcessEnv = {
     ...passedThrough(options.env),
@@ -68,16 +85,23 @@ export async function removeUnpickedOptions(
     HUSKY: "0",
   };
   const optionsFolder = approvedFolder.slice(0, approvedFolder.lastIndexOf("/"));
-  const listed = await git(
-    ["ls-tree", "-d", "--name-only", "-z", "HEAD", "--", `${optionsFolder}/`],
-    { cwd: workDir, env },
-  );
-  const folders =
-    listed.code === 0 ? listed.stdout.split("\0").filter((f) => f !== "") : [];
-  if (!folders.includes(approvedFolder)) {
+  /** The tracked folders in the options folder at `commit`, or null when git cannot read it. */
+  const foldersAt = async (commit: string): Promise<string[] | null> => {
+    const listed = await git(
+      ["ls-tree", "-d", "--name-only", "-z", commit, "--", `${optionsFolder}/`],
+      { cwd: workDir, env },
+    );
+    return listed.code === 0 ? listed.stdout.split("\0").filter((f) => f !== "") : null;
+  };
+
+  const atStart = await foldersAt(startSha);
+  if (atStart === null) return { removed: false, reason: "start_commit_missing" };
+  if (!atStart.includes(approvedFolder)) {
     return { removed: false, reason: "approved_folder_missing" };
   }
-  const others = folders.filter((f) => f !== approvedFolder);
+  const atHead = await foldersAt("HEAD");
+  if (atHead === null) return { removed: false, reason: "remove_failed" };
+  const others = atHead.filter((f) => f !== approvedFolder);
   if (others.length === 0) return { removed: false, reason: "none_to_remove" };
 
   const removed = await git(["rm", "-r", "-q", "--", ...others], { cwd: workDir, env });

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import type { CheckoutOptions } from "./repo-checkout.ts";
 import type { FormatOptions } from "./format-changes.ts";
-import type { RemoveOptions } from "./unpicked-options.ts";
+import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
 import type { RestoreOptions } from "./approved-option.ts";
 import type { SaveOptions, SaveOutcome } from "./save-work.ts";
 
@@ -2305,13 +2305,18 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       });
       return { code, steps, result: parseAgentResult(lines.join("\n")) };
     };
-    /** The work folder as a git repository with one commit, so the format step runs too. */
-    function gitWork() {
-      const g = (...args: string[]) =>
-        execFileSync("git", args, {
-          cwd: work,
-          env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1" },
-        });
+    /** Git in the work folder, as the run's user. */
+    const g = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: work,
+        env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1" },
+        encoding: "utf8",
+      }).trim();
+    /**
+     * The work folder as a git repository with one commit, so the format step runs too; its head,
+     * the commit the run starts from.
+     */
+    function gitWork(): string {
       g("init", "--quiet", "-b", BRANCH);
       writeFileSync(join(work, "README.md"), "# Example\n");
       g("add", ".");
@@ -2325,10 +2330,11 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         "-m",
         "first",
       );
+      return g("rev-parse", "HEAD");
     }
 
     it("on a Designer task naming the approved option, saves the work, removes the others, then formats, then opens the PR", async () => {
-      gitWork();
+      const startSha = gitWork();
       env.FOREMAN_ROLE = "designer";
       writeTask("scenario=success", { approvedOptionFolder: APPROVED });
       const { code, steps } = await runSteps();
@@ -2336,8 +2342,57 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
       expect(steps[1]).toMatchObject({
         githubCallsBefore: 0,
-        options: { workDir: work, approvedFolder: APPROVED },
+        options: { workDir: work, approvedFolder: APPROVED, startSha },
       });
+      expect(github.pulls).toHaveLength(1);
+    });
+
+    it("gives the removal the branch's head from before OpenCode ran, not the head the run's work left (D-547)", async () => {
+      const startSha = gitWork();
+      env.FOREMAN_ROLE = "designer";
+      writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+      let savedHead = "";
+      const { code, steps } = await runSteps(undefined, undefined, async () => {
+        // The run's work, committed by the save step, moves the branch's head.
+        writeFileSync(join(work, "work.md"), "The run's work.\n");
+        g("add", ".");
+        g(
+          "-c",
+          "user.name=T",
+          "-c",
+          "user.email=t@example.invalid",
+          "commit",
+          "-q",
+          "-m",
+          "work",
+        );
+        savedHead = g("rev-parse", "HEAD");
+        return { saved: true, committed: true, head: savedHead };
+      });
+      expect(code).toBe(0);
+      expect(savedHead).not.toBe(startSha);
+      expect(steps.find((s) => s.step === "remove")?.options).toMatchObject({
+        startSha,
+      });
+    });
+
+    it("gives the removal no start when git cannot read the work folder's head, so the step removes nothing and names why", async () => {
+      env.FOREMAN_ROLE = "designer";
+      writeTask("scenario=success", { approvedOptionFolder: APPROVED });
+      const outcomes: unknown[] = [];
+      const { code, steps } = await runSteps(async (options) => {
+        const outcome = await removeUnpickedOptions(options);
+        outcomes.push(outcome);
+        return outcome;
+      });
+      expect(code).toBe(0);
+      // No start: nothing is saved or formatted either (D-507, D-526).
+      expect(steps.map((s) => s.step)).toEqual(["remove"]);
+      expect(steps[0]?.options).toMatchObject({
+        approvedFolder: APPROVED,
+        startSha: null,
+      });
+      expect(outcomes).toEqual([{ removed: false, reason: "start_commit_missing" }]);
       expect(github.pulls).toHaveLength(1);
     });
 
