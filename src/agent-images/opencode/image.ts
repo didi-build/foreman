@@ -1,25 +1,23 @@
 // The OpenCode image's run (Developer and Designer, D-222, D-223): read the settings and the task,
-// refuse a checkout that would load repository code into OpenCode, write the per-run config,
-// run the pinned binary once, enforce the dollar cap and the turn limit from its events, and,
-// once OpenCode has ended with success, remove the option folders Didi did not pick from a
-// Designer run whose task names the approved one (./unpicked-options.ts, D-515), format the files
-// the run changed with the project's Prettier and push that (./format-changes.ts, D-507), put the
-// approved option's folder back as Didi approved it (./approved-option.ts, D-523), then open or
+// refuse a checkout that would load repository code into OpenCode, write the per-run config, run
+// the pinned binary once, enforce the dollar cap and the turn limit from its events, and, once
+// OpenCode has ended with success, remove the option folders Didi did not pick from a Designer run
+// whose task names the approved one (./unpicked-options.ts, D-515), format the files the run
+// changed with the project's Prettier and push that (./format-changes.ts, D-507), then open or
 // reuse the run's PR and post its docs note from the final message (./finish.ts, N-44, D-235). It
 // prints one result line. Any failure before or around OpenCode is still one result line with
-// status `error`, so the runner always reads an end. Nothing is written before the settings and
-// the task are read. Prompts, keys and tokens are never logged: the result line is the only
-// output, with every credential value removed.
+// status `error`, so the runner always reads an end. Nothing is written before the settings and the
+// task are read. Prompts, keys and tokens are never logged: the result line is the only output,
+// with every credential value removed.
 //
 // A Designer run (D-538) keeps its last turn for its report: its main OpenCode run is held to one
 // turn fewer (./limits.ts). Once that run ends, however it ended, unless it was stopped from
-// outside, the wrapper commits and pushes the work it left uncommitted or unpushed, only under
-// design/ on the spec step (./save-work.ts, D-526, D-535). Then, when the main run used its turns
-// or ended without a usable report, the wrapper gives the model one more turn in the same session
-// with every tool denied (./report-turn.ts), and only then finishes the run. A Designer run that
-// does not end in success or `needs_decision` ends its error with one fixed sentence that says
-// where its work is: saved at the pushed commit, nothing changed, or not saved. The Developer's
-// run is unchanged.
+// outside, the wrapper commits and pushes the work it left uncommitted or unpushed (./save-work.ts,
+// D-526). Then, when the main run used its turns or ended without a usable report, the wrapper
+// gives the model one more turn in the same session with every tool denied (./report-turn.ts), and
+// only then finishes the run. A Designer run that does not end in success or `needs_decision` ends
+// its error with one fixed sentence that says where its work is: saved at the pushed commit,
+// nothing changed, or not saved. The Developer's run is unchanged.
 //
 // A task that lists context tools (ADR 0119 slice 3c) gets the local MCP server `foreman` in its
 // config: OpenCode starts ./context-mcp.ts with this Node and the listed tools, and the server
@@ -54,7 +52,6 @@ import { openCodeCommand } from "./command.ts";
 import { capTier, openCodeConfig, reportTurnConfig } from "./config.ts";
 import { EMPTY_TALLY, addEventLine, type RunTally } from "./events.ts";
 import { finishRun } from "./finish.ts";
-import { restoreApprovedOption, type RestoreOptions } from "./approved-option.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
 import {
@@ -102,8 +99,6 @@ export interface OpenCodeImageDeps {
   format?: (options: FormatOptions) => Promise<unknown>;
   /** Removing the option folders Didi did not pick (D-515). Tests pass their own. */
   removeOptions?: (options: RemoveOptions) => Promise<unknown>;
-  /** Putting the approved option's folder back as Didi approved it (D-523). Tests pass their own. */
-  restoreOption?: (options: RestoreOptions) => Promise<unknown>;
 }
 
 export async function runOpenCodeImage(
@@ -205,8 +200,7 @@ export async function runOpenCodeImage(
     );
     // The Designer's work committed and pushed whatever the end, unless the run was stopped from
     // outside (D-538), before the report turn, which cannot change it, and before every step and
-    // the pull request (D-526); on the spec step only design/ is saved (D-535). A save that throws
-    // is "not saved" and never fails the run.
+    // the pull request (D-526). A save that throws is "not saved" and never fails the run.
     const saveRan = settings.role === "designer" && !stoppedFromOutside;
     let saved: SaveOutcome | null = null;
     if (saveRan && startSha) {
@@ -215,7 +209,6 @@ export async function runOpenCodeImage(
         branch,
         startSha,
         env,
-        ...(task.specStep === true ? { specStep: true } : {}),
       }).catch(() => null);
     }
     // The run's last turn for its report (D-538); one that cannot be set up leaves the main
@@ -274,16 +267,6 @@ export async function runOpenCodeImage(
             env,
             tmpDir,
           });
-        }
-        // Last, so neither step before it can change the approved folder again (D-523); one
-        // that throws still lets the pull request open.
-        if (task.approvedOptionCommit !== undefined) {
-          await (deps.restoreOption ?? restoreApprovedOption)({
-            workDir: settings.workDir,
-            approvedFolder: task.approvedOptionFolder,
-            approvedCommit: task.approvedOptionCommit,
-            env,
-          }).catch(() => undefined);
         }
       },
     });

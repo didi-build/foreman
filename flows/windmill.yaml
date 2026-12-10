@@ -48,22 +48,21 @@ flows:
     entry: flows/reconcile.ts
     trigger: schedule
     job_token_scopes: ["variables:read:f/foreman/*", "workspaces:read"]
-    # Every `reconcile_interval_minutes` (setting, 120 until Kubernetes, D-164). Windmill reads
-    # the schedule from here, not from the setting; changing one means changing both. It is the
-    # safety net for missed events (D-274): its pass plans release, dispatch and advance from
-    # evidence the same way in dry run and live mode. With `dry_run` off it acts on that plan
-    # first (D-329 slice 3, O-103): each release, the first run of each ready item, QA's run on
-    # each item in review that has none on its head (the review, then on a design item the visual
-    # comparison; N-80, O-104), and each move into QA review with QA's run on the head, all started
-    # inside this one run, so a pass adds no Windmill run per item. Each of these is the safety
-    # net for an event start (D-329 slice 4, O-104). Then it runs the merge pass (M3.3, O-31),
-    # which merges through the runner App's GitHub credential (D-127) once that App exists
-    # (D-178), and the merged-change pass after it (D-308 (3)), then the staging deploy backstop,
-    # which deploys CI's newest build on main for a project whose item in Verifying on staging has
-    # no deploy recorded (D-353, O-116; in dry run it reports what it would deploy), then the
-    # staging pass (M3.4, O-37), whose check reads the commit marker staging serves, and last the
-    # builder runs pass, which starts the fix round of an item a failed QA round or staging check
-    # sent back (O-41). The full order is in flows/lib/live-passes.ts.
+    # Every `reconcile_interval_minutes` (setting, 120 until Kubernetes, D-164). Windmill reads the
+    # schedule from here, not from the setting; changing one means changing both. It is the safety
+    # net for missed events (D-274): its pass plans release, dispatch and advance from evidence the
+    # same way in dry run and live mode. With `dry_run` off it acts on that plan first (D-329 slice
+    # 3, O-103): each release, the first run of each ready item, QA's run on each item in review
+    # that has none on its head (N-80, O-104), and each move into QA review with QA's run on the
+    # head, all started inside this one run, so a pass adds no Windmill run per item. Each of these
+    # is the safety net for an event start (D-329 slice 4, O-104). Then it runs the merge pass
+    # (M3.3, O-31), which merges through the runner App's GitHub credential (D-127) once that App
+    # exists (D-178), and the merged-change pass after it (D-308 (3)), then the staging deploy
+    # backstop, which deploys CI's newest build on main for a project whose item in Verifying on
+    # staging has no deploy recorded (D-353, O-116; in dry run it reports what it would deploy),
+    # then the staging pass (M3.4, O-37), whose check reads the commit marker staging serves, and
+    # last the builder runs pass, which starts the fix round of an item a failed QA round or staging
+    # check sent back (O-41). The full order is in flows/lib/live-passes.ts.
     # Its plan approval pass opens Didi's request for each plan the planning chat submitted and
     # takes the idea's move on Didi's answer (D-266); its hold release pass releases a held item
     # Didi approved (D-269); its option capture pass captures each design item's exploration
@@ -166,10 +165,9 @@ flows:
     # flow records the ends it causes itself, and the live reconcile pass (D-329 slice 3) is the
     # backstop. Inside the same run (D-329 slice 4, O-104), with no Windmill run added: once a
     # builder's report moves the item into In QA review, QA's review starts on the head the
-    # runner's `ci_run` names (N-80), and once QA's review passed on a design item, its visual
-    # comparison; QA's merge is followed by the merged-change check (D-308 (3)); and last, the
-    # run's freed slot starts the first runs of the project's ready items, in the pass's order,
-    # as many as admission lets (N-81).
+    # runner's `ci_run` names (N-80); QA's merge is followed by the merged-change check (D-308
+    # (3)); and last, the run's freed slot starts the first runs of the project's ready items, in
+    # the pass's order, as many as admission lets (N-81).
     trigger: called
     job_token_scopes: ["variables:read:f/foreman/*"]
 

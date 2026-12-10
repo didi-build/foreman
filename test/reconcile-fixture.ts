@@ -33,11 +33,6 @@ import type {
   Store,
 } from "../src/core/store.ts";
 
-import {
-  LEGACY_VISUAL_TASK_TYPES,
-  LEGACY_QA_VISUAL_SCHEMA,
-} from "./qa-visual-legacy.ts";
-
 export const REPO = "didi-build/rehearsal";
 export const DEVELOPER_APP = "foreman-developer[bot]";
 export const RUNNER_APP = "foreman-runner";
@@ -49,15 +44,6 @@ export const MINUTE = 60_000;
 export const COUNCIL_SCHEMAS = readBotFiles().council.outputSchemas ?? {};
 /** Triage's answer schema, from its real bot file (contracts/bots/triage.yaml, M3.6). */
 export const TRIAGE_SCHEMAS = readBotFiles().triage.outputSchemas ?? {};
-/**
- * QA's visual answer schema (D-242) as QA's bot file gave it before D-550 took it out: only the
- * visual-run code that slice 6 removes reads it (./qa-visual-legacy.ts). QA's real bot file gives
- * no output schema.
- */
-export const QA_SCHEMAS = {
-  ...readBotFiles().qa.outputSchemas,
-  visual: LEGACY_QA_VISUAL_SCHEMA,
-};
 /** The Council's discussion table, from its real bot file (ADR 0119 slices 6a and 6c). */
 export const COUNCIL_DISCUSSION = readBotFiles().council.discussion;
 
@@ -65,7 +51,7 @@ const BOT: BotProfile = { runtime: "claude_code", botVersion: "v1" };
 const BOTS: Record<AgentRole, BotProfile> = {
   developer: BOT,
   designer: BOT,
-  qa: { ...BOT, outputSchemas: QA_SCHEMAS },
+  qa: BOT,
   council: {
     ...BOT,
     outputSchemas: COUNCIL_SCHEMAS,
@@ -104,11 +90,6 @@ export async function createReconcileFixture(
     prodRequiresApproval?: boolean;
     /** Where the project's product runs (D-441): Cloudflare unless given. */
     deployTarget?: DeployTargetName;
-    /**
-     * Task types that still allow QA's `qa:visual`, as before D-550, for the tests of the
-     * visual-run code that slice 6 removes (./qa-visual-legacy.ts). False unless given.
-     */
-    legacyVisual?: boolean;
   } = {},
 ) {
   const store = options.store ?? createMemoryStore();
@@ -133,7 +114,7 @@ export async function createReconcileFixture(
     runnerAppSlug: RUNNER_APP,
     limits: REHEARSAL_RUN_LIMITS,
     bots: BOTS,
-    taskTypes: options.legacyVisual ? LEGACY_VISUAL_TASK_TYPES : TEST_TASK_TYPES,
+    taskTypes: TEST_TASK_TYPES,
   };
 
   const projectId = nextId();

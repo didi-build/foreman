@@ -173,12 +173,6 @@ export interface KubernetesRunSpec {
    */
   lookupHosts?: string[];
   /**
-   * QA's visual comparison (task type `qa:visual`, D-242): it reads only the images in its task
-   * file, so it has no fetch step, no workspace and no GitHub token (least privilege, N-57). A
-   * handle kept before this field existed is a QA review.
-   */
-  visual?: true;
-  /**
    * QA's review with a browser (ADR 0119 slice 5b, D-476): the run gets a browser pod of its own,
    * started beside the agent with the site's zip, and the agent gets FOREMAN_BROWSER_URL. QA's
    * review (`qa:review`) only. No flow sets it yet (slice 5c).
@@ -305,13 +299,7 @@ export function checkRunSpec(spec: KubernetesRunSpec, limits: RunLimits): void {
   if (NEEDS_REPOSITORY.includes(spec.role) && !REPOSITORY.test(spec.repository ?? "")) {
     throw new Error(`a ${spec.role} run needs its repository as owner/name`);
   }
-  if (spec.visual !== undefined && (spec.role !== "qa" || spec.visual !== true)) {
-    throw new Error("only a QA run can be a visual comparison");
-  }
-  if (
-    spec.browser !== undefined &&
-    (spec.browser !== true || spec.role !== "qa" || spec.visual === true)
-  ) {
+  if (spec.browser !== undefined && (spec.browser !== true || spec.role !== "qa")) {
     // QA's review alone runs a browser (ADR 0119 slice 5b, D-476).
     throw new Error("only QA's review (qa:review) runs a browser");
   }
@@ -321,16 +309,10 @@ export function checkRunSpec(spec: KubernetesRunSpec, limits: RunLimits): void {
     if (!Number.isInteger(spec.prNumber) || (spec.prNumber ?? 0) < 1) {
       throw new Error("a QA run needs its pull request number");
     }
-    if (spec.visual) {
-      if (spec.fetchAllowedHosts !== undefined) {
-        throw new Error("a visual comparison run has no fetch step");
-      }
-    } else {
-      if (!spec.fetchAllowedHosts || spec.fetchAllowedHosts.length === 0) {
-        throw new Error("a QA run needs its fetch step's GitHub hosts");
-      }
-      parseAllowedHosts(spec.fetchAllowedHosts.join(","));
+    if (!spec.fetchAllowedHosts || spec.fetchAllowedHosts.length === 0) {
+      throw new Error("a QA run needs its fetch step's GitHub hosts");
     }
+    parseAllowedHosts(spec.fetchAllowedHosts.join(","));
   } else if (spec.fetchAllowedHosts !== undefined) {
     throw new Error("only a QA run has a fetch step");
   }
@@ -448,8 +430,7 @@ export function runSecrets(
     secret(names.stateTokenSecret, { token: credentials.stateApiToken }),
   ];
   if (Object.keys(models).length > 0) secrets.push(secret(names.modelSecret, models));
-  // QA's visual comparison reads no repository, so it holds no GitHub token (N-57).
-  const needsGitHub = NEEDS_REPOSITORY.includes(spec.role) && !hasNoFetch(spec);
+  const needsGitHub = NEEDS_REPOSITORY.includes(spec.role);
   if (needsGitHub !== Boolean(credentials.githubToken)) {
     throw new Error(
       needsGitHub
@@ -730,13 +711,9 @@ export function browserStage(
   return { policies: [browserPolicy, agentBrowserPolicy], job: job_, service };
 }
 
-/** Whether a QA run starts with its fetch step: its review does, its visual comparison does not. */
-export const hasFetchStep = (
-  spec: Pick<KubernetesRunSpec, "role" | "visual">,
-): boolean => spec.role === "qa" && spec.visual !== true;
-
-const hasNoFetch = (spec: Pick<KubernetesRunSpec, "role" | "visual">): boolean =>
-  spec.role === "qa" && spec.visual === true;
+/** Whether a run starts with its fetch step: QA's review does, no other run does. */
+export const hasFetchStep = (spec: Pick<KubernetesRunSpec, "role">): boolean =>
+  spec.role === "qa";
 
 /** QA's fetch stage: its own proxy that reaches GitHub only, and the fetch Job. */
 export function fetchStage(

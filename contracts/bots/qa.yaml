@@ -7,10 +7,10 @@
 # QA's verdict schema is not here: it is the state API's verdict contract (ADR 0112, P-04), kept
 # with the code that checks it (src/agent-images/claude-api/verdict.ts, src/api/routes.ts).
 #
-# The visual comparison (`qa:visual`, D-242, D-250) was a second QA task type. ADR 0120 slice 5b
-# (D-550) took it out, with its instructions and answer schema: the runner's screen lock checks
-# the approved screens pixel for pixel instead (src/core/screen-lock.ts). Its routing entry stays
-# in settings, unused.
+# QA's visual comparison (D-242, D-250) was a second QA task type. ADR 0120 slice 5b (D-550) took
+# it out, with its instructions and answer schema: the runner's screen lock checks the approved
+# screens pixel for pixel instead (src/core/screen-lock.ts). Slice 6a (D-551) removed its code,
+# and migration 0041 its routing entry.
 
 role: qa
 

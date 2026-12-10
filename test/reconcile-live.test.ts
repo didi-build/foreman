@@ -351,7 +351,6 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       role: "qa",
       prNumber: REVIEW_PR,
       headSha: HEAD,
-      taskType: null,
     });
     // A start that failed before it began does not count; a run that reached QA does, a run the
     // kill switch cancelled included, unless it failed or timed out (D-516, next test).
@@ -377,13 +376,11 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       role: "qa",
       prNumber: REVIEW_PR,
       headSha: HEAD,
-      taskType: null,
       failedRunIds: [failed.id],
     });
     const timedOut = await qaRan(f, node.id, "timeout");
     expect(await ready.qaCheck(node.id)).toMatchObject({
       due: true,
-      taskType: null,
       failedRunIds: [failed.id, timedOut.id],
     });
     // A run over its turn or dollar limit left no review either: it is named for its count,
@@ -391,7 +388,6 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
     const overBudget = await qaRan(f, node.id, "budget_exceeded");
     expect(await ready.qaCheck(node.id)).toMatchObject({
       due: true,
-      taskType: null,
       failedRunIds: [failed.id, timedOut.id, overBudget.id],
     });
     // The review that then passes counts, and nothing more is due on the head.
@@ -402,23 +398,6 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       { verdict: "pass", findings: [], evidenceIds: [] },
       { commitSha: HEAD, runId: review.id },
     );
-    expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
-  });
-
-  it("on the design track, starts no visual comparison once the review passed on the head: qa:visual left the contracts (D-550)", async () => {
-    const f = await createReconcileFixture();
-    const node = await inReview(f, { track: "design" });
-    const ready = createReadyRuns(f.deps);
-    const review = await qaRan(f, node.id);
-    // The review ran and its verdict is not a pass yet: nothing more.
-    expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
-    await f.evidence(
-      node.id,
-      "qa_verdict",
-      { verdict: "pass", findings: [], evidenceIds: [] },
-      { commitSha: HEAD, runId: review.id },
-    );
-    // The screen lock checks the approved screens instead (ADR 0120); QA's review is the one run.
     expect(await ready.qaCheck(node.id)).toMatchObject({ due: false, reason: "ran" });
   });
 
@@ -461,7 +440,7 @@ describe("QA's check on an item in review (unit: src/core/ready-runs.ts, N-80, O
       cause: "rate_limit",
     });
     f.advanceMinutes(31);
-    expect(await ready.qaCheck(queued.id)).toMatchObject({ due: true, taskType: null });
+    expect(await ready.qaCheck(queued.id)).toMatchObject({ due: true });
   });
 
   it("the pass plans QA's run on an item in review as the safety net, the same in dry run and live mode, with no move", async () => {

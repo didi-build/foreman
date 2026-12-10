@@ -581,7 +581,8 @@ export function createBuilderRuns(options: BuilderRunsOptions) {
       // D-252, ADR 0120: the screen lock found approved screens that changed on the head.
       const locked = screensChanged(evidence, null);
       if (locked) return locked;
-      // D-252: QA's visual run found the components differ from the approved option.
+      // D-252: QA's visual run found the components differ from the approved option. None has
+      // run since D-550, so only its old rows reach this.
       const visual = readVisualComparison(evidence.payload);
       if (!visual || visual.outcome !== "differs") return { kind: "not_recorded" };
       return {

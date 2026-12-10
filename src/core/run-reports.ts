@@ -40,10 +40,7 @@
 // counts: a merge waiting on a condition is not a failure.
 //
 // A `visual_comparison` that differs (D-252), today only the runner's screen lock, passes
-// `qa_failed_with_findings`, so QA's report takes QA's fail move like a fail verdict. QA's visual
-// runs (`qa:visual`) are gone from the contracts (ADR 0120 slice 5b, D-550): the code below that
-// handles a visual run that could not tell is no longer reached, and slice 6 removes it. The
-// guards no longer allow the escalation it asks for.
+// `qa_failed_with_findings`, so QA's report takes QA's fail move like a fail verdict.
 //
 // Option folders (D-259, widened by D-550): when QA's report finds the merge refused because the
 // PR still carries an option folder (`option_folders_removed`), `qa_failed_with_findings`
@@ -77,12 +74,7 @@ import { CANCEL_GUARD } from "./cancel.ts";
 import { createEscalations, type EscalationMove } from "./escalations.ts";
 import { createFailures, failureCountKey, type FailureCount } from "./failures.ts";
 import { REDO_GUARD } from "./guards/council.ts";
-import {
-  headCommit,
-  latest,
-  readCiRun,
-  readVisualComparison,
-} from "./guards/evidence.ts";
+import { headCommit, latest, readCiRun } from "./guards/evidence.ts";
 import type { DocsCarryOutcome } from "./docs-carry.ts";
 import type { StagingResult } from "./staging.ts";
 import { createMerges, MERGE_MOVE_GUARD } from "./merge.ts";
@@ -90,7 +82,6 @@ import { OPTIONS_GUARD } from "./option-capture.ts";
 import { DISPATCH_GUARD } from "./run-start.ts";
 import type { AgentRole, CounterKind, Evidence, Node, Run, Store } from "./store.ts";
 import { PUSHING_ROLES } from "./task-input.ts";
-import { VISUAL_TASK_TYPE } from "./visual-comparison.ts";
 
 export { MERGE_MOVE_GUARD };
 
@@ -158,10 +149,6 @@ export const NEEDS_DECISION_REASON_CHARS = 1000;
 /** The `ref` of the `agent_report` the runner records for a builder's stop: one per run. */
 export const needsDecisionRef = (runId: string): string =>
   `runner:needs_decision:run-${runId}`;
-
-/** The runner's reason on the escalation after a second `cannot_tell` on the head (D-252). */
-export const VISUAL_CANNOT_TELL_REASON =
-  "the visual comparison could not tell twice on the same head";
 
 /** The runner's own reason on the escalation move; the bot's words stay in its report. */
 export const NEEDS_DECISION_ESCALATION_REASON =
@@ -277,15 +264,6 @@ export function createRunReports(options: RunReportsOptions) {
     return (await store.listEvidence({ nodeId: node.id, kind: "agent_report" })).find(
       (e) => e.runId === run.id && e.ref === ref,
     );
-  }
-
-  /** Whether this run is a visual comparison whose recorded outcome is `cannot_tell` (D-252). */
-  async function couldNotTell(node: Node, run: Run): Promise<boolean> {
-    if (run.bot !== "qa" || run.taskType !== VISUAL_TASK_TYPE) return false;
-    const row = (
-      await store.listEvidence({ nodeId: node.id, kind: "visual_comparison" })
-    ).find((e) => e.runId === run.id);
-    return row ? readVisualComparison(row.payload)?.outcome === "cannot_tell" : false;
   }
 
   return {
@@ -533,19 +511,6 @@ export function createRunReports(options: RunReportsOptions) {
         };
         // Only a move the guards refused leaves room for the next one.
         if (result.outcome !== "rejected") break;
-      }
-      // D-252: a visual run that could not tell asks for the escalation. No visual run starts
-      // since D-550, and `escalation_trigger_met` no longer reads `cannot_tell`, so the guards
-      // refuse it and nothing is written. Slice 6 removes this branch.
-      if (
-        last?.requested &&
-        last.outcome === "rejected" &&
-        !last.escalation &&
-        (await couldNotTell(node, run))
-      ) {
-        const escalation = await escalate(node.id, trigger, VISUAL_CANNOT_TELL_REASON);
-        if (escalation && escalation.outcome !== "rejected")
-          last = { ...last, escalation };
       }
       // Every move the report triggers was refused by its guards: the done report failed (P-03).
       if (

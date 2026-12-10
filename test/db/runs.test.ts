@@ -365,8 +365,8 @@ describe.skipIf(!adminUrl)(
           serviceTierRequested: "flex",
           // 0026 has since moved QA, the Council and Triage (D-425), 0029 moved Triage back and
           // set QA independence to family (D-451, D-452), 0038 routed QA's visual comparison
-          // (D-525), 0039 moved the Designer (D-527) and 0040 Triage (D-531), each with the
-          // policy's version.
+          // (D-525), 0039 moved the Designer (D-527), 0040 Triage (D-531) and 0041 removed the
+          // visual route (D-551), each with the policy's version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
@@ -443,8 +443,9 @@ describe.skipIf(!adminUrl)(
           modelFamily: "deepseek",
           serviceTierRequested: "flex",
           // 0029 has since moved Triage back and set QA independence to family (D-451, D-452),
-          // 0038 routed QA's visual comparison (D-525), 0039 moved the Designer (D-527) and 0040
-          // Triage (D-531), each with the policy's version.
+          // 0038 routed QA's visual comparison (D-525), 0039 moved the Designer (D-527), 0040
+          // Triage (D-531) and 0041 removed the visual route (D-551), each with the policy's
+          // version.
           routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });

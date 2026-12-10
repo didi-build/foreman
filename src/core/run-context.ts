@@ -19,7 +19,7 @@
 // - `qa:review` (4,000). Earlier QA verdicts on this item (head commit, pass or fail, finding count
 //   and the findings' files), failed staging checks and deploys, and this item's active decisions.
 //   Never the builder's `agent_report` or `docs_note` (ADR 0112): the gather does not read them.
-// - `qa:visual`, the Council's task types and the close runs: no section.
+// - The Council's task types and the close runs: no section.
 //
 // D-468: a run reads its project's decisions of all five kinds, word for word but cut, and never
 // a decision's `scope` (an approval's page link and approvers). The runner reads a scope only to

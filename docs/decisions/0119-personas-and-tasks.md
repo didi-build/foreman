@@ -46,7 +46,7 @@ The bots now run on cheaper open models (D-421, D-425), and Didi's rule is to im
    | `developer:code`, `developer:infra` | The Developer. `developer:infra` moves to the Platform engineer once that persona exists |
    | `designer`                          | The Designer, who also carries the Developer's code standards for the code it writes     |
    | `qa:review`                         | Quality. It reviews UI-only changes too, as today                                        |
-   | `qa:visual`                         | Quality, with the Designer's craft standards                                             |
+   | `qa:visual`                         | Quality, with the Designer's craft standards. Gone since D-550; its code since D-551     |
    | `council`, `council:visual`         | The Council discussion (point 9)                                                         |
    | `developer:close`, `designer:close` | None. No model runs (D-318)                                                              |
    | Later: the planning chat            | Led by Product (ADR 0116)                                                                |

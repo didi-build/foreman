@@ -47,7 +47,6 @@ import {
   TEST_TASK_TYPES,
 } from "../../src/core/routing-testing.ts";
 import type { AgentRole, Json } from "../../src/core/store.ts";
-import { LEGACY_QA_VISUAL_SCHEMA } from "../qa-visual-legacy.ts";
 import { appTokensWithoutKeys } from "./flow-fixture.ts";
 
 const BOTS = readBotFiles();
@@ -223,24 +222,6 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
     });
   });
 
-  it("refuses a qa:visual task, before any token is minted: QA's bot file no longer allows it (D-550)", async () => {
-    const { tasks, secretsRead, minted } = source();
-    const start = startFor("qa", { outputSchema: LEGACY_QA_VISUAL_SCHEMA });
-    (start.run as { taskType: string }).taskType = "qa:visual";
-    start.evidenceIds = [];
-    start.images = [
-      { label: "Image 1: the approved option", png: new Uint8Array([137, 80, 78, 71]) },
-      { label: "Image 2: the built component", png: new Uint8Array([137, 80, 78, 72]) },
-    ];
-    await expect(tasks.taskFor(start)).rejects.toThrow(
-      "the qa bot file does not allow task type qa:visual",
-    );
-    expect(secretsRead).toEqual([]);
-    expect(minted).toEqual([]);
-    expect(BOTS.qa.outputSchemas).toBeUndefined();
-    expect(BOTS.qa.runInstructions).not.toHaveProperty("qa:visual");
-  });
-
   it("builds the Council's visual call task: its draft instructions, its schema and the option screenshots, no token (D-270)", async () => {
     const { tasks, minted } = source();
     const start = startFor("council", {
@@ -253,7 +234,6 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
     ];
     const task = (await tasks.taskFor(start)) as KubernetesAgentTask;
     const { file, spec, credentials } = acceptedByRuntime("council", task);
-    expect(spec.visual).toBeUndefined();
     expect(credentials.githubToken).toBeUndefined();
     expect(minted).toEqual([]);
     // The visual call is a discussion too: the Designer and Quality, then Product (D-463).
@@ -281,7 +261,7 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
     const other = startFor("council", { outputSchema: COUNCIL_SCHEMA });
     other.images = [{ label: "Image 1: option a", png: new Uint8Array([1]) }];
     await expect(tasks.taskFor(other)).rejects.toThrow(
-      "only a visual comparison or visual call run carries images",
+      "only the Council's visual call carries images",
     );
   });
 
@@ -289,7 +269,6 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
     const { tasks, minted } = source();
     const task = (await tasks.taskFor(startFor("qa"))) as KubernetesAgentTask;
     const { spec, credentials } = acceptedByRuntime("qa", task);
-    expect(spec.visual).toBeUndefined();
     expect(spec.fetchAllowedHosts).toEqual(BOTS.qa.fetchAllowedHosts);
     expect(credentials.githubToken).toBe(GITHUB_TOKEN);
     expect(minted).toMatchObject([{ role: "qa", access: "read" }]);
@@ -593,7 +572,7 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
       expect(plain).not.toHaveProperty("site");
     });
 
-    it("refuses a site for a bot file that declares no browser, for qa:visual and for any other role, before any token is minted", async () => {
+    it("refuses a site for a bot file that declares no browser and for any other role, before any token is minted", async () => {
       // QA's bot file declares the browser since slice 5e; one without it refuses a site.
       const qaWithout = { ...BOTS.qa };
       delete qaWithout.browser;
@@ -603,15 +582,6 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
       ).rejects.toThrow("the qa bot file declares no browser");
       expect(undeclared.minted).toEqual([]);
       const { tasks, minted } = source({ bots: declared });
-      const visual = startFor("qa", { outputSchema: BOTS.qa.outputSchemas?.visual });
-      (visual.run as { taskType: string }).taskType = "qa:visual";
-      visual.evidenceIds = [];
-      visual.images = [
-        { label: "Image 1: the approved option", png: new Uint8Array([1]) },
-      ];
-      await expect(tasks.taskFor({ ...visual, site: SITE })).rejects.toThrow(
-        "only QA's review (qa:review) runs a browser",
-      );
       for (const role of ["developer", "triage"] as const) {
         await expect(
           tasks.taskFor({ ...startFor(role), site: SITE }),
@@ -744,9 +714,6 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
       const role = Object.entries(TEST_TASK_TYPES.roles).find(([, types]) =>
         types.allowed.includes(taskType),
       )?.[0] as AgentRole | undefined;
-      // The seeded `qa:visual` route stays in the settings, unused, since D-550 took the task
-      // type out of the contracts; no role allows it.
-      if (!role && taskType === "qa:visual") continue;
       if (!role) throw new Error(`no role allows ${taskType}`);
       const listed = BOTS[role].providers.map((provider) => provider.name);
       for (const { provider } of routing.candidates) {

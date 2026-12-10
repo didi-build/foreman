@@ -44,9 +44,9 @@ export interface KubernetesBotFile {
   docsLookupHosts?: string[];
   /** CONNECT hosts for the agent's proxy. Empty for QA, Council and Triage. */
   allowedHosts: string[];
-  /** QA's review only; the visual comparison has no fetch step. */
+  /** QA's review only. */
   fetchAllowedHosts?: string[];
-  /** Council and Triage, and QA's visual comparison. */
+  /** Council and Triage. */
   outputSchema?: Record<string, unknown>;
 }
 
@@ -77,14 +77,7 @@ export interface KubernetesTaskParts {
   evidenceIds?: string[];
   /** Designer, once Didi approved an option: its folder, for the wrapper (D-515). */
   approvedOptionFolder?: string;
-  /** Designer, with the folder: the commit its approval captured, for the wrapper (D-523). */
-  approvedOptionCommit?: string;
-  /** Designer, in a spec step: the wrapper saves only the work under design/ (D-535). */
-  specStep?: true;
-  /**
-   * QA's visual comparison: the image pairs, in order (D-242). The Council's visual call: the
-   * option screenshots (D-270).
-   */
+  /** The Council's visual call: the option screenshots (D-270). */
   images?: TaskImage[];
   /**
    * QA's review only: the site the runner read and checked for the head (ADR 0119 slices 5a and
@@ -99,8 +92,7 @@ export interface KubernetesTaskParts {
   discussion?: TaskDiscussion;
   stateApiToken: string;
   /**
-   * Developer and Designer: the agent pod. QA's review: the fetch pod. QA's visual comparison,
-   * Council and Triage: none.
+   * Developer and Designer: the agent pod. QA's review: the fetch pod. Council and Triage: none.
    */
   githubToken?: string;
   /** Model credential values by secret path. Only the route's provider's is passed on. */
@@ -139,8 +131,8 @@ export function buildKubernetesTask(parts: KubernetesTaskParts): KubernetesAgent
     input: parts.input,
   };
   if (bot.allowedTools !== undefined) task.allowedTools = [...bot.allowedTools];
-  // A close run starts no model (D-318), and QA's visual comparison reads only its images, so
-  // neither gets the context tools.
+  // A close run starts no model (D-318), and a run with images reads only them, so neither gets
+  // the context tools.
   if (
     bot.contextTools !== undefined &&
     !isCloseTaskType(run.taskType) &&
@@ -166,24 +158,16 @@ export function buildKubernetesTask(parts: KubernetesTaskParts): KubernetesAgent
     task.branch = runBranch(run.nodeId);
     // The close-only run of a cancelled item's pull request starts no model (D-318).
     if (isCloseTaskType(run.taskType)) task.mode = CLOSE_MODE;
-    // The wrapper removes the other option folders beside the approved one (D-515), puts the
-    // approved one back as it was at its capture commit (D-523), and saves only the spec step's
-    // work under design/ (D-535).
-    else if (role === "designer") {
-      if (parts.approvedOptionFolder !== undefined) {
-        task.approvedOptionFolder = parts.approvedOptionFolder;
-        if (parts.approvedOptionCommit !== undefined) {
-          task.approvedOptionCommit = parts.approvedOptionCommit;
-        }
-      }
-      if (parts.specStep === true) task.specStep = true;
+    // The wrapper removes the other option folders beside the approved one (D-515).
+    else if (role === "designer" && parts.approvedOptionFolder !== undefined) {
+      task.approvedOptionFolder = parts.approvedOptionFolder;
     }
   }
   if (role === "qa") {
     task.nodeId = run.nodeId ?? "";
     task.evidenceIds = [...(parts.evidenceIds ?? [])];
-    if (parts.images !== undefined) task.images = parts.images.map((i) => ({ ...i }));
-  } else if (role === "council") {
+  }
+  if (role === "council") {
     // The Council's call on a visual approval reads the option screenshots (D-270). It has no
     // fetch step, workspace or token in any case.
     if (parts.images !== undefined) task.images = parts.images.map((i) => ({ ...i }));
@@ -199,12 +183,10 @@ export function buildKubernetesTask(parts: KubernetesTaskParts): KubernetesAgent
       maxPullIns: parts.discussion.maxPullIns,
     };
   }
-  // QA's review alone runs a browser (D-476): never the visual comparison or another role.
+  // QA's review alone runs a browser (D-476).
   const browser = parts.site !== undefined;
   if (browser) {
-    if (role !== "qa" || parts.images !== undefined) {
-      throw new Error("only QA's review (qa:review) runs a browser");
-    }
+    if (role !== "qa") throw new Error("only QA's review (qa:review) runs a browser");
     task.browser = true;
   }
 
@@ -219,11 +201,8 @@ export function buildKubernetesTask(parts: KubernetesTaskParts): KubernetesAgent
       ? {
           headSha: run.headSha ?? undefined,
           prNumber: run.prNumber ?? undefined,
-          // The visual comparison reads only its images: no fetch step and no GitHub token
-          // (least privilege, N-57). The review fetches the PR's tree.
-          ...(parts.images !== undefined
-            ? { visual: true as const }
-            : { fetchAllowedHosts: [...(bot.fetchAllowedHosts ?? [])] }),
+          // The review fetches the PR's tree.
+          fetchAllowedHosts: [...(bot.fetchAllowedHosts ?? [])],
           ...(browser ? { browser: true as const } : {}),
         }
       : {}),

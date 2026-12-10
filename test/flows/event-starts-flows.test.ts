@@ -1,11 +1,10 @@
-// Seam: the flows that start work on the event in D-329 slice 4 (O-104), with fake adapters on
-// the memory store and the real contracts and guards. The called advance flow takes the reconcile
-// pass's own step 4 for one item: once, never under a switch, and once between it and a pass at
-// the same time. The run-end flow starts QA's run when a builder's report moves the item into
-// review (N-80), the visual comparison once QA's review passed on a design item, and the first
-// runs of the project's ready items a run's freed slot lets start (N-81). The reconcile flow's
-// dispatch step starts QA on an item in review that has none, as the safety net. What the receiver
-// decides is in test/github-receiver-starts.test.ts. Fake data only.
+// Seam: the flows that start work on the event in D-329 slice 4 (O-104), with fake adapters on the
+// memory store and the real contracts and guards. The called advance flow takes the reconcile
+// pass's own step 4 for one item: once, never under a switch, and once between it and a pass at the
+// same time. The run-end flow starts QA's run when a builder's report moves the item into review
+// (N-80), and the first runs of the project's ready items a run's freed slot lets start (N-81). The
+// reconcile flow's dispatch step starts QA on an item in review that has none, as the safety net.
+// What the receiver decides is in test/github-receiver-starts.test.ts. Fake data only.
 import { describe, expect, it } from "vitest";
 
 import { run as advanceItem } from "../../flows/advance-item.ts";
@@ -14,14 +13,8 @@ import { startQaRuns } from "../../flows/lib/ready-runs.ts";
 import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import { run as recordRunEnd } from "../../flows/record-run-end.ts";
 import type { AgentRunResult } from "../../src/adapters/agent-runtime/runtime.ts";
-import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
-import {
-  FIRST_OUTPUT_TOKEN_NEEDS,
-  FIRST_ROUTING_POLICY,
-} from "../../src/core/routing-testing.ts";
 import type { Node } from "../../src/core/store.ts";
 import { HEAD } from "../reconcile-fixture.ts";
-import { setupVisual } from "../visual-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
 
 const RESULT: AgentRunResult = {
@@ -178,7 +171,6 @@ describe("QA's run on the done report (flow: run-end, N-80, O-104)", () => {
           nodeId: node.id,
           prNumber: 7,
           headSha: HEAD,
-          taskType: null,
           result: { outcome: "started" },
         },
       ],
@@ -213,43 +205,6 @@ describe("QA's run on the done report (flow: run-end, N-80, O-104)", () => {
       await startQaRuns(f.deps, [building.id, review.id, review.id]),
     ).toMatchObject([{ nodeId: review.id, result: { outcome: "started" } }]);
     expect(f.runtime.started).toHaveLength(1);
-  });
-
-  it("on a design item, QA's passing review starts no visual comparison: qa:visual left the contracts (D-550)", async () => {
-    const f = await live();
-    // Even with a `qa:visual` route in the settings, the test's own (D-249).
-    const policy = structuredClone(FIRST_ROUTING_POLICY) as {
-      taskTypes: Record<string, unknown>;
-    };
-    policy.taskTypes["qa:visual"] = policy.taskTypes["qa:review"];
-    await f.setting(ROUTING_SETTINGS.policy, policy as never);
-    await f.setting(ROUTING_SETTINGS.outputNeeds, {
-      ...FIRST_OUTPUT_TOKEN_NEEDS,
-      "qa:visual": 16000,
-    });
-    const v = await setupVisual(f, f.screenshots, f.repoFolders);
-    const [review] = await startQaRuns(f.deps, [v.nodeId]);
-    expect(review).toMatchObject({ taskType: null, result: { outcome: "started" } });
-    const reviewRun = f.tasksFor.at(-1)?.run;
-    if (reviewRun?.bot !== "qa") throw new Error("no review run");
-    await f.evidence(
-      v.nodeId,
-      "qa_verdict",
-      { verdict: "pass", findings: [], evidenceIds: [] },
-      { commitSha: HEAD, runId: reviewRun.id },
-    );
-    f.runtime.status.set(reviewRun.id, { state: "finished", result: RESULT });
-
-    const ended = await recordRunEnd(f.deps, { runId: reviewRun.id });
-    expect(ended).toMatchObject({ outcome: "recorded" });
-    expect(ended.outcome === "recorded" ? (ended.qaRuns ?? []) : []).toEqual([]);
-    // The merge waits for the screen lock's record on the head instead (ADR 0120).
-    expect((await f.store.getNode(v.nodeId))?.state).toBe("in_qa_review");
-    expect(f.tasksFor.map((t) => t.run.taskType)).not.toContain("qa:visual");
-    const qa = (await f.store.listRuns({ nodeId: v.nodeId })).filter(
-      (r) => r.bot === "qa",
-    );
-    expect(qa.map((r) => r.id)).toEqual([reviewRun.id]);
   });
 
   it("the reconcile flow's dispatch step starts QA on an item in review that has none, once (the safety net)", async () => {

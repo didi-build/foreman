@@ -8,7 +8,6 @@ import {
   onCommit,
   readAgentReport,
   readQaVerdict,
-  readVisualComparison,
   result,
 } from "./evidence.ts";
 import { failedVisualComparison, optionFoldersLeft } from "./review.ts";
@@ -73,38 +72,12 @@ async function cappedFailedRound(
 }
 
 /**
- * How many `cannot_tell` visual comparisons on one head allowed QA's visual run on it (D-252).
- * `escalation_trigger_met` no longer reads them (ADR 0120, D-550); only the visual run's planner
- * does, until slice 6 removes it.
- */
-export const VISUAL_CANNOT_TELL_ATTEMPTS = 2;
-
-/**
- * The `visual_comparison` rows on the head, recorded in the current state, that say
- * `cannot_tell` (D-252). Read only by the visual run's planner, which nothing schedules since
- * `qa:visual` left the contracts (ADR 0120, D-550).
- */
-export async function visualCannotTellOnHead(
-  ctx: GuardContext,
-): Promise<{ headSha: string | null; ids: string[] }> {
-  const head = await headCommit(ctx);
-  if (!head || ctx.node.track !== "design") return { headSha: null, ids: [] };
-  const rows = (await onCommit(ctx, "visual_comparison", head.sha)).filter(
-    (e) =>
-      sinceState(ctx, e.recordedAt) &&
-      readVisualComparison(e.payload)?.outcome === "cannot_tell",
-  );
-  return { headSha: head.sha, ids: rows.map((e) => e.id) };
-}
-
-/**
  * The failure counter or the QA round count reached its limit, QA failed the round that reaches
  * the cap in the current state (a fail verdict, a visual comparison or screen lock that differs,
  * or a QA report on a PR that still carries option folders), a run ended over budget in the
  * current state (D-518), the staging check ended without a result on its first try and its one
  * re-dispatch in the current state (M3.4), or a bot asked to escalate with a written reason in
- * the current state. A visual comparison that could not tell no longer escalates (ADR 0120,
- * D-550): the screen lock has no such answer.
+ * the current state.
  */
 export async function escalationTriggerMet(ctx: GuardContext): Promise<GuardCheck> {
   const reasons: string[] = [];

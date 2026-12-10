@@ -226,18 +226,10 @@ describe("task file (unit: the same rules as the runner)", () => {
       );
     });
 
-    it("refuses them on a Council task, a QA task with images and a close run", () => {
+    it("refuses them on a Council task and a close run", () => {
       expect(() =>
         parse("council", { ...triage, instructions: "Decide.", contextTools: ALL }),
       ).toThrow(/^a council run has no context tools$/);
-      expect(() =>
-        parse("qa", {
-          ...qaTask,
-          outputSchema: schema,
-          images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-          contextTools: ["search_decisions"],
-        }),
-      ).toThrow(/^a qa task with images has no context tools$/);
       expect(() =>
         parse("developer", {
           ...builder,
@@ -315,7 +307,7 @@ describe("task file (unit: the same rules as the runner)", () => {
       );
     });
 
-    it("refuses them on a Council task, a QA task with images and a close run", () => {
+    it("refuses them on a Council task and a close run", () => {
       expect(() =>
         parse("council", {
           ...triage,
@@ -323,14 +315,6 @@ describe("task file (unit: the same rules as the runner)", () => {
           docsLookupHosts: HOSTS,
         }),
       ).toThrow(/^a council run has no docs lookup$/);
-      expect(() =>
-        parse("qa", {
-          ...qaTask,
-          outputSchema: schema,
-          images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-          docsLookupHosts: HOSTS,
-        }),
-      ).toThrow(/^a qa task with images has no docs lookup$/);
       expect(() =>
         parse("developer", {
           ...builder,
@@ -372,16 +356,8 @@ describe("task file (unit: the same rules as the runner)", () => {
       expect(parse("qa", qaTask)).not.toHaveProperty("browser");
     });
 
-    it("is refused on QA's visual comparison, the Council, Triage, the Developer and the Designer, and as any value but true", () => {
+    it("is refused on the Council, Triage, the Developer and the Designer, and as any value but true", () => {
       const refused = /^only QA's review \(qa:review\) has a browser$/;
-      expect(() =>
-        parse("qa", {
-          ...qaTask,
-          outputSchema: schema,
-          images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-          browser: true,
-        }),
-      ).toThrow(refused);
       for (const role of ["council", "triage"] as const) {
         expect(() => parse(role, { ...structured, browser: true })).toThrow(refused);
       }

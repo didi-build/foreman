@@ -179,14 +179,29 @@ export const DESIGNER_MINIMAX_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0040 leaves it (D-531): Triage moves to Kimi K2.6 on DeepInfra
- * Flex; every other entry is as 0039 left it. This is what a migrated store holds, so the tests
- * seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * Flex; every other entry is as 0039 left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const TRIAGE_KIMI_ROUTING_POLICY = {
   ...DESIGNER_MINIMAX_ROUTING_POLICY,
   version: "2026-12-07.1",
   taskTypes: {
     ...DESIGNER_MINIMAX_ROUTING_POLICY.taskTypes,
+    triage: deepInfraFlex(KIMI),
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0041 leaves it (D-551): the entry 0038 added for QA's visual
+ * comparison is removed, since ADR 0120 slice 6a removed that run; every other entry is as 0040
+ * left it. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...TRIAGE_KIMI_ROUTING_POLICY,
+  version: "2026-12-10.1",
+  taskTypes: {
+    ...TRIAGE_SONNET_ROUTING_POLICY.taskTypes,
+    designer: deepInfraFlex(MINIMAX),
     triage: deepInfraFlex(KIMI),
   },
 } satisfies Json;
@@ -401,17 +416,25 @@ export const CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS = {
 
 /**
  * The output needs as migration 0038 leaves them (D-525): QA's visual comparison needs 16000
- * tokens, below Nemotron's cap of 16,384. This is what a migrated store holds, so the tests seed
- * it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * tokens, below Nemotron's cap of 16,384.
  */
-export const SEEDED_OUTPUT_TOKEN_NEEDS = {
+export const QA_VISUAL_OUTPUT_TOKEN_NEEDS = {
   ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
   "qa:visual": 16000,
 } satisfies Json;
 
 /**
- * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029, 0038 and
- * 0039 leave them.
+ * The output needs as migration 0041 leaves them (D-551): the need 0038 added for QA's visual
+ * comparison is removed, so they are as 0019 left them. This is what a migrated store holds, so
+ * the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_OUTPUT_TOKEN_NEEDS = {
+  ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+} satisfies Json;
+
+/**
+ * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029, 0038,
+ * 0039, 0040 and 0041 leave them.
  */
 export async function seedRoutingSettings(store: StoreOps, at: Date): Promise<void> {
   for (const [key, value] of [

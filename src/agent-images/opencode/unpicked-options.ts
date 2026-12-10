@@ -27,8 +27,8 @@
 //    message below, and pushed. A project's husky hook does not run for this commit (`HUSKY=0`).
 //    The approved folder is kept when it is still at the head; a run that moved it away (ADR
 //    0120's Finishing design moves its screens to `screens/<feature>/`) still has the others
-//    removed, and the removal never brings it back. On the spec and build steps the approved
-//    folder stays in place, so it is at both the start and the head (D-547).
+//    removed, and the removal never brings it back. Until a run moves it, the approved folder
+//    stays in place, so it is at both the start and the head (D-547).
 //
 // Every step runs with fixed arguments and no shell. Nothing here fails the run: a step that cannot
 // run is reported by name, and the merge's own guard still refuses a pull request that keeps an

@@ -207,7 +207,7 @@ export const isPersonaId = (value: unknown): value is PersonaId =>
 /** The persona a task type runs with (D-458), and another persona's craft standards it also holds. */
 export interface TaskPersona {
   persona: PersonaId;
-  /** The Designer holds the Developer's standards for its code; `qa:visual` the Designer's. */
+  /** The Designer holds the Developer's standards for its code. */
   withCraftStandardsOf?: PersonaId;
 }
 

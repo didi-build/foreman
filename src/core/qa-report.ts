@@ -13,8 +13,7 @@
 // item's review verdicts), each finding with its file and lines, and the out-of-scope findings
 // the runner gives the Council as ideas. QA's words are data from a model, so before they reach
 // GitHub each is cut to a fixed length, its control characters become spaces, `<` is escaped so it
-// cannot open HTML, and `@` is followed by a zero-width space so it cannot mention anyone. The
-// visual comparison run (`qa:visual`) posts nothing here.
+// cannot open HTML, and `@` is followed by a zero-width space so it cannot mention anyone.
 //
 // Posted once: the run-end flow calls this only when it records the run's end, which the store
 // does once. A post GitHub refuses is reported in the flow's result and never retried, since
@@ -22,7 +21,6 @@
 import { OUT_OF_SCOPE_FINDINGS } from "./out-of-scope-findings.ts";
 import { latest, readCiRun, readQaVerdict } from "./guards/evidence.ts";
 import type { Store } from "./store.ts";
-import { VISUAL_TASK_TYPE } from "./visual-comparison.ts";
 
 /** The check run's name on the pull request. */
 export const QA_CHECK_NAME = "QA";
@@ -185,7 +183,7 @@ export function createQaReports(deps: QaReportDeps) {
     /** Posts the verdict a QA review run recorded, as a check run and a comment, or says why not. */
     async publish(runId: string): Promise<QaReportStep> {
       const run = await store.getRun(runId);
-      if (!run?.nodeId || run.bot !== "qa" || run.taskType === VISUAL_TASK_TYPE) {
+      if (!run?.nodeId || run.bot !== "qa") {
         return { runId, step: "skipped", reason: "not_a_review" };
       }
       const verdicts = await store.listEvidence({

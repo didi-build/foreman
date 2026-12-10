@@ -31,10 +31,9 @@
 // takes the moves out of a non-escalated state that requires a blocked reason (Blocked);
 // dispatch takes the moves guarded by `agent_ready_not_on_hold`, the guard that says a node is
 // ready for an agent, decided by the first-run check the flows also use (./ready-runs.ts), plans
-// with no move QA's run on an item in review whose head QA has not run on (the review, then on
-// the design track the visual comparison), decided by QA's check in the same module (N-80,
-// O-104), and plans with no move the builder run of an item a fail move sent back
-// (src/core/builder-runs.ts); advance from evidence takes the moves guarded by
+// with no move QA's run on an item in review whose head QA has not run on (its review), decided by
+// QA's check in the same module (N-80, O-104), and plans with no move the builder run of an item a
+// fail move sent back (src/core/builder-runs.ts); advance from evidence takes the moves guarded by
 // `ci_green_on_head`, the evidence section 2.5 step 4 names, except the moves on which the runner
 // merges (guard `qa_verdict_independent_on_head`): those need the merge, so the merge step plans
 // them through src/core/merge.ts, which also records GitHub's mergeable state as a fact. Which
@@ -117,8 +116,7 @@ export interface BotProfile {
   /** Recorded as the run's `bot_version`: the bot file's content hash. */
   botVersion: string;
   /**
-   * The Council: the output schema of each question kind (D-228). QA: its visual answer (D-242).
-   * Triage: its answer (M3.6).
+   * The Council: the output schema of each question kind (D-228). Triage: its answer (M3.6).
    */
   outputSchemas?: Readonly<Record<string, OutputSchema>>;
   /**
@@ -454,8 +452,8 @@ function createPlanner(deps: ReconcileDeps, live: boolean) {
 
   /**
    * Admission for a run of `role` on the node, read only. A QA run names its pull request and
-   * head commit: `qa` when the caller read them (QA's run in review, with its task type), else
-   * the newest `ci_run` (`qaHeadOf`).
+   * head commit: `qa` when the caller read them (QA's run in review), else the newest `ci_run`
+   * (`qaHeadOf`).
    */
   async function planDispatch(
     node: Node,
@@ -463,7 +461,6 @@ function createPlanner(deps: ReconcileDeps, live: boolean) {
     qa?: {
       prNumber: number;
       headSha: string;
-      taskType: string | null;
       failedRunIds?: string[];
     },
   ): Promise<DispatchPlan> {
@@ -480,7 +477,6 @@ function createPlanner(deps: ReconcileDeps, live: boolean) {
       if (!head) return { ...plan, outcome: "no_head" };
       request.prNumber = head.prNumber;
       request.headSha = head.headSha;
-      if (qa?.taskType) request.taskType = qa.taskType;
     }
     const result = await runs.planDispatch(request, planned);
     if (!result.admitted) return { ...plan, outcome: "refused", reason: result.reason };

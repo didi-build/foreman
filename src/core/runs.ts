@@ -93,8 +93,8 @@ export interface DispatchRequest {
   questionTopic?: string | null;
   /**
    * A task type other than the role's default, which the role's bot file must allow (ADR 0114
-   * section 1). Only QA's visual comparison asks for one, `qa:visual` (D-242), and the Council's
-   * call on a visual approval, `council:visual`, which goes with its question's topic (D-270).
+   * section 1). The close-only run asks for its role's close task type (D-318), and the Council's
+   * call on a visual approval for `council:visual`, which goes with its question's topic (D-270).
    */
   taskType?: string | null;
 }

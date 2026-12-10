@@ -40,10 +40,6 @@ describe("task types (unit, ADR 0114 section 1)", () => {
     expect(taskTypeFor(TEST_TASK_TYPES, "council", "council:visual")).toBe(
       "council:visual",
     );
-    // QA's visual comparison left with ADR 0120 slice 5b (D-550).
-    expect(() => taskTypeFor(TEST_TASK_TYPES, "qa", "qa:visual")).toThrow(
-      "does not allow the requested task type",
-    );
     expect(taskTypeFor(TEST_TASK_TYPES, "designer", "designer:close")).toBe(
       "designer:close",
     );
@@ -51,7 +47,7 @@ describe("task types (unit, ADR 0114 section 1)", () => {
       "does not allow the requested task type",
     );
     expect(taskTypeFor(TEST_TASK_TYPES, "qa", null)).toBe("qa:review");
-    expect(() => taskTypeFor(TEST_TASK_TYPES, "developer", "qa:visual")).toThrow(
+    expect(() => taskTypeFor(TEST_TASK_TYPES, "developer", "qa:review")).toThrow(
       "does not allow the requested task type",
     );
   });

@@ -109,7 +109,6 @@ import {
 import { createGitHubWriteHttp } from "../../src/adapters/github/write-http.ts";
 import { createPublicNames } from "../../src/adapters/dns/public-names.ts";
 import { createGitHubScreenshotBundles } from "../../src/adapters/screenshots/github-artifacts.ts";
-import { createGitHubRepoFolders } from "../../src/adapters/screenshots/github-folders.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { databasePoolConfig } from "../../src/adapters/store-postgres/tls.ts";
 import type { AddOnlyApplies } from "../../src/core/add-only-applies.ts";
@@ -146,7 +145,6 @@ import type { RunCapacityLimits } from "../../src/core/runs.ts";
 import { validateTaskTypes } from "../../src/core/task-types.ts";
 import type { Node, Project, Run } from "../../src/core/store.ts";
 import type {
-  RepoFolders,
   ScreenshotBundles,
   VisualImage,
 } from "../../src/core/visual-comparison.ts";
@@ -180,23 +178,13 @@ export interface RunToStart {
    * other option folders before the pull request (D-515).
    */
   approvedOptionFolder?: string;
-  /**
-   * Designer, with the folder: the commit Didi's approval captured the option at, from the same
-   * record. The task file carries it so the wrapper puts the folder back as it was then (D-523).
-   */
-  approvedOptionCommit?: string;
-  /**
-   * Designer, when the item is in a spec step (Writing spec, from the contracts). The task file
-   * carries it so the wrapper saves only the run's work under design/ (D-535).
-   */
-  specStep?: true;
   /** The Flex capacity bounds from the settings (ADR 0114 section 9). */
   capacity: RunCapacityLimits;
   stateApiToken: string;
   /**
    * Council: the output schema of its question's kind, from the Council's bot file
-   * (src/core/council.ts, D-228). QA's visual comparison: its answer schema (D-242). The task
-   * file carries it, and the runner checks the answer against the same schema when the run ends.
+   * (src/core/council.ts, D-228). The task file carries it, and the runner checks the answer
+   * against the same schema when the run ends.
    */
   outputSchema?: Record<string, unknown>;
   /**
@@ -204,7 +192,7 @@ export interface RunToStart {
    * limit (src/core/council.ts `taskFor`, ADR 0119 slice 6e). The task file carries it.
    */
   discussion?: QuestionDiscussion;
-  /** QA's visual comparison: the image pairs, in order, as PNG bytes (D-242, D-250). */
+  /** The Council's call on a visual approval: the option screenshots, as PNG bytes (D-270). */
   images?: VisualImage[];
   /**
    * QA's review, when its bot file declares the browser and the runner's check of the head gave a
@@ -266,15 +254,11 @@ export interface FlowDeps extends ReconcileDeps {
   shortLivedVariables: ShortLivedVariables;
   tasks: TaskSource;
   /**
-   * CI's screenshot bundles for the visual comparison (D-242), read as workflow artifacts with the
-   * runner App's `actions: read` token (D-267, O-125).
+   * CI's screenshot bundles for option capture, the screen lock and the Council's visual call
+   * (D-242, ADR 0120), read as workflow artifacts with the runner App's `actions: read` token
+   * (D-267, O-125).
    */
   screenshots: ScreenshotBundles;
-  /**
-   * The approved option's folder at a commit, for the visual comparison's integrity check (D-281),
-   * read with the runner App's `contents: read` token (D-267, O-125).
-   */
-  repoFolders: RepoFolders;
   /**
    * The repo map per commit for Triage (D-251), built in its own short-lived Job in the project's
    * agent namespace, whose only network is GitHub and which holds only the runner App's
@@ -605,11 +589,6 @@ export function runnerQaSites(tokens: RunnerAppTokens): QaSites {
   return createGitHubQaSites({ tokens, http: createGitHubHttp() });
 }
 
-/** A folder's git tree id at a commit (D-281, D-267). */
-export function runnerRepoFolders(tokens: RunnerAppTokens): RepoFolders {
-  return createGitHubRepoFolders({ tokens, http: createGitHubHttp() });
-}
-
 /**
  * The repo map from the code at a commit, built in its own Job (D-251, D-267, D-275 (2)). The
  * token is minted before the cluster is read.
@@ -839,7 +818,6 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
     clusterReleases: runnerClusterReleases(apps.runner),
     shortLivedVariables: windmillShortLivedVariables(),
     screenshots: runnerScreenshotBundles(apps.runner),
-    repoFolders: runnerRepoFolders(apps.runner),
     repoMaps: runnerRepoMaps(clusterParts, apps.runner),
     qaSites: runnerQaSites(apps.runner),
     qaReports: createGitHubQaReports({
