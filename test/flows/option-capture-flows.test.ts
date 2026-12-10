@@ -6,11 +6,11 @@
 // reconcile flow's capture pass (the safety net) captures later and asks for the same report's
 // move again, once. A refusal the Designer caused counts one failure once per head and starts the
 // fix round with the refusal's fixed text in its input (O-89); a public repository's request
-// carries the link to CI's run (D-348, O-108). ADR 0120 slice 3: with option screens in CI's
-// `screens` bundle, the run-end flow and the option capture flow record one screenshot per option,
-// screen and render with the fingerprint the runner computes with the repository's PNG reader, and
-// screens in other than 2 options are the Designer's refusal, which starts the fix round.
-// Synthetic images only.
+// carries the link to CI's run (D-348, O-108). ADR 0120 slice 3 and D-552: capture reads only CI's
+// `screens` bundle, so the run-end flow and the option capture flow record one screenshot per
+// option, screen and render with the fingerprint the runner computes with the repository's PNG
+// reader, and screens in other than 2 options are the Designer's refusal, which starts the fix
+// round. Synthetic images only.
 import { describe, expect, it } from "vitest";
 
 import { run as optionCaptureFlow } from "../../flows/option-capture.ts";
@@ -112,7 +112,7 @@ describe("option capture through the flows (flow: fake adapters, O-88)", () => {
     expect((await f.store.getNode(c.nodeId))?.state).toBe("in_design_exploration");
 
     // CI finishes on the head: the event path captures and asks for the report's move again.
-    c.putOptions(["a", "b"]);
+    c.putScreens(["a", "b"]);
     const [step] = await optionCaptureFlow(f.deps, { nodeId: c.nodeId });
     expect(step).toMatchObject({
       capture: { step: "opened", designerRunId: c.designerRun.id },
@@ -139,7 +139,7 @@ describe("option capture through the flows (flow: fake adapters, O-88)", () => {
     expect((await reconcileFlow(f.deps)).optionCaptures).toEqual([
       { capture: { nodeId: c.nodeId, step: "bundle_missing" } },
     ]);
-    c.putOptions(["a", "b"]);
+    c.putScreens(["a", "b"]);
     const pass = await reconcileFlow(f.deps);
     expect(pass.optionCaptures).toMatchObject([
       {
@@ -157,7 +157,7 @@ describe("option capture through the flows (flow: fake adapters, O-88)", () => {
     expect(ended).toMatchObject({
       optionCapture: {
         step: "refused",
-        reason: "too_few_options",
+        reason: "screen_options_not_two",
         failureCount: { counted: true, failures: 1 },
       },
       move: {
@@ -173,7 +173,7 @@ describe("option capture through the flows (flow: fake adapters, O-88)", () => {
     expect(f.runtime.started).toHaveLength(1);
     // The fix round's input says why it came back, with the refusal's fixed text.
     const [fixRound] = f.tasksFor;
-    expect(fixRound?.input).toContain(CAPTURE_REFUSAL_TEXT.too_few_options);
+    expect(fixRound?.input).toContain(CAPTURE_REFUSAL_TEXT.screen_options_not_two);
     expect(fixRound?.input).not.toMatch(/https?:/);
 
     // While the fix round runs, a capture pass waits and counts nothing.
@@ -259,7 +259,6 @@ describe("option screens through the flows (flow: fake adapters, ADR 0120 slice 
 
   it("captures the option screens at the Designer run's end with the fingerprints the runner computed, and the report's move takes the item to Waiting for Didi", async () => {
     const { f, c } = await setup(true);
-    c.putScreens(["a", "b"]);
     const ended = await finish(f, c.designerRun.id);
     expect(ended).toMatchObject({
       outcome: "recorded",
@@ -293,7 +292,6 @@ describe("option screens through the flows (flow: fake adapters, ADR 0120 slice 
     expect(await finish(f, c.designerRun.id)).toMatchObject({
       optionCapture: { step: "bundle_missing" },
     });
-    c.putOptions(["a", "b"]);
     c.putScreens(["a", "b"]);
     const [step] = await optionCaptureFlow(f.deps, { nodeId: c.nodeId });
     expect(step).toMatchObject({

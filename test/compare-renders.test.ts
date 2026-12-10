@@ -3,6 +3,7 @@
 // a child process. No browser. Identical renders pass; one pixel, another size, a missing shot, an
 // extra shot and another renderer each fail with a fixed message that names the first differing
 // shot. The screens bundle (version 2) is compared the same way, each render named by its screen.
+// Since D-552 the gallery bundle is version 2 with no spec copies, and these are the only kinds.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,6 @@ import {
 } from "../scripts/lib/screenshot-bundle.ts";
 
 const COMMIT = "a".repeat(40);
-const SPEC = "design/gallery/example-button/spec.md";
 const RENDERER: Renderer = {
   image: `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${"e".repeat(64)}`,
   browser: "159.0.8154.6",
@@ -64,20 +64,11 @@ function bundle(shots: Shot[] = DEFAULT, renderer: Renderer | null = RENDERER): 
       component: "example-button",
       variant: s.variant,
       index,
-      specPath: SPEC,
       png: encodePng(raster),
     };
   });
   const dir = scratch();
-  writeBundle(
-    dir,
-    galleryBundle(
-      COMMIT,
-      rendered,
-      new Map([[SPEC, new TextEncoder().encode("# Spec\n")]]),
-      renderer ?? undefined,
-    ),
-  );
+  writeBundle(dir, galleryBundle(COMMIT, rendered, renderer ?? undefined));
   return dir;
 }
 
@@ -252,12 +243,12 @@ describe("reading a fingerprint file", () => {
   });
 
   it("refuses another commit or kind, a malformed entry or renderer, an unknown field and a doubled shot", () => {
-    const read = (value: unknown, kind: "gallery" | "options" = "gallery") =>
+    const read = (value: unknown, kind: "gallery" | "screens" = "gallery") =>
       readFingerprints(value, COMMIT, kind);
     expect(read({ ...file, commit: "b".repeat(40) })).toEqual({
       problem: "the fingerprint file names another commit",
     });
-    expect(read(file, "options")).toEqual({
+    expect(read(file, "screens")).toEqual({
       problem: "the fingerprint file is of another kind",
     });
     expect(read({ ...file, extra: 1 })).toEqual({
@@ -339,11 +330,13 @@ describe("the command line", () => {
     expect(compare([...base, bundle()]).stderr).toBe(
       "compare-renders: give at least two renders to compare\n",
     );
-    expect(
-      compare(["--kind", "pages", "--commit", COMMIT, bundle(), bundle()]).stderr,
-    ).toBe(
-      "compare-renders: --kind must be gallery, options, head-options or screens\n",
-    );
+    // The option page kinds went with the option pages (D-552).
+    for (const kind of ["pages", "options", "head-options"]) {
+      expect(
+        compare(["--kind", kind, "--commit", COMMIT, bundle(), bundle()]).stderr,
+        kind,
+      ).toBe("compare-renders: --kind must be gallery or screens\n");
+    }
   });
 
   it("compares screens bundles and their fingerprint file (ADR 0120 slice 2)", () => {

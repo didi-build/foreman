@@ -666,6 +666,13 @@ describe("the flows the GitHub receiver starts (unit: repo guard, D-291, O-114, 
     expect(ingest).toContain("advanceItem(deps, nodeId)");
   });
 
+  it("names CI's screens bundle as what option capture reads, and no option page bundle (ADR 0120 slice 6c, D-552)", () => {
+    const yaml = readFileSync("flows/windmill.yaml", "utf8");
+    expect(yaml).toContain("CI's `screens` bundle");
+    expect(yaml).toContain("CI's screens bundle");
+    expect(yaml).not.toMatch(/options[`']? bundle|head-options/);
+  });
+
   it("the first-hosting runbook creates each token with exactly its flows' run scopes", () => {
     const runbook = readFileSync("docs/runbooks/first-hosting.md", "utf8");
     const scopes = (text: string) =>

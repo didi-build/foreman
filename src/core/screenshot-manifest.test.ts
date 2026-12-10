@@ -1,6 +1,8 @@
-// Unit: the screens manifest, version 2 (ADR 0120 slice 2), as `readScreenshotManifest` reads it,
-// and the old kinds staying at version 1, which the deployed runner reads. Plain values, no files.
-// The version 1 kinds' own rules are tested in test/visual-comparison.test.ts.
+// Unit: the screens manifest, version 2 (ADR 0120 slice 2), and the gallery manifest, version 2
+// with no spec copies (ADR 0120 slice 6c, D-552), as `readScreenshotManifest` reads them, and the
+// `options` and `head-options` kinds staying at version 1, which no kit renders now but the visual
+// call still reads (N-130). Plain values, no files. The gallery's other rules are tested in
+// test/visual-comparison.test.ts.
 import { describe, expect, it } from "vitest";
 
 import { MANIFEST_VERSIONS, readScreenshotManifest } from "./screenshot-manifest.ts";
@@ -54,9 +56,9 @@ describe("the screens manifest, version 2 (unit: ADR 0120 slice 2)", () => {
     });
   });
 
-  it("keeps the old kinds at version 1 and the screens kind at version 2", () => {
+  it("keeps the options kinds at version 1 and the gallery and screens kinds at version 2", () => {
     expect(MANIFEST_VERSIONS).toEqual({
-      gallery: 1,
+      gallery: 2,
       options: 1,
       "head-options": 1,
       screens: 2,
@@ -64,12 +66,11 @@ describe("the screens manifest, version 2 (unit: ADR 0120 slice 2)", () => {
     expect(read(screens(undefined, { foremanScreenshots: 1 }))).toEqual({
       problem: "the manifest is not version 2 of the screenshot manifest",
     });
-    // A version 2 manifest is never one of the old kinds, whatever it holds.
-    for (const kind of ["gallery", "options", "head-options"] as const) {
-      const old = kind === "gallery" ? { shots: [], specs: [] } : { options: [] };
+    // A version 2 manifest is never one of the options kinds, whatever it holds.
+    for (const kind of ["options", "head-options"] as const) {
       expect(
         readScreenshotManifest(
-          { foremanScreenshots: 2, kind, commit: COMMIT, ...old },
+          { foremanScreenshots: 2, kind, commit: COMMIT, options: [] },
           COMMIT,
           kind,
         ),
@@ -78,7 +79,7 @@ describe("the screens manifest, version 2 (unit: ADR 0120 slice 2)", () => {
       });
     }
     expect(readScreenshotManifest(screens(), COMMIT, "gallery")).toEqual({
-      problem: "the manifest is not version 1 of the screenshot manifest",
+      problem: "the manifest is not version 2 of the screenshot manifest",
     });
   });
 
@@ -158,5 +159,66 @@ describe("the screens manifest, version 2 (unit: ADR 0120 slice 2)", () => {
         ]),
       ),
     ).toHaveProperty("manifest");
+  });
+});
+
+describe("the gallery manifest, version 2 (unit: ADR 0120 slice 6c, D-552)", () => {
+  const shot = (extra: Record<string, unknown> = {}) => ({
+    component: "example-button",
+    variant: "Primary",
+    file: "gallery/example-button/Primary.png",
+    sha256: "0".repeat(64),
+    width: 120,
+    height: 48,
+    ...extra,
+  });
+  const gallery = (
+    list: unknown[] = [shot()],
+    extra: Record<string, unknown> = {},
+  ) => ({
+    foremanScreenshots: 2,
+    kind: "gallery",
+    commit: COMMIT,
+    shots: list,
+    ...extra,
+  });
+  const readGallery = (value: unknown) =>
+    readScreenshotManifest(value, COMMIT, "gallery");
+
+  it("reads each shot with its component, variant, file, hash and size, and no spec", () => {
+    const other = shot({
+      component: "chat-bubble",
+      file: "gallery/chat-bubble/Primary.png",
+    });
+    expect(readGallery(gallery([shot(), other]))).toEqual({
+      manifest: { kind: "gallery", commit: COMMIT, shots: [shot(), other] },
+    });
+  });
+
+  it("refuses version 1, a spec list and a shot that names its spec", () => {
+    expect(readGallery(gallery(undefined, { foremanScreenshots: 1 }))).toEqual({
+      problem: "the manifest is not version 2 of the screenshot manifest",
+    });
+    // The version 1 shape the kits wrote before D-552.
+    expect(
+      readGallery({
+        foremanScreenshots: 1,
+        kind: "gallery",
+        commit: COMMIT,
+        shots: [shot({ specPath: "design/gallery/example-button/spec.md" })],
+        specs: [],
+      }),
+    ).toEqual({ problem: "the manifest is not version 2 of the screenshot manifest" });
+    expect(readGallery(gallery(undefined, { specs: [] }))).toEqual({
+      problem: "the manifest is not version 2 of the screenshot manifest",
+    });
+    expect(
+      readGallery(
+        gallery([shot({ specPath: "design/gallery/example-button/spec.md" })]),
+      ),
+    ).toEqual({ problem: "a gallery entry has the wrong fields" });
+    expect(readGallery(gallery([shot({ specPath: null })]))).toEqual({
+      problem: "a gallery entry has the wrong fields",
+    });
   });
 });

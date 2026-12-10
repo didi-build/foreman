@@ -1,8 +1,8 @@
 // Option capture in the flows (N-70 point (3), O-88, src/core/option-capture.ts). The capture
 // step records the Designer's exploration options as `screenshot` evidence and opens Didi's
 // visual-approval request once CI has rendered them at the PR head: the option screens in CI's
-// `screens` bundle when the head has them, each with the raster fingerprint the runner computes
-// with the repository's PNG reader (ADR 0120 slice 3), or else the option pages. Once the
+// `screens` bundle, each with the raster fingerprint the runner computes with the repository's
+// PNG reader (ADR 0120 slice 3). Since D-552 there is no fallback to option pages. Once the
 // request for the head is open, the pass asks again for the move the Designer's report triggers
 // (into Waiting for Didi, guarded by `options_attached`), with that report's own trigger, so the
 // move is taken once, and the guards decide (src/core/run-reports.ts).

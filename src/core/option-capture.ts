@@ -1,73 +1,68 @@
-// Option capture (D-242, D-243 rule 2, N-70 point (3), O-88). The Designer commits two or three
-// exploration options under `design/<area>/<feature>/options/<name>/` on the item's branch, and
-// CI renders the option folders the pull request changes at its head into the `options` bundle
-// (scripts/render-screenshots.ts, O-81). The runner, never an agent, then captures them: it
+// Option capture (D-242, D-243 rule 2, N-70 point (3), O-88, ADR 0120). The Designer builds two
+// exploration options under `design/<area>/<feature>/options/<name>/` on the item's branch, each
+// with one or more screen entries in its `screens/` (`<screen>.screen.tsx`, ADR 0120 sections 3
+// and 4), and CI renders every screen entry at the PR head into the `screens` bundle, manifest
+// version 2 (scripts/render-screenshots.ts). The runner, never an agent, then captures them: it
 // reads that bundle at the head through the `ScreenshotBundles` port, records one `screenshot`
-// evidence per option of the item's feature on the head commit, and opens one `visual_approval`
-// request owned by Didi on the item's visual-approval topic (`visual-approval:<item id>`) that
-// lists the option names (`payload.options`). Those are exactly what the readers already read:
-// the approval form's Options field (src/core/approvals.ts), the Council's visual call
-// (./visual-call.ts) and the approved option's record (`approvedOptionRecord`,
-// ./visual-comparison.ts), which finds its folder and capture commit from this evidence.
+// evidence per option, screen and render of the item's feature on the head commit, and opens one
+// `visual_approval` request owned by Didi on the item's visual-approval topic
+// (`visual-approval:<item id>`) that lists the option names (`payload.options`). Those are what
+// the readers read: the approval form's Options field (src/core/approvals.ts), the screen lock's
+// baseline (./screen-lock.ts) and the approved option's record (`approvedOptionRecord`,
+// ./visual-comparison.ts), which finds its folder and capture commit from this evidence. The
+// Council's visual call (./visual-call.ts) reads the rows too, but still looks for their files in
+// the old `options` bundle, so it refuses until it reads the screens bundle (N-130).
 //
 // When it captures. The item is in the state the move guarded by `options_attached` leaves (In
 // design exploration, from the contracts), its latest Designer run ended `success`, and the
-// item's PR has a head (the newest `ci_run`). The PR's own option folders, from that `ci_run`'s
-// `changedPaths`, name the item's feature: they must all lie in one feature folder, or capture
-// refuses. Only the bundle's options in that feature's `options/` folder are kept, so another
-// feature's folder in the bundle is ignored. A bundle from a PR that changes the screenshot
-// pipeline, or whose changed paths are not recorded, is never read (D-279,
-// ./screenshot-pipeline.ts). The manifest is read with the comparison's own strict reader, and
-// every kept option's file must match the SHA-256 its manifest gives.
+// item's PR has a head (the newest `ci_run`). A PR that changes the screenshot pipeline, or whose
+// changed paths are not recorded, has no bundle read (D-279, ./screenshot-pipeline.ts). The PR's
+// own option folders, from that `ci_run`'s `changedPaths`, name the item's feature: they must all
+// lie in one feature folder, or capture refuses.
 //
-// How many options. The Designer's rule says two or three. Fewer than 2 kept options refuses
-// (Didi would have nothing to choose between); more than the Council's visual call can show
-// (`VISUAL_CALL_LIMITS.options`, 10) refuses too, so every request capture opens can be shown
-// to both Didi and the Council. Between 4 and 10 is captured as it is.
-//
-// Option screens (ADR 0120 section 5, slice 3). Before the `options` bundle, capture reads the
-// head's `screens` bundle (manifest version 2). When it holds screens in the item's feature's
-// option folders, those are what Didi picks from, and the `options` bundle is not read: exactly 2
-// options must have screens, or capture refuses (`screen_options_not_two`, the Designer's). It
-// records one `screenshot` per option, screen and render: today's option fields, with the
-// screen's PNG as the file and no regions, plus the screen id, the render's name, the raster
-// fingerprint and the manifest's renderer (or null). The runner computes the fingerprint itself
-// from the decoded PNG (`rasterFingerprint`, PNG decoding through the injected `png` port), after
-// checking that the file matches the manifest's SHA-256 and decodes to its width and height; the
-// manifest carries no fingerprint to trust. The request lists the 2 option names and links the
-// run the `screens` bundle came from. A head with no `screens` bundle, or one whose screens are
-// all under `screens/` or in another feature's option folders, is captured from the `options`
-// bundle exactly as before. A `screens` bundle the port cannot read or whose manifest fails the
-// strict reader refuses, since capture cannot tell whether it holds the item's screens.
+// What it captures (D-543, D-552). The PR's changed paths must include a screen entry in the
+// feature's option folders, `<feature>/options/<name>/screens/<screen>.screen.tsx`, as the gallery
+// finds them; otherwise capture refuses (`screen_options_not_two`) and reads no bundle, since no
+// screens bundle will ever hold the item's options. Then it reads the head's `screens` bundle:
+// with none yet it waits, as CI has not rendered it. Only the bundle's screens in that feature's
+// option folders are kept, so a screen under `screens/` or in another feature's folder is ignored,
+// and exactly 2 options must have screens (`SCREEN_OPTIONS`), or capture refuses
+// (`screen_options_not_two`), also when the bundle holds none of them. Each row is an option's
+// fields with the screen's PNG as the file and no regions, plus the screen id, the render's name,
+// the raster fingerprint and the manifest's renderer (or null). The manifest is read with the
+// strict reader, and the runner computes each fingerprint itself from the decoded PNG
+// (`rasterFingerprint`, PNG decoding through the injected `png` port), after checking that the
+// file matches the manifest's SHA-256 and decodes to its width and height; the manifest carries no
+// fingerprint to trust. A `screens` bundle the port cannot read, or whose manifest fails the
+// strict reader, refuses. Since D-552 capture never reads the `options` bundle of option pages.
 //
 // The write. In one transaction that reads the kill switch and dry run and locks the item first:
 // the screenshots and the request, or nothing. A newer head supersedes an older open request on
 // the topic (the library's one open request per topic, schema invariant 5); a repeat for the same
 // head (`payload.captureCommitSha`) opens nothing, whatever that request's status, so an answered
 // request is not asked again until the Designer pushes a new head. Evidence is append-only, and
-// the readers take the latest screenshot per option name.
+// the readers take the latest screenshot per `ref`.
 //
 // The link (O-89, O-108). Until an inline private view exists (with M4.1's approval step), the
-// request's question ends with a link to the GitHub Actions run whose `options` or `screens`
-// artifact capture read, `https://github.com/<owner>/<repo>/actions/runs/<run id>`, so Didi can
-// sign in to GitHub and download the screenshots. The run id comes from the bundle read itself
-// (D-276) and must be a positive safe integer, and the repository name must match `REPOSITORY`;
-// the link is built from those two parts only. The link is added whatever the repository's visibility: every
+// request's question ends with a link to the GitHub Actions run whose `screens` artifact capture
+// read, `https://github.com/<owner>/<repo>/actions/runs/<run id>`, so Didi can sign in to GitHub
+// and download the screenshots. The run id comes from the bundle read itself (D-276) and must be
+// a positive safe integer, and the repository name must match `REPOSITORY`; the link is built
+// from those two parts only. The link is added whatever the repository's visibility: every
 // project repository is public, and there the screenshots show nothing its public code does not
 // (D-348). The link goes only into the request: never into a refusal, a result, evidence, a run's
 // input or Linear.
 //
-// Refusals and waits write nothing, except that a refusal the Designer caused counts (O-89): too
-// few or too many options, options of more than one feature, no option folder, a PR that
-// changes the screenshot pipeline, or option screens in other than 2 options
-// (`DESIGNER_REFUSALS`). Such a refusal adds one to the item's
-// `failure` counter once per head and Designer run (src/core/failures.ts, D-293), as the contract's fallback says ("the
-// failure counter goes up by one"), and the fix round that follows shows the Designer the
-// refusal's fixed text (src/core/builder-runs.ts). The flows start that round
-// (flows/lib/option-capture.ts). Every other refusal is not the Designer's and counts nothing.
-// Refusals carry fixed text (`CAPTURE_REFUSAL_TEXT`) and never quote a file, a path, a URL or an
-// id. Plain logic over an injected store, contracts, clock, id source, screenshot port and PNG
-// reader (D-162).
+// Refusals and waits write nothing, except that a refusal the Designer caused counts (O-89):
+// options of more than one feature, no option folder, a PR that changes the screenshot pipeline,
+// or option screens in other than 2 options (`DESIGNER_REFUSALS`). Such a refusal adds one to the
+// item's `failure` counter once per head and Designer run (src/core/failures.ts, D-293), as the
+// contract's fallback says ("the failure counter goes up by one"), and the fix round that follows
+// shows the Designer the refusal's fixed text (src/core/builder-runs.ts). The flows start that
+// round (flows/lib/option-capture.ts). Every other refusal is not the Designer's and counts
+// nothing. Refusals carry fixed text (`CAPTURE_REFUSAL_TEXT`) and never quote a file, a path, a
+// URL or an id. Plain logic over an injected store, contracts, clock, id source, screenshot port
+// and PNG reader (D-162).
 import { createHash } from "node:crypto";
 
 import type { Contracts, GuardRegistry } from "./contracts.ts";
@@ -94,11 +89,9 @@ import {
 import type { GateRequest, Json, Node, Run, Store, StoreOps } from "./store.ts";
 import { VISUAL_CALL_LIMITS } from "./visual-call.ts";
 import {
-  optionScreenshotPayload,
   readOptionScreenshot,
   readScreenshotManifest,
   type OptionScreenshotPayload,
-  type OptionShot,
   type PngCodec,
   type ScreenshotBundle,
   type ScreenshotBundles,
@@ -108,9 +101,11 @@ import type { Raster } from "./visual-diff.ts";
 /** The guard of the move into Waiting for Didi, whose evidence capture makes (contracts/machine-2). */
 export const OPTIONS_GUARD = "options_attached";
 
-/** The fewest options a request lists: Didi chooses between them (D-243 rule 2). */
+/**
+ * The bounds of the option pages' count before D-552, kept only for the texts of
+ * `too_few_options` and `too_many_options`, which an earlier capture row may still name.
+ */
 export const MIN_CAPTURED_OPTIONS = 2;
-/** The most: as many as the Council's visual call shows (./visual-call.ts). */
 export const MAX_CAPTURED_OPTIONS = VISUAL_CALL_LIMITS.options;
 /** How many options must have screens when the item's options are screens (ADR 0120 section 1). */
 export const SCREEN_OPTIONS = 2;
@@ -152,18 +147,21 @@ export type CaptureRefusal =
   | "no_option_folders"
   /** The PR changes option folders of more than one feature. */
   | "more_than_one_feature"
-  /** The screenshot port failed to read the bundle. */
-  | "bundle_unreadable"
-  | "bundle_invalid"
+  /**
+   * Fewer or more option pages than the bounds, from the `options` bundle. Not produced since
+   * D-552; kept because an earlier capture's `failure_count` row may name them, and the fix
+   * round reads that code back through `DESIGNER_REFUSALS` (src/core/builder-runs.ts).
+   */
   | "too_few_options"
   | "too_many_options"
-  /** A kept option's file is missing from the bundle or does not match its SHA-256. */
-  | "option_file_changed"
   /** The port failed to read the `screens` bundle, or its workflow run id is not valid. */
   | "screens_bundle_unreadable"
   /** The `screens` manifest fails the strict reader. */
   | "screens_bundle_invalid"
-  /** The item's feature has option screens, but not in exactly `SCREEN_OPTIONS` options. */
+  /**
+   * The PR changes no screen entry in the feature's option folders, or the `screens` bundle holds
+   * the feature's option screens in other than `SCREEN_OPTIONS` options.
+   */
   | "screen_options_not_two"
   /**
    * A kept screen's PNG is missing from the bundle, does not match its SHA-256, does not decode,
@@ -172,8 +170,10 @@ export type CaptureRefusal =
   | "screen_file_changed";
 
 /**
- * The refusals the Designer caused, which count one failure once per head and Designer run (D-293) and start a fix round
- * (O-89). The rest are CI's, GitHub's or the runner's and count nothing.
+ * The refusals the Designer caused, which count one failure once per head and Designer run
+ * (D-293) and start a fix round (O-89). The rest are CI's, GitHub's or the runner's and count
+ * nothing. `too_few_options` and `too_many_options` are no longer produced (D-552) and stay for
+ * an earlier capture's row.
  */
 export const DESIGNER_REFUSALS: readonly CaptureRefusal[] = [
   "screenshot_pipeline_changed",
@@ -191,11 +191,9 @@ export const CAPTURE_REFUSAL_TEXT: Readonly<Record<CaptureRefusal, string>> = {
   no_option_folders: "the pull request changes no exploration option folder",
   more_than_one_feature:
     "the pull request changes exploration options of more than one feature",
-  bundle_unreadable: "CI's options screenshots could not be read",
-  bundle_invalid: "CI's options screenshot manifest is not valid",
+  // Kept for an earlier capture's row (D-552): no capture produces these two now.
   too_few_options: `fewer than ${MIN_CAPTURED_OPTIONS} options were rendered for the item's feature`,
   too_many_options: `more than ${MAX_CAPTURED_OPTIONS} options were rendered for the item's feature`,
-  option_file_changed: "an option's screenshot does not match CI's manifest",
   screens_bundle_unreadable: "CI's screens screenshots could not be read",
   screens_bundle_invalid: "CI's screens screenshot manifest is not valid",
   screen_options_not_two: `the item's feature needs exactly ${SCREEN_OPTIONS} options with screens, and CI rendered screens for another number of options`,
@@ -238,7 +236,7 @@ export type CaptureStep =
         | "no_designer_report"
         | "designer_running"
         | "no_head"
-        /** No `options` bundle at the head yet: CI has not rendered it. Asked again later. */
+        /** No `screens` bundle at the head yet: CI has not rendered it. Asked again later. */
         | "bundle_missing"
         /** The item moved, or its head changed, while the bundle was read. Asked again later. */
         | "changed_meanwhile"
@@ -415,6 +413,20 @@ export function featuresOf(changedPaths: readonly string[]): string[] {
 }
 
 /**
+ * Whether a changed path is a screen entry in one of the feature's option folders,
+ * `<feature>/options/<name>/screens/<screen>.screen.tsx` with `<feature>` the folder
+ * `design/<area>/<feature>`, exactly where the gallery finds them (gallery/screens.ts).
+ */
+export function isOptionScreenEntry(path: string, feature: string): boolean {
+  const prefix = `${feature}/options/`;
+  return (
+    path.startsWith(prefix) &&
+    /^design\/[^/]+\/[^/]+$/.test(feature) &&
+    /^[^/]+\/screens\/[^/]+\.screen\.tsx$/.test(path.slice(prefix.length))
+  );
+}
+
+/**
  * Which switch holds capture now, read as the library reads them: the kill switch is on only when
  * set to true, and dry run is on unless set to false, so a missing setting never acts for real.
  * The screen lock reads them the same way (./screen-lock.ts).
@@ -575,29 +587,16 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
     };
   }
 
-  const readBundle = (repo: string, headSha: string, kind: BundleKind) =>
-    readScreenshotBundle(screenshots, repo, headSha, kind);
-
-  async function fileMatches(bundle: ScreenshotBundle, shot: OptionShot) {
-    try {
-      const bytes = await bundle.file(shot.file);
-      return bytes !== null && sha256(bytes) === shot.sha256;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * The head's screens in the item's feature's option folders, sorted by option, screen and
-   * render: `none` when there is no `screens` bundle or it holds no such screen, so capture reads
-   * the `options` bundle as before.
+   * render, none at all included: `missing` when CI has saved no `screens` bundle at the head yet.
    */
   async function featureScreens(
     repo: string,
     headSha: string,
     feature: string,
   ): Promise<
-    | { read: "none" }
+    | { read: "missing" }
     | { read: "refused"; reason: CaptureRefusal }
     | {
         read: "kept";
@@ -606,11 +605,11 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
         shots: OptionScreen[];
       }
   > {
-    const bundle = await readBundle(repo, headSha, "screens");
+    const bundle = await readScreenshotBundle(screenshots, repo, headSha, "screens");
     if (bundle === "unreadable") {
       return { read: "refused", reason: "screens_bundle_unreadable" };
     }
-    if (bundle === null) return { read: "none" };
+    if (bundle === null) return { read: "missing" };
     const read = readScreenshotManifest(bundle.manifest, headSha, "screens");
     if ("problem" in read || read.manifest.kind !== "screens") {
       return { read: "refused", reason: "screens_bundle_invalid" };
@@ -622,7 +621,6 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
           s.option !== null && s.option.path === `${feature}/options/${s.option.name}`,
       )
       .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
-    if (shots.length === 0) return { read: "none" };
     return { read: "kept", bundle, renderer: read.manifest.renderer ?? null, shots };
   }
 
@@ -774,58 +772,26 @@ export function createOptionCaptures(options: OptionCaptureOptions) {
       }
       const feature = features[0] as string;
 
-      // ADR 0120 slice 3: the item's option screens, when the head's `screens` bundle has them.
+      // D-552: with no screen entry in the feature's option folders, no screens bundle will ever
+      // hold the item's options, so capture refuses now and reads no bundle, never waiting.
+      if (!changedPaths.some((path) => isOptionScreenEntry(path, feature))) {
+        return refuseDesigner(nodeId, "screen_options_not_two", run, headSha);
+      }
+      // ADR 0120 slice 3: the item's option screens in the head's `screens` bundle.
       const screens = await featureScreens(project.repo, headSha, feature);
+      if (screens.read === "missing") return { nodeId, step: "bundle_missing" };
       if (screens.read === "refused") return refuse(nodeId, screens.reason);
-      if (screens.read === "kept") {
-        const names = [...new Set(screens.shots.map((s) => s.option.name))];
-        if (names.length !== SCREEN_OPTIONS) {
-          return refuseDesigner(nodeId, "screen_options_not_two", run, headSha);
-        }
-        const { bundle, shots, renderer } = screens;
-        const rows = await screenRows(bundle, shots, renderer, headSha);
-        if (rows === null) return refuse(nodeId, "screen_file_changed");
-        // O-89: the run the `screens` bundle came from, checked as below.
-        const link = ciRunLink(project.repo, bundle.workflowRunId);
-        if (link === null) return refuse(nodeId, "screens_bundle_unreadable");
-        return record({ nodeId, run, headSha }, rows, names, link);
+      const names = [...new Set(screens.shots.map((s) => s.option.name))];
+      if (names.length !== SCREEN_OPTIONS) {
+        return refuseDesigner(nodeId, "screen_options_not_two", run, headSha);
       }
-
-      const bundle = await readBundle(project.repo, headSha, "options");
-      if (bundle === "unreadable") return refuse(nodeId, "bundle_unreadable");
-      if (bundle === null) return { nodeId, step: "bundle_missing" };
-      const read = readScreenshotManifest(bundle.manifest, headSha, "options");
-      if ("problem" in read || read.manifest.kind !== "options") {
-        return refuse(nodeId, "bundle_invalid");
-      }
-      const kept = read.manifest.options.filter(
-        (o) => o.path === `${feature}/options/${o.option}`,
-      );
-      if (kept.length < MIN_CAPTURED_OPTIONS) {
-        return refuseDesigner(nodeId, "too_few_options", run, headSha);
-      }
-      if (kept.length > MAX_CAPTURED_OPTIONS) {
-        return refuseDesigner(nodeId, "too_many_options", run, headSha);
-      }
-      for (const shot of kept) {
-        if (!(await fileMatches(bundle, shot))) {
-          return refuse(nodeId, "option_file_changed");
-        }
-      }
-      // O-89: the run the bundle came from, checked. Linked on any repository (D-348, O-108).
+      const { bundle, shots, renderer } = screens;
+      const rows = await screenRows(bundle, shots, renderer, headSha);
+      if (rows === null) return refuse(nodeId, "screen_file_changed");
+      // O-89: the run the `screens` bundle came from, checked. Linked on any repository (D-348).
       const link = ciRunLink(project.repo, bundle.workflowRunId);
-      if (link === null) return refuse(nodeId, "bundle_unreadable");
-
-      const rows = kept.map((shot) => ({
-        ref: optionScreenshotRef(headSha, shot.option),
-        payload: optionScreenshotPayload(shot),
-      }));
-      return record(
-        { nodeId, run, headSha },
-        rows,
-        kept.map((o) => o.option),
-        link,
-      );
+      if (link === null) return refuse(nodeId, "screens_bundle_unreadable");
+      return record({ nodeId, run, headSha }, rows, names, link);
     },
   };
 }

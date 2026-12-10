@@ -1,15 +1,17 @@
-// The screenshot manifest (D-242, D-243, D-255, D-281): what CI's render step writes beside the
+// The screenshot manifest (D-242, D-243, D-281, ADR 0120): what CI's render step writes beside the
 // PNGs of each screenshot bundle, `manifest.json`, and the strict reader the runner checks it with.
-// One contract for both sides: the runner's visual comparison, option capture and the Council's
-// visual call read bundles with `readScreenshotManifest` (./visual-comparison.ts re-exports it),
-// and the render step that writes them (scripts/render-screenshots.ts,
-// scripts/lib/screenshot-bundle.ts) builds its regions with `regionFromMarker` and checks what it
-// wrote with the same reader.
+// One contract for both sides: option capture, the screen lock and the Council's visual call read
+// bundles with `readScreenshotManifest` (./visual-comparison.ts re-exports it), and the render
+// step that writes them (scripts/render-screenshots.ts, scripts/lib/screenshot-bundle.ts) checks
+// what it wrote with the same reader.
 //
-// The gallery, options and head-options bundles are version 1, as the deployed runner reads them.
-// The screens bundle (ADR 0120 sections 4 to 6) is version 2: one entry per screen and render, for
-// option capture and the screen lock of later slices, which compute each image's raster
-// fingerprint themselves from the PNG (`rasterFingerprint`), so the manifest carries none.
+// The kit renders two kinds, each version 2. The gallery bundle is every gallery entry's
+// variants, with no spec copies (ADR 0120 slice 6c, D-552). The screens bundle (ADR 0120 sections
+// 4 to 6) is one entry per screen and render, for option capture and the screen lock, which
+// compute each image's raster fingerprint themselves from the PNG (`rasterFingerprint`), so the
+// manifest carries none. The `options` and `head-options` kinds stay at version 1 for the reader
+// only: no kit renders them since slice 6c, and the Council's visual call still reads `options`
+// until it reads screens (N-130).
 //
 // Self-contained on purpose: it imports only a type and Node's crypto, so a project's copy of the
 // render step needs this file and none of the runner's. Plain logic; problems are fixed text and
@@ -23,7 +25,7 @@ export const MANIFEST = "manifest.json";
 
 /** A gallery component variant, rendered at the PR head. */
 export interface GalleryShot {
-  /** The gallery entry id, as `spec_paths.components` names it. */
+  /** The gallery entry id. */
   component: string;
   /** The gallery variant name. */
   variant: string;
@@ -32,44 +34,18 @@ export interface GalleryShot {
   sha256: string;
   width: number;
   height: number;
-  /** The spec the gallery entry links (`specPath`), for example `design/<area>/<feature>/spec.md`. */
-  specPath: string;
 }
 
 /**
- * Where a component sits in an option page (D-255). The option page wraps each component in an
- * element marked `data-component="<name>"` and, where it has variants, `data-variant="<name>"`
- * (the Designer's exploring rule); the screenshot step records each marked element's box, with
- * `component` from `data-component` and `variant` from `data-variant`, or null when the element
- * has none, which means any variant of it. The names are the gallery's: the component as the spec
- * lists it, and the variant as its gallery entry names it.
+ * Where a component sits in an option page (D-255): the box of an element the page marked with
+ * `data-component="<name>"` and, where it had variants, `data-variant="<name>"`, with `component`
+ * and `variant` from those attributes, or null when the element had none, which means any variant
+ * of it. Only `options` and `head-options` manifests carry regions, and no kit writes them since
+ * slice 6c (D-552).
  */
 export interface OptionRegion extends Region {
   component: string;
   variant: string | null;
-}
-
-/** The option page's marker attributes (D-255) and the region field each one fills. */
-export const OPTION_MARKERS = {
-  component: "data-component",
-  variant: "data-variant",
-} as const;
-
-/**
- * One marked element of an option page as a manifest region (D-255): its `data-component` and
- * `data-variant` values and its box on the page. Null when the element is not a component marker
- * or a value is not a name the gallery could use, so a bad marker never becomes a region. CI's
- * render step (scripts/render-screenshots.ts) builds the manifest's regions with it.
- */
-export function regionFromMarker(
-  attributes: Readonly<Record<string, string | undefined>>,
-  box: Region,
-): OptionRegion | null {
-  const component = attributes[OPTION_MARKERS.component];
-  const variant = attributes[OPTION_MARKERS.variant];
-  if (!text(component, COMPONENT)) return null;
-  if (variant !== undefined && !text(variant, VARIANT)) return null;
-  return { component, variant: variant ?? null, ...box };
 }
 
 /** One exploration option page (D-243), rendered from `design/<area>/<feature>/options/<name>/`. */
@@ -112,13 +88,6 @@ export interface ScreenOption {
   path: string;
 }
 
-/** A spec file copied into the gallery bundle, so the runner reads it at the same commit. */
-export interface SpecFile {
-  path: string;
-  file: string;
-  sha256: string;
-}
-
 /**
  * The renderer that drew a bundle (ADR 0120 section 6.2, D-540). CI's render step writes it; the
  * runner does not read it yet. A later slice refuses a lock whose renderer differs from its
@@ -136,12 +105,13 @@ export interface Renderer {
 }
 
 /**
- * The bundle kinds. `options`: the option folders a pull request changes, rendered at its head, for
- * option capture and the Council's visual call. `head-options`: every option folder at the head,
- * rendered in the same job as the gallery, for the visual comparison (D-281). Option names repeat
- * across features, so a `head-options` manifest is unique by folder, not by name. `screens`: every
- * screen entry at the head, under `screens/` and in option folders (ADR 0120), unique by option
- * folder, screen and render.
+ * The bundle kinds. `gallery`: every gallery entry's variants at the head, unique by component and
+ * variant. `screens`: every screen entry at the head, under `screens/` and in option folders (ADR
+ * 0120), unique by option folder, screen and render. `options`: the option pages a pull request
+ * changed, rendered at its head. `head-options`: every option page at the head (D-281), unique by
+ * folder, since option names repeat across features. No kit renders `options` or `head-options`
+ * since ADR 0120 slice 6c (D-552); the Council's visual call still reads `options` until it reads
+ * the screens bundle (N-130), and then both kinds go.
  */
 export type ScreenshotManifest =
   | {
@@ -149,7 +119,6 @@ export type ScreenshotManifest =
       commit: string;
       renderer?: Renderer;
       shots: GalleryShot[];
-      specs: SpecFile[];
     }
   | {
       kind: "options" | "head-options";
@@ -167,12 +136,13 @@ export type ScreenshotManifest =
 export type BundleKind = ScreenshotManifest["kind"];
 
 /**
- * Each kind's manifest version (`foremanScreenshots`). The old kinds stay at 1, which the deployed
- * runner reads strictly; `screens` is 2 (ADR 0120), so a version 1 reader never takes it for one of
- * its own.
+ * Each kind's manifest version (`foremanScreenshots`). `screens` is 2 (ADR 0120), and so is
+ * `gallery` since its shots carry no spec (D-552), so a version 1 reader never takes either for
+ * one of its own. `options` and `head-options` stay at 1, as the Council's visual call reads them
+ * (N-130).
  */
 export const MANIFEST_VERSIONS = {
-  gallery: 1,
+  gallery: 2,
   options: 1,
   "head-options": 1,
   screens: 2,
@@ -184,7 +154,6 @@ const COMPONENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const OPTION = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const VARIANT = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 const FILE = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]{0,299}$/;
-const SPEC_PATH = /^design\/(?!.*\.\.)[A-Za-z0-9._/-]{1,280}\.md$/;
 const OPTION_PATH =
   /^design\/(?!.*\.\.)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/options\/[a-z0-9][a-z0-9-]{0,63}$/;
 const SCREEN_ID = /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
@@ -284,23 +253,17 @@ export const MANIFEST_FIELDS = {
 
 /**
  * The fields every manifest starts with: the kind's version, the kind, the commit and the optional
- * renderer, beside exactly the given lists and nothing else. Gives the manifest's fields, its
- * renderer and its first list, which must not be empty.
+ * renderer, beside exactly the given list and nothing else. Gives the manifest's renderer and its
+ * list, which must not be empty.
  */
 function readHeader(
   value: unknown,
   commit: string,
   kind: BundleKind,
-  lists: readonly [string, ...string[]],
-):
-  | {
-      fields: Record<string, unknown>;
-      rendered: { renderer?: Renderer };
-      list: unknown[];
-    }
-  | { problem: string } {
+  listName: string,
+): { rendered: { renderer?: Renderer }; list: unknown[] } | { problem: string } {
   const version = MANIFEST_VERSIONS[kind];
-  const required = ["foremanScreenshots", "kind", "commit", ...lists];
+  const required = ["foremanScreenshots", "kind", "commit", listName];
   const hasRenderer = isObject(value) && Object.hasOwn(value, "renderer");
   const keys = hasRenderer ? [...required, "renderer"] : required;
   if (
@@ -318,11 +281,11 @@ function readHeader(
   }
   const renderer = hasRenderer ? readRenderer(value.renderer) : undefined;
   if (renderer === null) return { problem: "the manifest's renderer is malformed" };
-  const list = value[lists[0]];
+  const list = value[listName];
   if (!Array.isArray(list) || list.length === 0) {
     return { problem: "the manifest lists no screenshots" };
   }
-  return { fields: value, rendered: renderer ? { renderer } : {}, list };
+  return { rendered: renderer ? { renderer } : {}, list };
 }
 
 /**
@@ -340,7 +303,7 @@ export function readScreenshotManifest(
     value,
     commit,
     kind,
-    kind === "gallery" ? ["shots", "specs"] : ["options"],
+    kind === "gallery" ? "shots" : "options",
   );
   if ("problem" in header) return header;
   const { rendered, list } = header;
@@ -410,27 +373,15 @@ export function readScreenshotManifest(
   for (const raw of list) {
     if (
       !isObject(raw) ||
-      !exactKeys(raw, [
-        "component",
-        "variant",
-        "file",
-        "sha256",
-        "width",
-        "height",
-        "specPath",
-      ])
+      !exactKeys(raw, ["component", "variant", "file", "sha256", "width", "height"])
     ) {
       return { problem: "a gallery entry has the wrong fields" };
     }
     if (!text(raw.component, COMPONENT) || !text(raw.variant, VARIANT)) {
       return { problem: "a gallery entry has a bad component or variant name" };
     }
-    if (
-      !text(raw.file, FILE) ||
-      !text(raw.sha256, SHA256) ||
-      !text(raw.specPath, SPEC_PATH)
-    ) {
-      return { problem: "a gallery entry has a bad file, hash or spec path" };
+    if (!text(raw.file, FILE) || !text(raw.sha256, SHA256)) {
+      return { problem: "a gallery entry has a bad file or hash" };
     }
     if (!side(raw.width) || !side(raw.height))
       return { problem: "a gallery entry has a bad size" };
@@ -441,30 +392,12 @@ export function readScreenshotManifest(
       sha256: raw.sha256,
       width: raw.width,
       height: raw.height,
-      specPath: raw.specPath,
     });
   }
   if (new Set(shots.map((s) => `${s.component}\n${s.variant}`)).size !== shots.length) {
     return { problem: "the manifest lists a component variant twice" };
   }
-  const specs: SpecFile[] = [];
-  const specList = header.fields.specs;
-  if (!Array.isArray(specList))
-    return { problem: "the manifest's spec list is malformed" };
-  for (const raw of specList) {
-    if (!isObject(raw) || !exactKeys(raw, ["path", "file", "sha256"])) {
-      return { problem: "a spec entry has the wrong fields" };
-    }
-    if (
-      !text(raw.path, SPEC_PATH) ||
-      !text(raw.file, FILE) ||
-      !text(raw.sha256, SHA256)
-    ) {
-      return { problem: "a spec entry has a bad path, file or hash" };
-    }
-    specs.push({ path: raw.path, file: raw.file, sha256: raw.sha256 });
-  }
-  return { manifest: { kind, commit, ...rendered, shots, specs } };
+  return { manifest: { kind, commit, ...rendered, shots } };
 }
 
 /** A screen entry's option, or null when it is malformed or not an options folder of its feature. */
@@ -482,7 +415,7 @@ function readScreensManifest(
   value: unknown,
   commit: string,
 ): { manifest: ScreenshotManifest } | { problem: string } {
-  const header = readHeader(value, commit, "screens", ["screens"]);
+  const header = readHeader(value, commit, "screens", "screens");
   if ("problem" in header) return header;
   const screens: ScreenShot[] = [];
   for (const raw of header.list) {

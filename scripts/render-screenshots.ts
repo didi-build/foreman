@@ -1,35 +1,27 @@
-// CI's render step for the screenshot bundles (D-242, D-255, D-275 point 1, D-281, ADR 0120). Given
-// the commit checked out and a kind, it renders with a headless browser and writes one bundle folder
-// that the screenshots workflow uploads as the artifact the runner reads
-// (`foreman-screenshots-<kind>`, src/adapters/screenshots/github-artifacts.ts):
+// CI's render step for the screenshot bundles (D-242, D-275 point 1, ADR 0120). Given the commit
+// checked out and a kind, it renders with a headless browser and writes one bundle folder that the
+// screenshots workflow uploads as the artifact of that kind (`foreman-screenshots-<kind>`,
+// src/adapters/screenshots/github-artifacts.ts):
 //
-//   gallery  builds the gallery, serves it on 127.0.0.1, and screenshots every registered entry
-//            that links a spec, each variant in the gallery's render mode (gallery/shot-mode.ts),
-//            with each entry's spec file copied in.
-//   options  renders `index.html` of each option folder `design/<area>/<feature>/options/<name>/`
-//            (with --changed-since, only folders the pull request changes), screenshots the whole
-//            page, and records the box of each element marked `data-component` (D-255).
-//   head-options
-//            renders every option folder tracked at the commit the same way, in the same job as
-//            the gallery, so the visual comparison crops the approved option from a render made
-//            on the same machine with the same browser and fonts as the built components (D-281).
-//            After a feature's spec step only its approved option's folder stays (D-253).
+//   gallery  builds the gallery, serves it on 127.0.0.1, and screenshots every registered entry,
+//            with a spec or without one, each variant in the gallery's render mode
+//            (gallery/shot-mode.ts). It copies no spec (ADR 0120 slice 6c, D-552).
 //   screens  builds the gallery the same way and renders every screen entry it finds
 //            (`screens/<feature>/<screen>.screen.tsx`, and while exploring an option folder's
 //            `screens/<screen>.screen.tsx`, ADR 0120 section 4) in the screen render mode: alone,
 //            375 px wide over the whole page's height (`SCREEN_RENDER`), with the clock frozen and
-//            randomness seeded. Its manifest is version 2; the other kinds stay version 1.
+//            randomness seeded.
 //
-// Every page is rendered at a fixed viewport and device scale, in light mode with reduced motion,
-// UTC and en-US, animations disabled for the screenshot, and every request that leaves the local
-// server is refused. An option page may load only files inside its own folder (D-285): any other
-// request, to the rest of the checkout included, is refused too, so an option renders from its
-// folder alone and the comparison's check that the folder is unchanged (D-281) covers all of it. The written manifest is then read back with the runner's own check
-// (scripts/lib/screenshot-bundle.ts `checkBundle`); any mismatch fails the step.
+// Both manifests are version 2. Since slice 6c the step renders no option pages: the `options` and
+// `head-options` kinds are gone from the kit (D-552). Every page is rendered at a fixed viewport
+// and device scale, in light mode with reduced motion, UTC and en-US, animations disabled for the
+// screenshot, and every request that leaves the local server is refused. The written manifest is
+// then read back with the runner's own check (scripts/lib/screenshot-bundle.ts `checkBundle`); any
+// mismatch fails the step.
 //
 // Usage:
-//   node scripts/render-screenshots.ts --kind gallery|options|head-options|screens --commit <sha>
-//     --out <dir> [--root <dir>] [--changed-since <base sha>, options only]
+//   node scripts/render-screenshots.ts --kind gallery|screens --commit <sha> --out <dir>
+//     [--root <dir>]
 //
 // The browser is the Chromium headless shell of the installed Playwright browsers, at the revision
 // the pinned playwright-core names, launched with fixed flags (`LAUNCH_ARGS`). In CI it is the one
@@ -53,28 +45,19 @@ import {
 
 import { SHOT_ATTRIBUTES, SHOT_PARAMS } from "../gallery/shot-mode.ts";
 import {
-  OPTION_MARKERS,
   isPinnedImage,
   readRenderer,
-  type BundleKind,
   type Renderer,
 } from "../src/core/screenshot-manifest.ts";
 import {
-  OPTION_PAGE,
   checkBundle,
   galleryBundle,
-  headOptionFolders,
-  optionFolders,
-  optionRegions,
-  optionsBundle,
   screensBundle,
   screensToRender,
   writeBundle,
   type BundleSummary,
+  type KitKind,
   type ListedScreen,
-  type MarkedElement,
-  type OptionFolder,
-  type RenderedOption,
   type RenderedScreen,
   type RenderedShot,
 } from "./lib/screenshot-bundle.ts";
@@ -126,7 +109,7 @@ export const LAUNCH_ARGS: readonly string[] = [
   "--force-color-profile=srgb",
 ];
 
-const KINDS: readonly BundleKind[] = ["gallery", "options", "head-options", "screens"];
+const KINDS: readonly KitKind[] = ["gallery", "screens"];
 const COMMIT = /^[0-9a-f]{40}$/;
 const NAV_TIMEOUT_MS = 30_000;
 
@@ -154,11 +137,11 @@ const TYPES: Record<string, string> = {
 
 /**
  * Serves files under `root` read-only. No path outside it and no dot-named file or folder (so no
- * `.git` or `.env`). With `fallback`, an unknown path serves that file (the gallery's single page).
+ * `.git` or `.env`). An unknown path serves `fallback` (the gallery's single page).
  */
 async function serve(
   root: string,
-  fallback?: string,
+  fallback: string,
 ): Promise<{ origin: string; server: Server }> {
   const base = resolve(root);
   const server = createServer((req, res) => {
@@ -187,8 +170,7 @@ async function serve(
         TYPES[extname(file)] ?? "application/octet-stream",
       );
     } catch {
-      if (fallback) return send(200, readFileSync(fallback), TYPES[".html"]);
-      return send(404, "");
+      return send(200, readFileSync(fallback), TYPES[".html"]);
     }
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -283,8 +265,6 @@ function pageErrors(page: Page): string[] {
 
 interface ListedEntry {
   id: string;
-  /** The spec the entry links, or null when it links none (ADR 0120 section 4). */
-  specPath: string | null;
   variants: string[];
 }
 
@@ -332,7 +312,6 @@ async function readListing(
     (a) => ({
       entries: [...document.querySelectorAll(`[${a.entry}]`)].map((s) => ({
         id: s.getAttribute(a.entry) ?? "",
-        specPath: s.getAttribute(a.spec),
         variants: [...s.querySelectorAll(`[${a.variant}]`)].map(
           (v) => v.getAttribute(a.variant) ?? "",
         ),
@@ -359,31 +338,12 @@ export async function renderGallery(
     const context = await newContext(browser, origin);
     const page = await context.newPage();
     const errors = pageErrors(page);
-    const listed = (await readListing(page, origin)).entries;
-    if (listed.length === 0) throw new RenderError("the gallery lists no entries");
-    // The version 1 manifest needs a spec for every shot, and only spec components are compared
-    // from it, so an entry with no spec (ADR 0120 section 4) is left out of the gallery bundle.
-    const entries = listed.flatMap(({ specPath, ...e }) =>
-      specPath === null ? [] : [{ ...e, specPath }],
-    );
-    if (entries.length === 0) {
-      throw new RenderError(
-        "no gallery entry links a spec, so there is no gallery bundle",
-      );
-    }
+    // Every entry, with a spec or without one (ADR 0120 section 4, D-552).
+    const entries = (await readListing(page, origin)).entries;
+    if (entries.length === 0) throw new RenderError("the gallery lists no entries");
 
     const shots: RenderedShot[] = [];
-    const specs = new Map<string, Uint8Array>();
     for (const entry of entries) {
-      if (!specs.has(entry.specPath)) {
-        try {
-          specs.set(entry.specPath, readFileSync(join(root, entry.specPath)));
-        } catch {
-          throw new RenderError(
-            `gallery entry ${entry.id}: its spec ${entry.specPath} is not in the commit`,
-          );
-        }
-      }
       for (const [index, variant] of entry.variants.entries()) {
         const query = new URLSearchParams({
           [SHOT_PARAMS.entry]: entry.id,
@@ -398,19 +358,13 @@ export async function renderGallery(
         );
         await frame.waitFor({ timeout: NAV_TIMEOUT_MS });
         const png = await frame.screenshot(SCREENSHOT);
-        shots.push({
-          component: entry.id,
-          variant,
-          index,
-          specPath: entry.specPath,
-          png,
-        });
+        shots.push({ component: entry.id, variant, index, png });
       }
     }
     if (errors.length > 0)
       throw new RenderError(`the gallery threw an error: ${errors[0]}`);
     await context.close();
-    writeBundle(out, galleryBundle(commit, shots, specs, renderer));
+    writeBundle(out, galleryBundle(commit, shots, renderer));
   });
   return checked(out, commit, "gallery");
 }
@@ -478,7 +432,7 @@ async function renderScreen(
   }
 }
 
-// ---- Options -------------------------------------------------------------------------------------
+// ---- Git and the written bundle -----------------------------------------------------------------
 
 function gitLines(root: string, args: string[]): string[] {
   return execFileSync("git", ["-C", root, ...args], { encoding: "utf8" })
@@ -486,131 +440,7 @@ function gitLines(root: string, args: string[]): string[] {
     .filter((l) => l !== "");
 }
 
-export async function renderOptions(
-  browser: Browser,
-  root: string,
-  commit: string,
-  out: string,
-  renderer: Renderer,
-  changedSince?: string,
-): Promise<BundleSummary | null> {
-  const tracked = gitLines(root, ["ls-files"]);
-  const changed =
-    changedSince === undefined
-      ? undefined
-      : gitLines(root, ["diff", "--name-only", `${changedSince}...HEAD`]);
-  const found = optionFolders(tracked, changed);
-  if ("problem" in found) throw new RenderError(found.problem);
-  if (found.folders.length === 0) return null;
-  return renderOptionPages(
-    browser,
-    root,
-    commit,
-    out,
-    renderer,
-    found.folders,
-    "options",
-  );
-}
-
-/** Every option folder at the commit, for the visual comparison (D-281). */
-export async function renderHeadOptions(
-  browser: Browser,
-  root: string,
-  commit: string,
-  out: string,
-  renderer: Renderer,
-): Promise<BundleSummary | null> {
-  const found = headOptionFolders(gitLines(root, ["ls-files"]));
-  if ("problem" in found) throw new RenderError(found.problem);
-  if (found.folders.length === 0) return null;
-  return renderOptionPages(
-    browser,
-    root,
-    commit,
-    out,
-    renderer,
-    found.folders,
-    "head-options",
-  );
-}
-
-async function renderOptionPages(
-  browser: Browser,
-  root: string,
-  commit: string,
-  out: string,
-  renderer: Renderer,
-  folders: readonly OptionFolder[],
-  kind: "options" | "head-options",
-): Promise<BundleSummary> {
-  const { origin, server } = await serve(root);
-  try {
-    const context = await newContext(browser, origin);
-    const rendered: RenderedOption[] = [];
-    for (const folder of folders) {
-      const page = await context.newPage();
-      // Only this option's own folder (D-285); a page route runs before the context's.
-      const own = `${origin}/${folder.path}/`;
-      let refused = 0;
-      await page.route("**/*", (route) => {
-        if (route.request().url().startsWith(own)) return route.continue();
-        refused += 1;
-        return route.abort();
-      });
-      await page.goto(`${origin}/${folder.path}/${OPTION_PAGE}`, {
-        waitUntil: "load",
-        timeout: NAV_TIMEOUT_MS,
-      });
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const marked: MarkedElement[] = await page.$$eval(
-        `[${OPTION_MARKERS.component}]`,
-        (els, m) =>
-          els.map((el) => {
-            const r = el.getBoundingClientRect();
-            const attributes: Record<string, string | undefined> = {
-              [m.component]: el.getAttribute(m.component) ?? undefined,
-            };
-            const variant = el.getAttribute(m.variant);
-            if (variant !== null) attributes[m.variant] = variant;
-            return {
-              attributes,
-              box: {
-                x: r.left + window.scrollX,
-                y: r.top + window.scrollY,
-                width: r.width,
-                height: r.height,
-              },
-            };
-          }),
-        OPTION_MARKERS,
-      );
-      const png = await page.screenshot({ ...SCREENSHOT, fullPage: true });
-      await page.close();
-      if (refused > 0) {
-        console.log(`${folder.path}: refused ${refused} requests outside its folder`);
-      }
-      const { width, height } = pngSize(png);
-      const regions = optionRegions(marked, { width, height });
-      if ("problem" in regions)
-        throw new RenderError(`${folder.path}: ${regions.problem}`);
-      rendered.push({ ...folder, png, regions: regions.regions });
-    }
-    await context.close();
-    writeBundle(out, optionsBundle(commit, rendered, kind, renderer));
-  } finally {
-    server.close();
-  }
-  return checked(out, commit, kind);
-}
-
-/** Width and height from a PNG's header. */
-function pngSize(png: Uint8Array): { width: number; height: number } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-  return { width: view.getUint32(16), height: view.getUint32(20) };
-}
-
-function checked(out: string, commit: string, kind: BundleKind): BundleSummary {
+function checked(out: string, commit: string, kind: KitKind): BundleSummary {
   const result = checkBundle(out, commit, kind);
   if ("problem" in result) {
     throw new RenderError(
@@ -629,10 +459,8 @@ export function describeSummary(
 ): string {
   const what =
     summary.kind === "gallery"
-      ? `${summary.images} gallery shots, ${summary.extras} spec files`
-      : summary.kind === "screens"
-        ? `${summary.images} screen renders, ${summary.extras} option folders with screens`
-        : `${summary.images} option pages, ${summary.extras} marked regions`;
+      ? `${summary.images} gallery shots of ${summary.extras} entries`
+      : `${summary.images} screen renders, ${summary.extras} option folders with screens`;
   return `render-screenshots: ${summary.kind} bundle for ${commit}: ${what}; manifest validated (${join(out, "manifest.json")})`;
 }
 
@@ -644,13 +472,11 @@ async function main(argv: string[]): Promise<void> {
       commit: { type: "string" },
       out: { type: "string" },
       root: { type: "string" },
-      "changed-since": { type: "string" },
     },
     strict: true,
   });
   const kind = KINDS.find((k) => k === values.kind);
-  if (!kind)
-    throw new RenderError("--kind must be gallery, options, head-options or screens");
+  if (!kind) throw new RenderError("--kind must be gallery or screens");
   const commit = values.commit ?? "";
   if (!COMMIT.test(commit))
     throw new RenderError("--commit must be a full 40-character commit sha");
@@ -660,13 +486,6 @@ async function main(argv: string[]): Promise<void> {
     throw new RenderError(
       "RENDERER_IMAGE must name an image pinned by digest, <name>:<tag>@sha256:<64 hex>",
     );
-  }
-  const changedSince = values["changed-since"];
-  if (changedSince !== undefined && !COMMIT.test(changedSince)) {
-    throw new RenderError("--changed-since must be a full 40-character commit sha");
-  }
-  if (changedSince !== undefined && kind !== "options") {
-    throw new RenderError("--changed-since applies to --kind options only");
   }
   const root = resolve(values.root ?? process.cwd());
   const out = resolve(values.out);
@@ -681,16 +500,11 @@ async function main(argv: string[]): Promise<void> {
     const summary =
       kind === "gallery"
         ? await renderGallery(browser, root, commit, out, renderer)
-        : kind === "screens"
-          ? await renderScreens(browser, root, commit, out, renderer)
-          : kind === "options"
-            ? await renderOptions(browser, root, commit, out, renderer, changedSince)
-            : await renderHeadOptions(browser, root, commit, out, renderer);
-    const nothing = kind === "screens" ? "screen entries" : "option folders";
+        : await renderScreens(browser, root, commit, out, renderer);
     console.log(
       summary
         ? describeSummary(summary, commit, out)
-        : `render-screenshots: no ${nothing} to render; no ${kind} bundle written`,
+        : "render-screenshots: no screen entries to render; no screens bundle written",
     );
   } finally {
     await browser.close();

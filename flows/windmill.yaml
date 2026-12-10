@@ -189,7 +189,7 @@ flows:
     # head (O-104), each when its own due check says so, which the receiver used to start as
     # option_capture and advance_item. It reads what any flow reads (the runner's database login,
     # the spec version, the Apps' names, and the runner App's key, id and installation id on its
-    # first token), and for those steps what they read (CI's options bundle; the cluster token,
+    # first token), and for those steps what they read (CI's screens bundle; the cluster token,
     # agent images and run settings, the QA App's key and id and the model key when QA's run
     # starts). It uses the receiver's Windmill token (the `platform` environment secret
     # `RECEIVER_WINDMILL_TOKEN`, in the cluster Secret `github-receiver-windmill-token`, runbook
@@ -268,7 +268,7 @@ flows:
     path: f/foreman/option_capture
     entry: flows/option-capture.ts
     # Called with a design item's id once CI has finished on its PR head (O-88, D-274). It
-    # captures the Designer's exploration options from CI's `options` bundle, opens Didi's
+    # captures the Designer's exploration options from CI's `screens` bundle, opens Didi's
     # visual-approval request and asks again for the Designer report's move into Waiting for
     # Didi. A refusal the Designer caused counts once per head and starts the fix round; the
     # request links CI's run on any repository (O-89, D-348). No service starts it any more

@@ -33,7 +33,13 @@ import {
 import { createIngestStarts } from "../../src/github-receiver/ingest-starts.ts";
 import { createLogger } from "../../src/service-kit/logger.ts";
 import { startService, type RunningService } from "../../src/service-kit/server.ts";
-import { FEATURE, setupCapture, type CaptureSetup } from "../option-capture-fixture.ts";
+import {
+  optionScreenFiles,
+  optionScreens,
+  SCREEN_FEATURE,
+  setupCapture,
+  type CaptureSetup,
+} from "../option-capture-fixture.ts";
 import { DEVELOPER_APP, HEAD, REPO } from "../reconcile-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
 
@@ -107,7 +113,7 @@ async function setup(options: { bundle?: boolean } = {}): Promise<Harness> {
   const ingest = createFakeIngestStart();
   const logger = createLogger("github-receiver", () => undefined);
 
-  // A design item in exploration whose Designer run ended `success`, CI's options bundle at its
+  // A design item in exploration whose Designer run ended `success`, CI's screens bundle at its
   // head, and its PR on the dispatched branch, opened by the Designer App.
   const capture = await setupCapture(f, {
     screenshots: f.screenshots,
@@ -118,10 +124,7 @@ async function setup(options: { bundle?: boolean } = {}): Promise<Harness> {
     branch: DESIGN_BRANCH,
   });
   f.github.putPullRequest(pr(DESIGN_PR, DESIGN_BRANCH, HEAD, DESIGNER_APP));
-  f.github.setChangedPaths(REPO, DESIGN_PR, [
-    `${FEATURE}/options/a/index.html`,
-    `${FEATURE}/options/b/index.html`,
-  ]);
+  f.github.setChangedPaths(REPO, DESIGN_PR, ["a", "b"].flatMap(optionScreenFiles));
   f.github.setCheckRuns(REPO, HEAD, checks());
   // A code item In development, its PR on the dispatched branch, opened by the Developer App.
   const code = await f.node("in_development");
@@ -348,10 +351,15 @@ describe("option capture follows CI's end in the ingest flow, when it was due be
       kind: "screenshot",
       commitSha: HEAD,
     });
-    expect(shots.map((s) => s.ref).sort()).toEqual([
-      optionScreenshotRef(HEAD, "a"),
-      optionScreenshotRef(HEAD, "b"),
-    ]);
+    // One row per option and screen at the `phone` render.
+    expect(shots.map((s) => s.ref).sort()).toEqual(
+      ["a", "b"].flatMap((o) =>
+        optionScreens(o).map(
+          (screen) =>
+            `${optionScreenshotRef(HEAD, o)}:${SCREEN_FEATURE}/${screen}:phone`,
+        ),
+      ),
+    );
     // A replay starts no run; the same CI end from another check suite records nothing new; the
     // run's own workflow_run delivery starts no run at all (D-529).
     await h.send("check_suite", "d-1", ciEnd(HEAD, DESIGN_PR));
@@ -414,7 +422,7 @@ describe("option capture follows CI's end in the ingest flow, when it was due be
     ]);
     h.f.github.putPullRequest(pr(DESIGN_PR, DESIGN_BRANCH, NEXT_HEAD, DESIGNER_APP));
     h.f.github.setCheckRuns(REPO, NEXT_HEAD, checks());
-    h.capture.putOptions(["a", "b"], { sha: NEXT_HEAD });
+    h.capture.putScreens(["a", "b"], { sha: NEXT_HEAD });
     await h.send("check_suite", "d-2", ciEnd(NEXT_HEAD, DESIGN_PR));
     expect(await h.runStarted()).toMatchObject([
       {

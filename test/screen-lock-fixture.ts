@@ -5,7 +5,8 @@
 // the screenshot pipeline. A helper puts CI's `screens` bundle at a commit: the approved screens
 // in option a's folder or under `screens/`, each with its approved pixels unless a test changes
 // them, beside a screen nobody locked. An item whose options are pages is set up the same way with
-// no screens. Synthetic images and a made-up renderer only.
+// no screens: its option rows and request are written as capture wrote them from option pages
+// before D-552, since capture no longer reads pages. Synthetic images and a made-up renderer only.
 import { createHash } from "node:crypto";
 
 import type { FakeScreenshotBundles } from "../src/adapters/screenshots/fake.ts";
@@ -13,13 +14,19 @@ import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
 import { approvalDecision } from "../src/core/approvals.ts";
 import { visualApprovalTopic } from "../src/core/guards/design.ts";
 import { createLibrary } from "../src/core/library.ts";
-import { createOptionCaptures } from "../src/core/option-capture.ts";
+import {
+  createOptionCaptures,
+  optionScreenshotRef,
+  visualApprovalQuestion,
+  type CaptureStep,
+} from "../src/core/option-capture.ts";
 import type {
   Renderer,
   ScreenOption,
   ScreenShot,
 } from "../src/core/screenshot-manifest.ts";
 import type { GateRequest } from "../src/core/store.ts";
+import { optionScreenshotPayload } from "../src/core/visual-comparison.ts";
 import { solidRaster, type Raster } from "../src/core/visual-diff.ts";
 import {
   FEATURE,
@@ -87,6 +94,65 @@ export interface LockSetup {
 
 const fileName = (screen: string) => screen.slice(screen.indexOf("/") + 1);
 
+/**
+ * What capture recorded at HEAD for options `a` and `b` as option pages before D-552: one runner
+ * `screenshot` per page, with no screen, and Didi's open visual-approval request.
+ */
+async function pageCapture(
+  f: ReconcileFixture,
+  capture: CaptureSetup,
+): Promise<CaptureStep> {
+  const { nodeId, designerRun } = capture;
+  for (const option of ["a", "b"]) {
+    const png = encodePng(solidRaster(120, 80, [250, 250, 250, 255]));
+    await f.store.insertEvidence({
+      id: f.deps.ids.next(),
+      nodeId,
+      runId: designerRun.id,
+      kind: "screenshot",
+      ref: optionScreenshotRef(HEAD, option),
+      commitSha: HEAD,
+      payload: optionScreenshotPayload({
+        option,
+        path: `${FEATURE}/options/${option}`,
+        file: `pages/${FEATURE}/options/${option}.png`,
+        sha256: sha256(png),
+        width: 120,
+        height: 80,
+        regions: [],
+      }),
+      recordedBy: "runner",
+      recordedAt: f.clock.now(),
+      supersedesId: null,
+    });
+  }
+  const node = await f.store.getNode(nodeId);
+  if (!node) throw new Error("no item");
+  const request = await createLibrary(f.deps).openGateRequest({
+    projectId: node.projectId,
+    nodeId,
+    topicKey: visualApprovalTopic(nodeId),
+    kind: "visual_approval",
+    owner: "didi",
+    blocking: true,
+    payload: {
+      question: visualApprovalQuestion(`https://github.com/${REPO}/actions/runs/1`),
+      options: ["a", "b"],
+      captureCommitSha: HEAD,
+      openedBy: "option_capture",
+    },
+  });
+  return {
+    nodeId,
+    step: "opened",
+    gateRequestId: request.id,
+    supersededId: null,
+    headSha: HEAD,
+    options: ["a", "b"],
+    designerRunId: designerRun.id,
+  };
+}
+
 export async function setupLock(
   f: ReconcileFixture,
   options: {
@@ -95,7 +161,10 @@ export async function setupLock(
     buildCi?: boolean;
     /** Puts the item In QA review after Didi's pick (true unless given). */
     review?: boolean;
-    /** Captures option screens (true unless given); false captures the option pages only. */
+    /**
+     * Captures option screens (true unless given); false records option pages only, as capture
+     * did before D-552.
+     */
     screens?: boolean;
     /** The captured `screens` manifest names `SCREENS_RENDERER` (true unless given). */
     captureRenderer?: boolean;
@@ -104,16 +173,20 @@ export async function setupLock(
   await f.setting("dry_run", false);
   const capture = await setupCapture(f, {
     ...(options.screenshots ? { screenshots: options.screenshots } : {}),
+    bundle: false,
   });
   const { nodeId, screenshots } = capture;
+  let captured: CaptureStep;
   if (options.screens !== false) {
     capture.putScreens(["a", "b"], { renderer: options.captureRenderer !== false });
+    captured = await createOptionCaptures({
+      ...f.deps,
+      screenshots,
+      png: pngCodec,
+    }).capture(nodeId);
+  } else {
+    captured = await pageCapture(f, capture);
   }
-  const captured = await createOptionCaptures({
-    ...f.deps,
-    screenshots,
-    png: pngCodec,
-  }).capture(nodeId);
   if (captured.step !== "opened")
     throw new Error(`capture did not open: ${captured.step}`);
   const [request] = await f.store.listGateRequests(

@@ -1,8 +1,9 @@
 // Unit seam: what is left of the visual comparison's module since ADR 0120 slice 6a (D-551) on
 // the memory store with the real machine-2 contracts: the manifest check, the raster fingerprint,
-// Didi's approved option, the option markers, and how the guards read a `visual_comparison` on
-// the head (D-252). The runner's screen lock writes that record today (./screen-lock.test.ts);
-// the rows here are written directly, as the lock and the earlier visual run left them.
+// Didi's approved option, and how the guards read a `visual_comparison` on the head (D-252). The
+// option markers went with the option pages in slice 6c (D-552). The runner's screen lock writes
+// that record today (./screen-lock.test.ts); the rows here are written directly, as the lock and
+// the earlier visual run left them.
 import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
@@ -24,8 +25,6 @@ import {
   approvedOption,
   approvedOptionRecord,
   readScreenshotManifest,
-  OPTION_MARKERS,
-  regionFromMarker,
 } from "../src/core/visual-comparison.ts";
 import { solidRaster } from "../src/core/visual-diff.ts";
 import { createReconcileFixture, HEAD } from "./reconcile-fixture.ts";
@@ -45,7 +44,7 @@ async function setup() {
 
 describe("readScreenshotManifest", () => {
   const gallery = (extra: Record<string, unknown> = {}) => ({
-    foremanScreenshots: 1,
+    foremanScreenshots: 2,
     kind: "gallery",
     commit: HEAD,
     shots: [
@@ -56,10 +55,8 @@ describe("readScreenshotManifest", () => {
         sha256: "0".repeat(64),
         width: 10,
         height: 10,
-        specPath: "design/gallery/example-button/spec.md",
       },
     ],
-    specs: [],
     ...extra,
   });
 
@@ -250,32 +247,6 @@ describe("the approved option", () => {
     const { f } = await setup();
     const other = await f.node("writing_spec", { track: "design" });
     expect(await approvedOptionRecord(f.store, other.id)).toBeNull();
-  });
-});
-
-describe("the option markers", () => {
-  it("reads a marked element as a region, and no other element", () => {
-    const box = { x: 1, y: 2, width: 3, height: 4 };
-    expect(OPTION_MARKERS).toEqual({
-      component: "data-component",
-      variant: "data-variant",
-    });
-    expect(regionFromMarker({ "data-component": "example-button" }, box)).toEqual({
-      component: "example-button",
-      variant: null,
-      ...box,
-    });
-    expect(
-      regionFromMarker(
-        { "data-component": "example-button", "data-variant": "Primary" },
-        box,
-      ),
-    ).toMatchObject({ variant: "Primary" });
-    expect(regionFromMarker({ "data-variant": "Primary" }, box)).toBeNull();
-    expect(regionFromMarker({ "data-component": "Example Button" }, box)).toBeNull();
-    expect(
-      regionFromMarker({ "data-component": "a", "data-variant": "x\n## y" }, box),
-    ).toBeNull();
   });
 });
 
