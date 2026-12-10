@@ -1,17 +1,16 @@
 // The Messages API image's run (QA, Council, Triage; ADR 0106, 0107, 0112): read the settings
 // and the task, run the loop against the egress proxy's provider address with a placeholder key,
 // and print one result line. QA reads its tree with the read-only file tool and posts its
-// verdict through the state API; Council and Triage return structured output only. A QA task
-// with images is the visual comparison (D-242): no tools, the images in the first message, and
-// structured output only, which the runner checks and records; it posts nothing. A Council task
-// with images is its call on a visual approval (D-270): the same, through the structured run.
+// verdict through the state API; Council and Triage return structured output only. A Council task
+// with images is its call on a visual approval (D-270): no tools, the images in the first
+// message, and structured output only, through the structured run.
 // A provider without structured outputs (DeepInfra's Anthropic endpoint, O-152) gets the same
 // answer through an `answer` tool the model must call (FOREMAN_ANSWER_VIA=tool).
 // QA's review and Triage also get the read-only context tools their task file lists (ADR 0119
 // slice 3c, ../shared/context-tools.ts): after QA's file tools, and before the answer tool, which
 // stays last. When their task lists documentation hosts (slice 4b), the documentation lookup
 // (../shared/docs-lookup.ts) comes after the context tools, through the proxy's lookup route
-// (FOREMAN_LOOKUP_URL). QA's visual comparison and the Council never get either. When QA's review
+// (FOREMAN_LOOKUP_URL). The Council never gets either. When QA's review
 // task has the browser (ADR 0119 slice 5c), its browser tools (./browser-tools.ts) come after the
 // lookup, through the run's browser pod (FOREMAN_BROWSER_URL), and before the answer tool.
 // A Council task with a `discussion` (ADR 0119 slice 6, D-483) runs as one discussion that
@@ -26,7 +25,6 @@ import { readConfig, type Setting } from "../../service-kit/config.ts";
 import { createLogger } from "../../service-kit/logger.ts";
 import { parseRunPrice } from "../shared/price.ts";
 import { withinFindingBounds } from "../../core/out-of-scope-findings.ts";
-import { cleanVisualAnswer, visualAnswerProblem } from "./visual-comparison-answer.ts";
 import {
   errorResult,
   exitCode,
@@ -469,45 +467,6 @@ async function qaRun(
   };
 }
 
-async function visualRun(
-  settings: ImageSettings,
-  task: AgentTaskFile,
-  client: MessagesClient,
-  common: Common,
-  deps: ApiImageDeps,
-  secrets: readonly string[],
-): Promise<AgentResult> {
-  const outputSchema = task.outputSchema;
-  if (!outputSchema)
-    return errorResult("a visual comparison task needs its answer schema");
-  const images = task.images ?? [];
-  const { result } = await runLoop({
-    client,
-    model: settings.model,
-    maxTurns: settings.maxTurns,
-    maxUsd: settings.maxUsd,
-    ...common,
-    ...(deps.clock ? { clock: deps.clock } : {}),
-    system: systemText("qa", task.instructions, true, common.answerVia),
-    tools: [],
-    input: fencedInput(task.input),
-    images,
-    outputSchema,
-    // D-524: an answer the runner would refuse goes back once with the rule it broke, as QA's
-    // review verdict does (D-517). The check is the runner's own (./visual-comparison-answer.ts).
-    checkAnswer: (answer) =>
-      visualAnswerProblem(answer, { secrets, schema: outputSchema, images }),
-  });
-  if (result.status !== "success") return result;
-  // The runner checks the answer against its schema and rules (src/core/visual-comparison.ts).
-  // Here only credential values are removed, and the out-of-scope findings cut back to their
-  // bounds, as for QA's verdict (D-244, O-65).
-  const cleaned = cleanVisualAnswer(result.finalText, secrets);
-  if ("problem" in cleaned)
-    return { ...result, status: "error", errorText: cleaned.problem };
-  return { ...result, structured: cleaned.structured };
-}
-
 async function structuredRun(
   settings: ImageSettings,
   task: AgentTaskFile,
@@ -611,32 +570,22 @@ export async function runClaudeApiImage(
           })
         : undefined;
     result =
-      settings.role === "qa" && task.images !== undefined
-        ? await visualRun(settings, task, client, common, deps, secrets)
-        : settings.role === "qa"
-          ? await qaRun(
-              settings,
-              task,
-              env,
-              client,
-              deps,
-              common,
-              secrets,
-              context,
-              lookup,
-              browser,
-            )
-          : settings.role === "council" && task.discussion !== undefined
-            ? await discussionRun(settings, task, client, common, deps, secrets)
-            : await structuredRun(
-                settings,
-                task,
-                client,
-                common,
-                deps,
-                context,
-                lookup,
-              );
+      settings.role === "qa"
+        ? await qaRun(
+            settings,
+            task,
+            env,
+            client,
+            deps,
+            common,
+            secrets,
+            context,
+            lookup,
+            browser,
+          )
+        : settings.role === "council" && task.discussion !== undefined
+          ? await discussionRun(settings, task, client, common, deps, secrets)
+          : await structuredRun(settings, task, client, common, deps, context, lookup);
   } catch (error) {
     // Setting and task errors name the problem, never a value.
     result = errorResult(error instanceof Error ? error.message : "the run failed");

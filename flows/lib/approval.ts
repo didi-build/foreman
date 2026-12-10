@@ -297,9 +297,9 @@ export interface AfterAnswer {
  * Approve adds that one host to the trusted list, once, when no switch holds the runner
  * (src/core/docs-sites.ts, ADR 0119 slice 4c). For a design item's visual-approval request
  * (D-501), the item takes the move Didi's answer calls for (src/core/visual-answers.ts), and after
- * it the Designer's next run starts when no switch holds the runner: the spec run after Approve
- * (D-502), the fix round after Request changes or Reject. Any other gate kind asks for nothing of
- * its own.
+ * it the Designer's next run starts when no switch holds the runner: the Finishing run after
+ * Approve (D-502), the fix round after Request changes or Reject. Any other gate kind asks for
+ * nothing of its own.
  * Last, when no switch holds the runner, the request's item gets its first run if the answer left
  * it ready (D-329, ./ready-runs.ts): the check decides, so an item still held, blocked, gated or
  * running gets nothing. An escalation Didi's answer returned to a building state starts the

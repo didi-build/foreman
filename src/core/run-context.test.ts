@@ -156,7 +156,6 @@ describe("which task types get a summary (unit, ADR 0119 slice 3a)", () => {
     expect(contextTaskType("developer", "developer:infra")).toBe("developer:infra");
     expect(contextTaskType("qa", "qa:review")).toBe("qa:review");
     for (const [role, taskType] of [
-      ["qa", "qa:visual"],
       ["council", "council"],
       ["council", "council:visual"],
       ["developer", "developer:close"],

@@ -11,7 +11,8 @@
 // dispatch is refused with `no_route` until then. The run gets the item, the request's options,
 // and each option's screenshot as an image: the `screenshot` evidence the runner recorded for that
 // option, read from CI's options bundle at its capture commit through the `ScreenshotBundles` port
-// and checked against its SHA-256 (as QA's visual comparison reads it, ./visual-comparison.ts).
+// and checked against its SHA-256 (the bundle types and the screenshot reader are in
+// ./visual-comparison.ts).
 // A bundle from a PR that changes the screenshot pipeline is never read (D-279), so the call does
 // not start on it.
 //

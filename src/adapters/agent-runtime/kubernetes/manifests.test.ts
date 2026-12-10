@@ -1457,11 +1457,6 @@ describe("checkRunSpec (unit: refusing a run that breaks ADR 0106)", () => {
       /only QA's review/,
     ],
     [
-      "QA's visual comparison with a browser",
-      { ...QA, visual: true, fetchAllowedHosts: undefined, browser: true },
-      /only QA's review/,
-    ],
-    [
       "a browser that is not exactly true",
       { ...QA, browser: "yes" as unknown as true },
       /only QA's review/,

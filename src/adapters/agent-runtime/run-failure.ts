@@ -58,7 +58,6 @@ export const FIXED_RUN_ERRORS: readonly RegExp[] = [
   /^the answer is not JSON$/,
   /^the state API could not be reached to record the verdict$/,
   /^the state API refused the verdict with status \d{3}$/,
-  /^a visual comparison task needs its answer schema$/,
   // A Council discussion's (ADR 0119 slice 6).
   /^a discussion task needs its discussion and its answer schema$/,
   /^a view call gave no view$/,

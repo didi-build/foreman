@@ -45,7 +45,6 @@ import {
   type ReconcileReport,
 } from "../../src/core/reconcile.ts";
 import type { AgentRole } from "../../src/core/store.ts";
-import { VISUAL_TASK_TYPE } from "../../src/core/visual-comparison.ts";
 import type { FlowDeps } from "./compose.ts";
 import { startReadyRuns, type ReadyRunStart } from "./ready-runs.ts";
 import { startRun, type StartRunResult } from "./start-run.ts";
@@ -144,16 +143,9 @@ function createSteps(deps: FlowDeps) {
       return await startRun(deps, {
         nodeId: plan.nodeId,
         role,
-        // QA's dispatch names the pull request and head commit the plan read, and its task type:
-        // the review by default, or the visual comparison (D-242).
+        // QA's dispatch names the pull request and head commit the plan read.
         ...(role === "qa" && plan.run
-          ? {
-              headSha: plan.run.headSha,
-              prNumber: plan.run.prNumber,
-              ...(plan.run.taskType === VISUAL_TASK_TYPE
-                ? { taskType: VISUAL_TASK_TYPE }
-                : {}),
-            }
+          ? { headSha: plan.run.headSha, prNumber: plan.run.prNumber }
           : {}),
       });
     } catch (error) {

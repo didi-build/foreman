@@ -10,10 +10,8 @@ import {
   mapRunEnd,
   parseAgentResult,
 } from "../../adapters/agent-runtime/kubernetes/result.ts";
-import { LEGACY_QA_VISUAL_SCHEMA } from "../../../test/qa-visual-legacy.ts";
 import { CEILING_MESSAGE } from "../../egress-proxy/proxy.ts";
 import { firstRunPrice } from "../../core/routing-testing.ts";
-import { visualImageLabels } from "../../core/visual-comparison-answer.ts";
 import { PLACEHOLDER_CREDENTIAL } from "../shared/settings.ts";
 import { reply, startFakeProxy, type FakeProxy } from "../testing/fake-proxy.ts";
 import { BROWSER_RESULT_NOTICE } from "./browser-tools.ts";
@@ -1000,186 +998,30 @@ describe("a Council discussion (integration: the image runs one discussion that 
   });
 });
 
-describe("QA's visual comparison (integration: images in, structured output, no tools, D-242)", () => {
-  const schema = {
-    type: "object",
-    additionalProperties: false,
-    required: ["components"],
-    // Optional, as in QA's real schema: the image checks the answer against this schema (D-524).
-    properties: {
-      components: { type: "array", items: { type: "string" } },
-      outOfScopeFindings: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["title", "detail"],
-          properties: { title: { type: "string" }, detail: { type: "string" } },
-        },
-      },
-    },
-  };
-  const visualTask = {
-    instructions: "Compare the images.",
-    input: "Pair 1 of 1.",
+describe("images on a task other than the Council's (integration: refused before any model call, D-270)", () => {
+  const imageTask = {
+    instructions: "Look at the images.",
+    input: "One image.",
     nodeId: NODE_ID,
     evidenceIds: [],
-    outputSchema: schema,
-    images: [
-      {
-        label: "Image 1: the approved option",
-        mediaType: "image/png",
-        data: "iVBORw0KGgo=",
-      },
-      {
-        label: "Image 2: the built component",
-        mediaType: "image/png",
-        data: "iVBORw0KGgp=",
-      },
-    ],
+    outputSchema: { type: "object", properties: {} },
+    images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
   };
 
-  it("sends each image after its label, with no tools, and posts nothing", async () => {
-    proxy.replies.push(
-      reply.text(
-        JSON.stringify({
-          components: ["match"],
-          outOfScopeFindings: [{ title: "Token leak", detail: `saw ${STATE_TOKEN}` }],
-        }),
-      ),
+  it("refuses images on a QA or Triage task", async () => {
+    const triage = await run(
+      envFor("triage", { ...imageTask, nodeId: undefined, evidenceIds: undefined }),
     );
-    const { code, result } = await run(envFor("qa", visualTask));
-    expect(code).toBe(0);
-    expect(result).toMatchObject({
-      status: "success",
-      structured: { components: ["match"] },
-    });
-    expect(JSON.stringify(result)).not.toContain(STATE_TOKEN);
-    const body = proxy.modelRequests[0]?.body;
-    expect(body?.tools).toBeUndefined();
-    expect(body?.output_config).toEqual({ format: { type: "json_schema", schema } });
-    const content = (body?.messages as { content: unknown }[])[0]?.content as {
-      type: string;
-      text?: string;
-      source?: unknown;
-    }[];
-    expect(content.map((c) => c.type)).toEqual([
-      "text",
-      "text",
-      "image",
-      "text",
-      "image",
-    ]);
-    expect(content[1]?.text).toBe("Image 1: the approved option");
-    expect(content[2]?.source).toEqual({
-      type: "base64",
-      media_type: "image/png",
-      data: "iVBORw0KGgo=",
-    });
-    expect(system(0)[0]?.text).toContain("comparing screenshots");
-    expect(proxy.stateApiRequests).toEqual([]);
-  });
-
-  it("refuses images on a role other than QA or the Council, and images with evidence ids", async () => {
-    const { result } = await run(
-      envFor("triage", { ...visualTask, nodeId: undefined, evidenceIds: undefined }),
-    );
-    expect(result).toMatchObject({
+    expect(triage.result).toMatchObject({
       status: "error",
-      errorText: "only a QA or Council task carries images",
+      errorText: "only a Council task carries images",
     });
-    const cited = await run(
-      envFor("qa", { ...visualTask, evidenceIds: [EVIDENCE_ID] }),
-    );
-    expect(cited.result).toMatchObject({
+    const qa = await run(envFor("qa", imageTask));
+    expect(qa.result).toMatchObject({
       status: "error",
-      errorText: "a QA task with images cites no evidence ids",
+      errorText: "only a Council task carries images",
     });
     expect(proxy.modelRequests).toEqual([]);
-  });
-
-  describe("a second try for an answer the runner would refuse (D-524)", () => {
-    // QA's answer schema as its bot file gave it before D-550 (test/qa-visual-legacy.ts), and
-    // labels made the runner's way, so they name the compared pair.
-    const pair = { component: "status-button", variant: "Default" };
-    const [approvedLabel, builtLabel] = visualImageLabels(1, pair);
-    const realSchema = LEGACY_QA_VISUAL_SCHEMA;
-    const pairTask = {
-      ...visualTask,
-      outputSchema: realSchema,
-      images: [
-        { ...visualTask.images[0], label: approvedLabel },
-        { ...visualTask.images[1], label: builtLabel },
-      ],
-    };
-    const good = {
-      components: [
-        {
-          ...pair,
-          result: "differs",
-          findings: [
-            { what: "The label is bold.", specLine: "Labels are regular weight." },
-          ],
-        },
-      ],
-    };
-    const broken = { components: [{ ...pair, result: "differs", findings: [] }] };
-
-    it("sends a differs with no findings back once with the runner's rule, then hands over the second answer", async () => {
-      expect(realSchema).toBeDefined();
-      proxy.replies.push(
-        reply.text(JSON.stringify(broken)),
-        reply.text(JSON.stringify(good)),
-      );
-      const { code, result } = await run(envFor("qa", pairTask));
-      expect(code).toBe(0);
-      expect(result).toMatchObject({ status: "success", turns: 2, structured: good });
-      // The second request is the same conversation, with the rule after the first answer.
-      const [first, second] = proxy.modelRequests.map(
-        (r) => r.body.messages as { role: string; content: unknown }[],
-      );
-      expect(second?.slice(0, first?.length)).toEqual(first);
-      expect(second?.slice(-2)).toEqual([
-        { role: "assistant", content: expect.any(Array) },
-        {
-          role: "user",
-          content:
-            "Your last answer could not be used: components[0]: differs needs 1 to 10 findings. Answer again, following the schema.",
-        },
-      ]);
-      expect(proxy.stateApiRequests).toEqual([]);
-    });
-
-    it("sends an answer that leaves out the compared pair back once", async () => {
-      proxy.replies.push(
-        reply.text(JSON.stringify({ components: [] })),
-        reply.text(JSON.stringify(good)),
-      );
-      const { result } = await run(envFor("qa", pairTask));
-      expect(result).toMatchObject({ status: "success", turns: 2, structured: good });
-      const last = (proxy.modelRequests[1]?.body.messages as { content: unknown }[]).at(
-        -1,
-      );
-      expect(last?.content).toBe(
-        "Your last answer could not be used: the answer leaves out a compared pair. Answer again, following the schema.",
-      );
-    });
-
-    it("hands over a usable first answer with no second request", async () => {
-      proxy.replies.push(reply.text(JSON.stringify(good)));
-      const { result } = await run(envFor("qa", pairTask));
-      expect(result).toMatchObject({ status: "success", turns: 1, structured: good });
-      expect(proxy.modelRequests).toHaveLength(1);
-    });
-
-    it("tries again only once: a second broken answer goes on to the runner, which refuses it", async () => {
-      proxy.replies.push(
-        reply.text(JSON.stringify(broken)),
-        reply.text(JSON.stringify(broken)),
-      );
-      const { result } = await run(envFor("qa", pairTask));
-      expect(result).toMatchObject({ status: "success", turns: 2, structured: broken });
-      expect(proxy.modelRequests).toHaveLength(2);
-    });
   });
 });
 
@@ -1346,31 +1188,6 @@ describe("the answer and the cache key per provider (integration: DeepInfra's An
     expect(toolNames(1)).toEqual(["answer"]);
     expect(proxy.modelRequests[1]?.body.tool_choice).toEqual({ type: "any" });
     expect(proxy.stateApiRequests).toHaveLength(1);
-  });
-
-  it("gives QA's visual comparison the answer tool and its own answer line", async () => {
-    proxy.replies.push(reply.toolUse("answer", { decision: "match" }, "toolu_1"));
-    const { result } = await run(
-      envFor(
-        "qa",
-        {
-          ...structuredTask,
-          nodeId: NODE_ID,
-          evidenceIds: [],
-          images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-        },
-        deepInfra,
-      ),
-    );
-    expect(result).toMatchObject({
-      status: "success",
-      structured: { decision: "match" },
-    });
-    expect(system(0)[0]?.text).toContain(
-      "When you are done, call the answer tool with your answer, following its schema: one entry for each pair, with its component, variant, result (match, differs or cannot_tell) and findings.",
-    );
-    expect(system(0)[0]?.text).not.toContain("Answer only with JSON");
-    expect(toolNames(0)).toEqual(["answer"]);
   });
 
   it("reports an unusable answer as before when the run ends without the answer tool, after QA's second try", async () => {
@@ -1658,20 +1475,6 @@ describe("the read-only context tools (integration: QA's review and Triage, ADR 
 
   it.each([
     [
-      "QA's visual comparison",
-      "qa" as const,
-      {
-        instructions: "Compare.",
-        input: "Pair 1.",
-        nodeId: NODE_ID,
-        evidenceIds: [],
-        outputSchema: schema,
-        images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-        contextTools: ALL,
-      },
-      "a qa task with images has no context tools",
-    ],
-    [
       "the Council",
       "council" as const,
       { instructions: "Decide.", input: "Q.", outputSchema: schema, contextTools: ALL },
@@ -1846,20 +1649,6 @@ describe("the documentation lookup (integration: QA's review and Triage, ADR 011
   });
 
   it.each([
-    [
-      "QA's visual comparison",
-      "qa" as const,
-      {
-        instructions: "Compare.",
-        input: "Pair 1.",
-        nodeId: NODE_ID,
-        evidenceIds: [],
-        outputSchema: schema,
-        images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-        docsLookupHosts: HOSTS,
-      },
-      "a qa task with images has no docs lookup",
-    ],
     [
       "the Council",
       "council" as const,
@@ -2079,19 +1868,6 @@ describe("QA's browser (integration: QA's review with the browser tools, ADR 011
   });
 
   it.each([
-    [
-      "QA's visual comparison",
-      "qa" as const,
-      {
-        instructions: "Compare.",
-        input: "Pair 1.",
-        nodeId: NODE_ID,
-        evidenceIds: [],
-        outputSchema: { type: "object" },
-        images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
-        browser: true,
-      },
-    ],
     [
       "the Council",
       "council" as const,

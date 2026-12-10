@@ -52,7 +52,6 @@ describe("a failed run's cause (unit: run-failure.ts, D-385)", () => {
     "the answer is not JSON",
     "the state API could not be reached to record the verdict",
     "the state API refused the verdict with status 403",
-    "a visual comparison task needs its answer schema",
     ...Object.values(DISCUSSION_ERRORS),
     "the run failed",
     "the run failed before Claude Code started",

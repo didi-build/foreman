@@ -136,8 +136,9 @@ export function validateTaskTypes(
 /**
  * The task type a run of `role` gets: the role's default (ADR 0114 section 1), or the task type
  * the dispatch asked for, which must be one the role's bot file allows. Only the runner asks for
- * one today: QA's visual comparison, `qa:visual` (D-242). An item's own task class is read here
- * once M3.6 settles who sets it; until then every Developer run is `developer:code`.
+ * one today: the close-only run's close task type (D-318) and the Council's visual call,
+ * `council:visual` (D-270). An item's own task class is read here once M3.6 settles who sets it;
+ * until then every Developer run is `developer:code`.
  */
 export function taskTypeFor(
   taskTypes: TaskTypes,

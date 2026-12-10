@@ -67,14 +67,6 @@ describe("a Council task's discussion (unit: task file, ADR 0119 slice 6)", () =
       refused,
     );
     expect(() => check("qa", { ...qa, discussion: DISCUSSION })).toThrow(refused);
-    expect(() =>
-      check("qa", {
-        ...qa,
-        outputSchema: SCHEMA,
-        images: [IMAGE],
-        discussion: DISCUSSION,
-      }),
-    ).toThrow(refused);
     for (const role of ["developer", "designer"] as const) {
       expect(() => check(role, { ...builder, discussion: DISCUSSION })).toThrow(
         refused,
@@ -208,61 +200,5 @@ describe("a Designer task's approved option (unit: task file, D-515)", () => {
     expect(() =>
       check("designer", { ...DESIGNER, approvedOptionFolder: folder }),
     ).toThrow(/^a designer task's approved option must be a design option folder$/);
-  });
-
-  // D-523: the commit the approval captured, so the wrapper puts the folder back as it was.
-  it("takes the capture commit with the folder, as a full commit id", () => {
-    const task = {
-      ...DESIGNER,
-      approvedOptionFolder: "design/sign-up/options/option2",
-      approvedOptionCommit: "0123456789abcdef0123456789abcdef01234567",
-    };
-    expect(JSON.parse(check("designer", task))).toEqual(task);
-  });
-
-  it("refuses a capture commit with no folder, on another role, or of another shape", () => {
-    const commit = "0123456789abcdef0123456789abcdef01234567";
-    expect(() =>
-      check("designer", { ...DESIGNER, approvedOptionCommit: commit }),
-    ).toThrow(/^a task's approved option commit needs the approved option's folder$/);
-    expect(() =>
-      check("developer", { ...DESIGNER, approvedOptionCommit: commit }),
-    ).toThrow(/^a task's approved option commit needs the approved option's folder$/);
-    for (const bad of [
-      commit.slice(0, 7),
-      commit.toUpperCase(),
-      `${commit}0`,
-      "HEAD~1",
-      "main",
-      "",
-    ]) {
-      expect(() =>
-        check("designer", {
-          ...DESIGNER,
-          approvedOptionFolder: "design/sign-up/options/option2",
-          approvedOptionCommit: bad,
-        }),
-      ).toThrow(/^a designer task's approved option commit must be a full commit id$/);
-    }
-  });
-
-  // D-535: the spec step, so the wrapper saves only the run's work under design/.
-  it("takes the spec step on a Designer task, as true", () => {
-    const task = { ...DESIGNER, specStep: true as const };
-    expect(JSON.parse(check("designer", task))).toEqual(task);
-  });
-
-  it("refuses the spec step on another role, of another value, or on a close run", () => {
-    expect(() => check("developer", { ...DESIGNER, specStep: true })).toThrow(
-      /^only a designer task names the spec step$/,
-    );
-    for (const bad of [false, "true", 1]) {
-      expect(() =>
-        check("designer", { ...DESIGNER, specStep: bad as unknown as true }),
-      ).toThrow(/^a designer task's spec step must be true$/);
-    }
-    expect(() =>
-      check("designer", { ...DESIGNER, mode: "close_pull_request", specStep: true }),
-    ).toThrow(/^a close run has no spec step$/);
   });
 });

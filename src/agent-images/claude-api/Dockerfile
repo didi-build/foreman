@@ -68,9 +68,6 @@ COPY src/core/personas.ts ./src/core/personas.ts
 # keeps a view within its bound without splitting a character (D-495). Each has no runtime import.
 COPY src/core/output-schema.ts ./src/core/output-schema.ts
 COPY src/core/storable-text.ts ./src/core/storable-text.ts
-# The visual comparison's answer rules and image labels, which its second try checks (D-524): one
-# file importing only out-of-scope-findings.ts, copied above.
-COPY src/core/visual-comparison-answer.ts ./src/core/visual-comparison-answer.ts
 # The browser host's site (ADR 0119 slice 5b): the runner's own zip reader with its path check,
 # and CI's static server for the built site, reused as they are.
 COPY src/adapters/screenshots/zip.ts ./src/adapters/screenshots/zip.ts

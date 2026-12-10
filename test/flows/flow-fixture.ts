@@ -36,10 +36,7 @@ import {
   createFakeRepoMaps,
   createFakeRepoScans,
 } from "../../src/adapters/repo-map/fake.ts";
-import {
-  createFakeRepoFolders,
-  createFakeScreenshotBundles,
-} from "../../src/adapters/screenshots/fake.ts";
+import { createFakeScreenshotBundles } from "../../src/adapters/screenshots/fake.ts";
 import type {
   AddOnlyApplies,
   AddOnlyApplyJob,
@@ -259,7 +256,6 @@ export function flowDepsFor(
   const clusterReleases = createFakeClusterReleases();
   const shortLivedVariables = createFakeShortLivedVariables();
   const screenshots = createFakeScreenshotBundles();
-  const repoFolders = createFakeRepoFolders();
   const repoMaps = createFakeRepoMaps();
   const qaSites = createFakeQaSites();
   const qaReports = new FakeQaReports();
@@ -284,7 +280,6 @@ export function flowDepsFor(
     clusterReleases,
     shortLivedVariables,
     screenshots,
-    repoFolders,
     repoMaps,
     qaSites,
     qaReports,
@@ -330,7 +325,6 @@ export function flowDepsFor(
     clusterReleases,
     shortLivedVariables,
     screenshots,
-    repoFolders,
     repoMaps,
     qaSites,
     qaReports,
@@ -364,7 +358,6 @@ export async function createFlowFixture(
     clusterReleases,
     shortLivedVariables,
     screenshots,
-    repoFolders,
     repoMaps,
     qaSites,
     qaReports,
@@ -405,7 +398,6 @@ export async function createFlowFixture(
     clusterReleases,
     shortLivedVariables,
     screenshots,
-    repoFolders,
     repoMaps,
     qaSites,
     qaReports,

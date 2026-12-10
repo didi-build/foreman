@@ -4,18 +4,17 @@
 //
 // A bot file holds the task's own instructions (the cached prefix of every run's task file), its
 // agent image, its tools, its read-only context tools if any (`context_tools`, ADR 0119 slice 3c,
-// none declared before slice 3d), whether its runs get the documentation lookup (`docs_lookup`,
-// ADR 0119 slice 4b, declared by none yet), whether QA's review gets the browser (`browser`, ADR
-// 0119 slice 5c, declared by none yet), its hosts, its model providers with each key's secret path (D-142,
-// D-143), its per-run limits (D-185), its task types with each one's persona (`task_personas`,
-// D-458), for the Council its discussion's chair, pull-in bound and cast table (`discussion`, ADR
-// 0119 slice 6a, which every Council run reads since slice 6e) and, for the Council, Triage and QA's visual
-// comparison, its output schemas. A task type other than the role's default may have its own
-// instructions (`task_instructions`, QA's `qa:visual`, D-242, and the Council's
-// `council:visual`, D-270), and limits of its own
-// (`task_limits`: only the Developer's and the Designer's close task type, the close-only run of a
-// cancelled item's pull request, D-318, which must have them). It never holds a model (each run's
-// route names it, ADR 0114) or a credential value.
+// none declared before slice 3d), whether its runs get the documentation lookup (`docs_lookup`, ADR
+// 0119 slice 4b, declared by none yet), whether QA's review gets the browser (`browser`, ADR 0119
+// slice 5c, declared by none yet), its hosts, its model providers with each key's secret path
+// (D-142, D-143), its per-run limits (D-185), its task types with each one's persona
+// (`task_personas`, D-458), for the Council its discussion's chair, pull-in bound and cast table
+// (`discussion`, ADR 0119 slice 6a, which every Council run reads since slice 6e) and, for the
+// Council and Triage, its output schemas. A task type other than the role's default may have its
+// own instructions (`task_instructions`, D-242: the Council's `council:visual`, D-270), and limits
+// of its own (`task_limits`: only the Developer's and the Designer's close task type, the
+// close-only run of a cancelled item's pull request, D-318, which must have them). It never holds a
+// model (each run's route names it, ADR 0114) or a credential value.
 //
 // A run's instructions (ADR 0119 slice 2) are the shared base, the task type's persona and the
 // task's own instructions, composed by the core's `composeInstructions` over the persona files
@@ -115,7 +114,7 @@ const SCHEMA_NAMES: Partial<Record<AgentRole, readonly string[]>> = {
   council: COUNCIL_QUESTION_KINDS,
   triage: ["answer"],
 };
-/** Task types whose runs need instructions of their own (D-242). `qa:visual` left (D-550). */
+/** Task types whose runs need instructions of their own (D-242). */
 const TASK_INSTRUCTIONS: Partial<Record<AgentRole, readonly string[]>> = {
   council: ["council:visual"],
 };
@@ -242,11 +241,11 @@ export interface BotFile {
   magicPath?: boolean;
   /** QA: the fetch step's GitHub hosts. */
   fetchAllowedHosts?: string[];
-  /** Council (by question kind), Triage (`answer`) and QA (`visual`). */
+  /** Council (by question kind) and Triage (`answer`). */
   outputSchemas?: Record<string, OutputSchema>;
   /**
-   * Instructions by task type, for a task type that is not the default (QA's `qa:visual`, the
-   * Council's `council:visual`).
+   * Instructions by task type, for a task type that is not the default (the Council's
+   * `council:visual`).
    */
   taskInstructions?: Record<string, string>;
   /** Limits by task type, for the close task type only (D-318). */

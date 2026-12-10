@@ -207,10 +207,9 @@ describe("QA's summary (unit, ADR 0112, D-468)", () => {
 });
 
 describe("which runs get a summary, and whose records (unit)", () => {
-  it("gives none for QA's visual comparison, the Council and the close runs", async () => {
+  it("gives none for the Council and the close runs", async () => {
     const seed = await seedRunContext();
     for (const [role, taskType] of [
-      ["qa", "qa:visual"],
       ["council", "council"],
       ["council", "council:visual"],
       ["developer", "developer:close"],

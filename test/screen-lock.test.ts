@@ -13,7 +13,6 @@ import { crc32 } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { createFakeRepoFolders } from "../src/adapters/screenshots/fake.ts";
 import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
 import { readVisualComparison } from "../src/core/guards/evidence.ts";
 import { GUARDS } from "../src/core/guards/index.ts";
@@ -30,9 +29,8 @@ import {
 } from "../src/core/screen-lock.ts";
 import { rasterFingerprint, type Renderer } from "../src/core/screenshot-manifest.ts";
 import type { Json } from "../src/core/store.ts";
-import { createVisualComparisons } from "../src/core/visual-comparison.ts";
 import { paintBox, solidRaster, type Raster } from "../src/core/visual-diff.ts";
-import { FEATURE, SCREENS_RENDERER, screenRaster } from "./option-capture-fixture.ts";
+import { SCREENS_RENDERER, screenRaster } from "./option-capture-fixture.ts";
 import { createReconcileFixture } from "./reconcile-fixture.ts";
 import {
   APPROVED_PATH,
@@ -735,50 +733,5 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
     ]) {
       expect(text).not.toMatch(/\/|\.png|https?:|[0-9a-f]{40}/);
     }
-  });
-
-  it("leaves QA's visual comparison out for an approved option of screens only: its plan finds no page at the head (D-545)", async () => {
-    const { f, t, locks, rows } = await setup();
-    t.putHead(t.approvedScreens());
-    expect(await locks.lock(t.nodeId)).toMatchObject({ outcome: "match" });
-    await f.evidence(t.nodeId, "spec_paths", {
-      paths: [`${FEATURE}/spec.md`],
-      components: ["example-button"],
-      commits: [{ sha: BUILD, author: "foreman-designer[bot]" }],
-      newFeatures: [],
-      newFlows: [],
-    });
-    const repoFolders = createFakeRepoFolders();
-    repoFolders.put(REPO, HEAD, APPROVED_PATH, "tree-a");
-    repoFolders.put(REPO, BUILD, APPROVED_PATH, "tree-a");
-    // The kit leaves an option of screens only out of the head-options bundle.
-    const page = encodePng(solidRaster(120, 80, [60, 120, 160, 255]));
-    t.screenshots.put(REPO, BUILD, "head-options", {
-      manifest: {
-        foremanScreenshots: 1,
-        kind: "head-options",
-        commit: BUILD,
-        options: [
-          {
-            option: "b",
-            path: OTHER_PATH,
-            file: "pages/b.png",
-            sha256: sha256(page),
-            width: 120,
-            height: 80,
-            regions: [],
-          },
-        ],
-      },
-      files: new Map([["pages/b.png", page]]),
-    });
-    const plan = await createVisualComparisons({
-      ...f.deps,
-      screenshots: t.screenshots,
-      repoFolders,
-      png: pngCodec,
-    }).plan(t.nodeId, BUILD);
-    expect(plan).toEqual({ ready: false, reason: "option_not_rendered" });
-    expect(await rows()).toHaveLength(1);
   });
 });

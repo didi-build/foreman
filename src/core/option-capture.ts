@@ -7,8 +7,8 @@
 // request owned by Didi on the item's visual-approval topic (`visual-approval:<item id>`) that
 // lists the option names (`payload.options`). Those are exactly what the readers already read:
 // the approval form's Options field (src/core/approvals.ts), the Council's visual call
-// (./visual-call.ts) and QA's visual comparison (./visual-comparison.ts), which finds the
-// approved option's folder and capture commit from this evidence.
+// (./visual-call.ts) and the approved option's record (`approvedOptionRecord`,
+// ./visual-comparison.ts), which finds its folder and capture commit from this evidence.
 //
 // When it captures. The item is in the state the move guarded by `options_attached` leaves (In
 // design exploration, from the contracts), its latest Designer run ended `success`, and the

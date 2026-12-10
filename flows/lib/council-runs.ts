@@ -57,16 +57,6 @@
 // item in a ready state whose stale flag the reversal answer cleared (D-329). After a Triage
 // run's end, each item the handoff created in a ready state gets its first run (D-329).
 //
-// A QA run of task type `qa:visual` (D-242) is checked the same way before its end is recorded:
-// the runner validates its answer and records `visual_comparison` itself
-// (src/core/visual-comparison.ts), and an answer it cannot record ends the run `fail`. Its report
-// then asks for QA's moves like any QA run: the merge guard decides, so the merge happens once the
-// review's verdict and the visual comparison both pass on the head. A comparison that differs
-// sends the item back to Building components through QA's fail move (D-252). After a
-// `cannot_tell`, the report asks for the escalation, which the guards allow on the second one on
-// the head; after the first, `visualRerun` starts the one more run on the same head, at the end
-// of that run or of the review run still active on the head, whichever ends last.
-//
 // The cancel pass (`cancelPass`, D-308, src/core/cancel.ts) acts on every cancel that stands and
 // every Council stop: it opens Didi's request to confirm a stop on a plan Didi approved, cancels
 // each work item a cancel stands on once no run is active on it, and then moves the idea to
@@ -118,12 +108,6 @@ import {
 } from "../../src/core/still-needed.ts";
 import { createFindingIdeas, type FindingIdeas } from "../../src/core/finding-ideas.ts";
 import { createDocsSites, type DocsSiteRequests } from "../../src/core/docs-sites.ts";
-import {
-  createVisualComparisons,
-  VISUAL_TASK_TYPE,
-  visualRerunCheck,
-  type VisualRecord,
-} from "../../src/core/visual-comparison.ts";
 import {
   createOptionCaptures,
   type CaptureStep,
@@ -469,19 +453,12 @@ export type AfterRunEnd = AfterReport &
      * dropped past the open limit counted (ADR 0119 slice 4c, D-473 to D-475).
      */
     docsSites?: DocsSiteRequests;
-    /** A visual comparison run's answer as the runner recorded it, or why not (D-242). */
-    visual?: VisualRecord;
     /**
      * When a QA review run's end was recorded now: its verdict posted on the pull request, as the
      * QA check run and one comment, or why not (D-160, D-513).
      */
     qaReport?: QaReportStep;
-    /** After a QA run: the visual comparison's one more run after a `cannot_tell` (D-252). */
-    visualRerun?: VisualRerunStart;
-    /**
-     * QA's next run on the item in review (N-80, O-104): its review once a builder's report moved
-     * it there, and on a design item the visual comparison once the review passed.
-     */
+    /** QA's review on the item in review once a builder's report moved it there (N-80, O-104). */
     qaRuns?: QaRunStart[];
     /**
      * The first runs of the project's ready items the run's freed slot let start (N-81), in the
@@ -512,42 +489,6 @@ export type AfterRunEnd = AfterReport &
     stillNeeded?: { opened: StillNeededOpen[]; council: CouncilPassStep[] };
   };
 
-/** The one more visual run after a `cannot_tell`, when it was due (D-252). */
-export interface VisualRerunStart {
-  nodeId: string;
-  /** The dispatch's result, or `start_failed` when it threw, with its error's kind and step (D-384). */
-  result: StartRunResult | StartFailed;
-}
-
-/**
- * Starts the visual comparison's one more run on the same head after a `cannot_tell` (D-252),
- * when it is due (src/core/visual-comparison.ts). It goes through the dispatch, so admission
- * decides as for every run: one QA run per pull request and head at a time, the kill switch and
- * dry run. Null when it is not due.
- */
-export async function visualRerun(
-  deps: FlowDeps,
-  nodeId: string,
-): Promise<VisualRerunStart | null> {
-  const check = await visualRerunCheck(deps.store, nodeId);
-  if (!check.due) return null;
-  try {
-    return {
-      nodeId,
-      result: await startRun(deps, {
-        nodeId,
-        role: "qa",
-        headSha: check.headSha,
-        prNumber: check.prNumber,
-        taskType: VISUAL_TASK_TYPE,
-      }),
-    };
-  } catch (error) {
-    // The run ended `fail` before it started (./start-run.ts); the next QA run's end asks again.
-    return { nodeId, result: startFailed(error) };
-  }
-}
-
 /**
  * The run-end flow's steps around recording one run's end. `record` checks and records a finished
  * Council run's answer and returns the report to record its end with (`fail` for an unusable
@@ -569,12 +510,10 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
   let answer: CouncilAnswer | undefined;
   let findingIdeas: FindingIdeas | undefined;
   let docsSites: DocsSiteRequests | undefined;
-  let visual: VisualRecord | undefined;
   let triageAnswer: TriageRecord | undefined;
   let qaReport: QaReportStep | undefined;
   const isCouncil = run.bot === "council";
   const isTriage = run.bot === "triage";
-  const isVisual = run.bot === "qa" && run.taskType === VISUAL_TASK_TYPE;
   const isClose = isCloseTaskType(run.taskType);
   async function reportToRecord(
     result: AgentRunResult,
@@ -605,20 +544,6 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
               result.needsDecision?.alreadyDone === true,
             );
       return recorded?.recorded ? report : { ...report, outcome: "fail" };
-    }
-    if (isVisual && report.outcome === "success") {
-      // The runner checks the answer and records `visual_comparison` itself (D-242). Anything
-      // but a recorded answer ends the run `fail`: an answer that does not fit, a run on a
-      // builder's model (D-158), or a comparison that cannot be built again.
-      visual = await createVisualComparisons({ ...deps, png: pngCodec }).recordAnswer(
-        run.id,
-        result.structured,
-      );
-      return visual.recorded === false &&
-        visual.reason !== "kill_switch" &&
-        visual.reason !== "dry_run"
-        ? { ...report, outcome: "fail" }
-        : report;
     }
     if (isTriage && report.outcome === "success") {
       // The runner checks the answer against the repo map at the run's commit and hands it off,
@@ -678,7 +603,6 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
       ...after,
       ...(findingIdeas ? { findingIdeas } : {}),
       ...(docsSites ? { docsSites } : {}),
-      ...(visual ? { visual } : {}),
       ...(qaReport ? { qaReport } : {}),
     };
     if (isCouncil) {
@@ -708,16 +632,9 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
     const node = run.nodeId ? await deps.store.getNode(run.nodeId) : null;
     const escalated =
       node !== null && node.state === createEscalations(deps).councilState;
-    // After any QA run on an item still in review: the visual comparison's one more run after
-    // a `cannot_tell`, once no other run on the item is active (D-252).
-    const rerun =
-      run.bot === "qa" && node !== null && !escalated
-        ? await visualRerun(deps, node.id)
-        : null;
     // QA's next run on the item in review, when its check says it is due (N-80, O-104): after a
-    // builder's report moved the item into In QA review, QA's review on the head; after QA's
-    // review passed on a design item, the visual comparison. The check reads the head from the
-    // newest `ci_run`, never from the agent.
+    // builder's report moved the item into In QA review, QA's review on the head. The check reads
+    // the head from the newest `ci_run`, never from the agent.
     const qaRuns =
       node !== null && !escalated ? await startQaRuns(deps, [node.id]) : [];
     // The questions on work items this end raises (D-308 (3)): a QA run whose report merged
@@ -750,7 +667,6 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
         ? { councilRuns: await councilPass(deps, [escalationTopic(node.id)]) }
         : {}),
       ...(stillNeededSteps ? { stillNeeded: stillNeededSteps } : {}),
-      ...(rerun ? { visualRerun: rerun } : {}),
       ...(qaRuns.length > 0 ? { qaRuns } : {}),
       ...(freed.length > 0 ? { firstRuns: freed } : {}),
       ...(cancels ? { cancels } : {}),
@@ -770,7 +686,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
           docsSites = await createDocsSites(deps).submit(run, result.structured);
         }
         // QA's verdict on the pull request, once, as the end is recorded (D-160, D-513).
-        if (run.bot === "qa" && !isVisual) {
+        if (run.bot === "qa") {
           qaReport = await createQaReports(deps).publish(run.id);
         }
       }

@@ -10,8 +10,9 @@
 #
 # Add a task type only when the scorecard shows that one type hides two different results.
 #
-# `qa:visual` left with ADR 0120 slice 5b (D-550): the runner's screen lock replaces QA's visual
-# comparison. Its routing entry stays in settings, unused, so no migration is needed.
+# QA's visual comparison left with ADR 0120 slice 5b (D-550): the runner's screen lock replaces
+# it. Slice 6a (D-551) removed its code, and migration 0041 its routing entry and output token
+# need.
 
 task_types:
   "developer:code": Developer work on application code. The Developer's default.

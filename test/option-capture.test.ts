@@ -1,10 +1,10 @@
-// Unit seam: option capture (N-70 point (3), O-88) on the memory store with the real contracts
-// and guards, a fake screenshot port, the fixture's clock and ids, and synthetic PNGs. Covers the
-// happy path (one `screenshot` per option of the item's feature and one `visual_approval`
-// request for Didi), proven by running the readers on what was recorded: the approval form's
-// options, the Council's visual call question and images, the `options_attached` guard and QA's
-// visual comparison plan after Didi approves. Then repeats and supersedes, the switches, the
-// D-279 refusal, other features' folders, a bad manifest, and the bounds on the option count.
+// Unit seam: option capture (N-70 point (3), O-88) on the memory store with the real contracts and
+// guards, a fake screenshot port, the fixture's clock and ids, and synthetic PNGs. Covers the happy
+// path (one `screenshot` per option of the item's feature and one `visual_approval` request for
+// Didi), proven by running the readers on what was recorded: the approval form's options, the
+// Council's visual call question and images, the `options_attached` guard and the approved option
+// the runner reads after Didi approves. Then repeats and supersedes, the switches, the D-279
+// refusal, other features' folders, a bad manifest, and the bounds on the option count.
 // O-89: which refusals count one failure once per head and send the item back with the
 // refusal's fixed text, and the CI run link on the request, on a public repository too (D-348,
 // O-108). ADR 0120 slice 3: option screens from the `screens` bundle, one row per option, screen
@@ -16,10 +16,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { encodePng, pngCodec } from "../src/adapters/screenshots/png.ts";
-import {
-  createFakeRepoFolders,
-  FAKE_WORKFLOW_RUN_ID,
-} from "../src/adapters/screenshots/fake.ts";
+import { FAKE_WORKFLOW_RUN_ID } from "../src/adapters/screenshots/fake.ts";
 import { approvalDecision, approvalFormEnums } from "../src/core/approvals.ts";
 import { visualApprovalTopic } from "../src/core/guards/design.ts";
 import { GUARDS } from "../src/core/guards/index.ts";
@@ -44,7 +41,6 @@ import { SCREENSHOT_PIPELINE_REASON } from "../src/core/screenshot-pipeline.ts";
 import { visualCallImages, visualCallRequest } from "../src/core/visual-call.ts";
 import {
   approvedOptionRecord,
-  createVisualComparisons,
   readOptionScreenshot,
 } from "../src/core/visual-comparison.ts";
 import { createReconcileFixture, HEAD, REPO } from "./reconcile-fixture.ts";
@@ -54,13 +50,7 @@ import {
   SCREENS_RENDERER,
   setupCapture,
 } from "./option-capture-fixture.ts";
-import {
-  buttonRaster,
-  OPTION_PATH,
-  OPTION_TREE,
-  SPEC,
-  SPEC_PATH,
-} from "./visual-fixture.ts";
+import { OPTION_PATH } from "./visual-fixture.ts";
 
 const NEXT = "d".repeat(40);
 const BUILD = "e".repeat(40);
@@ -176,7 +166,7 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
     });
   });
 
-  it("records what QA's visual comparison reads: after Didi approves option a, the plan at the build head is ready", async () => {
+  it("records the approved option the runner reads after Didi approves option a, with its capture commit", async () => {
     const { f, c, captures, gates } = await setup();
     await captures.capture(c.nodeId);
     const [gate] = await gates();
@@ -194,89 +184,6 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
       name: "a",
       path: OPTION_PATH,
       commitSha: HEAD,
-    });
-
-    // The build head: the spec, the component, and CI's gallery and head-options bundles.
-    await c.ciAt(
-      BUILD,
-      ["a"],
-      [SPEC_PATH, "components/example-button/ExampleButton.tsx"],
-    );
-    await f.evidence(c.nodeId, "spec_paths", {
-      paths: [SPEC_PATH],
-      components: ["example-button"],
-      commits: [{ sha: BUILD, author: "foreman-designer[bot]" }],
-      newFeatures: [],
-      newFlows: [],
-    });
-    const built = encodePng(buttonRaster());
-    const spec = new TextEncoder().encode(SPEC);
-    c.screenshots.put(REPO, BUILD, "gallery", {
-      manifest: {
-        foremanScreenshots: 1,
-        kind: "gallery",
-        commit: BUILD,
-        shots: [
-          {
-            component: "example-button",
-            variant: "Primary",
-            file: "gallery/example-button--primary.png",
-            sha256: sha256(built),
-            width: 120,
-            height: 60,
-            specPath: SPEC_PATH,
-          },
-        ],
-        specs: [{ path: SPEC_PATH, file: "specs/spec.md", sha256: sha256(spec) }],
-      },
-      files: new Map<string, Uint8Array>([
-        ["gallery/example-button--primary.png", built],
-        ["specs/spec.md", spec],
-      ]),
-    });
-    const page = c.pages.get("a") as Uint8Array;
-    c.screenshots.put(REPO, BUILD, "head-options", {
-      manifest: {
-        foremanScreenshots: 1,
-        kind: "head-options",
-        commit: BUILD,
-        options: [
-          {
-            option: "a",
-            path: OPTION_PATH,
-            file: "pages/a.png",
-            sha256: sha256(page),
-            width: 300,
-            height: 200,
-            regions: [
-              {
-                component: "example-button",
-                variant: null,
-                x: 30,
-                y: 40,
-                width: 100,
-                height: 50,
-              },
-            ],
-          },
-        ],
-      },
-      files: new Map<string, Uint8Array>([["pages/a.png", page]]),
-    });
-    const repoFolders = createFakeRepoFolders();
-    repoFolders.put(REPO, HEAD, OPTION_PATH, OPTION_TREE);
-    repoFolders.put(REPO, BUILD, OPTION_PATH, OPTION_TREE);
-    const plan = await createVisualComparisons({
-      ...f.deps,
-      screenshots: c.screenshots,
-      repoFolders,
-      png: pngCodec,
-    }).plan(c.nodeId, BUILD);
-    expect(plan).toMatchObject({
-      ready: true,
-      headSha: BUILD,
-      option: { name: "a", commitSha: HEAD },
-      pairs: [{ component: "example-button", variant: "Primary", located: true }],
     });
   });
 

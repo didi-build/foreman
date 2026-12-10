@@ -54,15 +54,13 @@
 //    answer step could not (a switch held it, or it was cut short; D-501,
 //    src/core/visual-answers.ts): into Finishing design on Approve, or back to In design
 //    exploration on Request changes or Reject, whose next run (the finishing run, or the fix
-//    round) the builder runs pass then starts. Then the gallery report backstop, which since
-//    D-550 finds no state that needs the report and does nothing (./gallery-reports.ts; slice 6
-//    removes it). Then the screen lock backstop records the pixel-exact check of the approved
-//    screens at the head of each design item in a state whose move reads `visual_comparison`
-//    (Finishing design and In QA review) with none yet; it does nothing for an item whose
-//    approved option has no screens (ADR 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts).
-//    Then each builder's done report made while CI was still pending on its head is asked again
-//    now CI has a result (D-506, ./builder-runs.ts): its move on a green head, or on a red one its
-//    counted refusal and the fix round.
+//    round) the builder runs pass then starts. Then the screen lock backstop records the
+//    pixel-exact check of the approved screens at the head of each design item in a state whose
+//    move reads `visual_comparison` (Finishing design and In QA review) with none yet; it does
+//    nothing for an item whose approved option has no screens (ADR 0120 slices 4 and 5b, D-546,
+//    D-550, ./screen-locks.ts). Then each builder's done report made while CI was still pending
+//    on its head is asked again now CI has a result (D-506, ./builder-runs.ts): its move on a
+//    green head, or on a red one its counted refusal and the fix round.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
 //    item a forward move handed on (Didi's approval into Finishing design; D-502), resumes a
@@ -122,7 +120,6 @@ import {
   type DispatchStep,
   type ReleaseStep,
 } from "./reconcile-steps.ts";
-import { galleryReportBackstop, type GalleryBackstopStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import { screenLockPass, type ScreenLockPassStep } from "./screen-locks.ts";
 import {
@@ -201,11 +198,6 @@ export interface LivePasses {
    * answer (D-501).
    */
   visualAnswers: VisualAnswerStep[] | null;
-  /**
-   * What the gallery report backstop recorded, and the advance it then took (D-504). Since D-550
-   * no state needs the report, so it is empty.
-   */
-  galleryReports: GalleryBackstopStep[] | null;
   /**
    * What the screen lock backstop did for each design item in a state whose move reads
    * `visual_comparison` (ADR 0120 slice 4, D-546).
@@ -300,7 +292,6 @@ export async function runLivePasses(
       docsSites: null,
       optionCaptures: null,
       visualAnswers: null,
-      galleryReports: null,
       screenLocks: null,
       waitingReports: null,
       builderRuns: null,
@@ -356,7 +347,6 @@ export async function runLivePasses(
   const docsSites = await docsSitePass(deps);
   const optionCaptures = await optionCapturePass(deps);
   const visualAnswers = await visualAnswerPass(deps);
-  const galleryReports = await galleryReportBackstop(deps);
   const screenLocks = await screenLockPass(deps);
   const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
@@ -383,7 +373,6 @@ export async function runLivePasses(
     docsSites,
     optionCaptures,
     visualAnswers,
-    galleryReports,
     screenLocks,
     waitingReports,
     builderRuns,

@@ -8,20 +8,18 @@
 // reconcile pass's polling backstop, so a delivery and a poll record each fact once.
 //
 // Then, in the same run and so with no Windmill run added, the steps CI's end makes due, which
-// the receiver used to start as their own flows after it recorded the evidence (O-101, O-104):
-// for each item whose final `ci_run` this delivery newly recorded (`finishedCi`, never a pending
-// result or a fact recorded before), option capture when capture's own due check says a capture
-// is due (`createCaptureReads`, ./option-capture.ts), the gallery report when one is due, which
-// since D-550 it never is (D-504, ./gallery-reports.ts; slice 6 removes it), the screen lock on a
-// design item's head in a state whose move reads `visual_comparison` (Finishing design and In QA
-// review) when one is due (ADR 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts), which
-// is never due for an item whose approved option has no screens, and the advance into In QA
-// review when the advance check says its guards pass now (`createAdvances`, `advanceItem` in
-// ./reconcile-steps.ts), and then a builder's done report asked while CI was still pending on that
-// head, asked again now CI has a result (D-506, `waitingReportPass` in ./builder-runs.ts). They are
-// the same checks and steps, in the same order, and each reads
-// the kill switch and dry run first, so under either nothing is taken. The evidence is recorded
-// in dry run and under the kill switch, as the receiver recorded it.
+// the receiver used to start as their own flows after it recorded the evidence (O-101, O-104): for
+// each item whose final `ci_run` this delivery newly recorded (`finishedCi`, never a pending result
+// or a fact recorded before), option capture when capture's own due check says a capture is due
+// (`createCaptureReads`, ./option-capture.ts), the screen lock on a design item's head in a state
+// whose move reads `visual_comparison` (Finishing design and In QA review) when one is due (ADR
+// 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts), which is never due for an item whose
+// approved option has no screens, and the advance into In QA review when the advance check says its
+// guards pass now (`createAdvances`, `advanceItem` in ./reconcile-steps.ts), and then a builder's
+// done report asked while CI was still pending on that head, asked again now CI has a result
+// (D-506, `waitingReportPass` in ./builder-runs.ts). They are the same checks and steps, in the
+// same order, and each reads the kill switch and dry run first, so under either nothing is taken.
+// The evidence is recorded in dry run and under the kill switch, as the receiver recorded it.
 //
 // A check or a step that throws is reported as `failed`, with nothing kept from the error, and
 // changes nothing else: the evidence is already committed and the other steps still run, as a
@@ -35,11 +33,9 @@ import {
   type FinishedCi,
   type HandedOnIngest,
 } from "../../src/core/github-ingest.ts";
-import { createGalleryReports } from "../../src/core/gallery-report.ts";
 import { createCaptureReads } from "../../src/core/option-capture.ts";
 import type { FlowDeps } from "./compose.ts";
 import { waitingReportPass, type WaitingReportStep } from "./builder-runs.ts";
-import { galleryReportPass, type GalleryReportPassStep } from "./gallery-reports.ts";
 import { optionCapturePass, type OptionCapturePassStep } from "./option-capture.ts";
 import { advanceItem, type AdvanceItemResult } from "./reconcile-steps.ts";
 import {
@@ -53,8 +49,6 @@ export interface AfterCiEnd {
   nodeId: string;
   /** Option capture's steps when a capture was due (O-101), or `failed` when it threw. */
   optionCapture?: OptionCapturePassStep[] | "failed";
-  /** The gallery report when one was due (D-504), or `failed` when its check threw. */
-  galleryReport?: GalleryReportPassStep[] | "failed";
   /** The screen lock when one was due (D-546), or `failed` when its check threw. */
   screenLock?: ScreenLockPassStep[] | "failed";
   /** The advance when it was due (O-104), or `failed` when it threw. */
@@ -88,7 +82,6 @@ async function afterCiEnds(
   finished: readonly FinishedCi[],
 ): Promise<AfterCiEnd[]> {
   const captures = createCaptureReads(deps.contracts);
-  const galleries = createGalleryReports(deps);
   const locks = screenLocksOf(deps);
   const advances = createAdvances(deps);
   const steps: AfterCiEnd[] = [];
@@ -99,11 +92,6 @@ async function afterCiEnds(
       () => optionCapturePass(deps, [nodeId]),
     );
     if (capture !== undefined) step.optionCapture = capture;
-    const gallery = await attempt(
-      () => galleries.due(nodeId),
-      () => galleryReportPass(deps, [nodeId]),
-    );
-    if (gallery !== undefined) step.galleryReport = gallery;
     const lock = await attempt(
       () => locks.due(nodeId),
       () => screenLockPass(deps, [nodeId]),

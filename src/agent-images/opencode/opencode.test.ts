@@ -18,7 +18,6 @@ import { execFileSync } from "node:child_process";
 import type { CheckoutOptions } from "./repo-checkout.ts";
 import type { FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
-import type { RestoreOptions } from "./approved-option.ts";
 import type { SaveOptions, SaveOutcome } from "./save-work.ts";
 
 import {
@@ -2256,8 +2255,6 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     const runSteps = async (
       removeOptions: (options: RemoveOptions) => Promise<unknown> = async () =>
         undefined,
-      restoreOption: (options: RestoreOptions) => Promise<unknown> = async () =>
-        undefined,
       saveWork: (options: SaveOptions) => Promise<SaveOutcome> = async () => ({
         saved: false,
         reason: "nothing_to_save",
@@ -2293,14 +2290,6 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
             githubCallsBefore: github.calls.length,
             options,
           });
-        },
-        restoreOption: async (options) => {
-          steps.push({
-            step: "restore",
-            githubCallsBefore: github.calls.length,
-            options,
-          });
-          return restoreOption(options);
         },
       });
       return { code, steps, result: parseAgentResult(lines.join("\n")) };
@@ -2352,7 +2341,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       env.FOREMAN_ROLE = "designer";
       writeTask("scenario=success", { approvedOptionFolder: APPROVED });
       let savedHead = "";
-      const { code, steps } = await runSteps(undefined, undefined, async () => {
+      const { code, steps } = await runSteps(undefined, async () => {
         // The run's work, committed by the save step, moves the branch's head.
         writeFileSync(join(work, "work.md"), "The run's work.\n");
         g("add", ".");
@@ -2436,92 +2425,6 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
     });
 
-    describe("putting the approved option back as Didi approved it (D-523)", () => {
-      const CAPTURED = "c".repeat(40);
-
-      it("restores last, after the removal and the format step, before the PR opens", async () => {
-        gitWork();
-        env.FOREMAN_ROLE = "designer";
-        writeTask("scenario=success", {
-          approvedOptionFolder: APPROVED,
-          approvedOptionCommit: CAPTURED,
-        });
-        const { code, steps } = await runSteps();
-        expect(code).toBe(0);
-        expect(steps.map((s) => s.step)).toEqual([
-          "save",
-          "remove",
-          "format",
-          "restore",
-        ]);
-        expect(steps[3]).toMatchObject({
-          githubCallsBefore: 0,
-          options: {
-            workDir: work,
-            approvedFolder: APPROVED,
-            approvedCommit: CAPTURED,
-          },
-        });
-        expect(github.pulls).toHaveLength(1);
-      });
-
-      it("does not restore on a task with no capture commit, and a restore that throws neither fails the run nor stops the PR", async () => {
-        gitWork();
-        env.FOREMAN_ROLE = "designer";
-        writeTask("scenario=success", { approvedOptionFolder: APPROVED });
-        expect((await runSteps()).steps.map((s) => s.step)).toEqual([
-          "save",
-          "remove",
-          "format",
-        ]);
-
-        env.TMPDIR = join(dir, "tmp-2");
-        mkdirSync(env.TMPDIR);
-        writeTask("scenario=success", {
-          approvedOptionFolder: APPROVED,
-          approvedOptionCommit: CAPTURED,
-        });
-        const { code, steps, result } = await runSteps(undefined, () =>
-          Promise.reject(new Error("git went away")),
-        );
-        expect(code).toBe(0);
-        expect(result?.status).toBe("success");
-        expect(steps.map((s) => s.step)).toEqual([
-          "save",
-          "remove",
-          "format",
-          "restore",
-        ]);
-        expect(github.pulls).toHaveLength(1);
-      });
-
-      it("never restores on the stopped form, where only the work is saved (D-538)", async () => {
-        gitWork();
-        env.FOREMAN_ROLE = "designer";
-        writeTask(
-          withFinal(
-            'Needs a decision.\n```foreman-report\n{"stopped": "needs_decision", "reason": "r"}\n```',
-          ),
-          { approvedOptionFolder: APPROVED, approvedOptionCommit: CAPTURED },
-        );
-        expect((await runSteps()).steps.map((s) => s.step)).toEqual(["save"]);
-      });
-
-      it("refuses a task whose capture commit has no folder, or is not a full commit id, before OpenCode starts", async () => {
-        env.FOREMAN_ROLE = "designer";
-        for (const extra of [
-          { approvedOptionCommit: CAPTURED },
-          { approvedOptionFolder: APPROVED, approvedOptionCommit: "HEAD~1" },
-        ]) {
-          writeTask("scenario=success", extra);
-          const { result, steps } = await runSteps();
-          expect(result?.status).toBe("error");
-          expect(steps).toEqual([]);
-        }
-        expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
-      });
-    });
-
     describe("committing and pushing the Designer's work first (D-526)", () => {
       it("saves first, from the run's starting head on the run's branch, before every other step and the PR", async () => {
         gitWork();
@@ -2554,40 +2457,13 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         gitWork();
         env.FOREMAN_ROLE = "designer";
         writeTask("scenario=success", { approvedOptionFolder: APPROVED });
-        const { code, steps, result } = await runSteps(undefined, undefined, () =>
+        const { code, steps, result } = await runSteps(undefined, () =>
           Promise.reject(new Error("git went away")),
         );
         expect(code).toBe(0);
         expect(result?.status).toBe("success");
         expect(steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
         expect(github.pulls).toHaveLength(1);
-      });
-
-      it("on the spec step, tells the save to keep to design/, and never on another task (D-535)", async () => {
-        gitWork();
-        env.FOREMAN_ROLE = "designer";
-        writeTask("scenario=success", {
-          approvedOptionFolder: APPROVED,
-          specStep: true,
-        });
-        const spec = await runSteps();
-        expect(spec.code).toBe(0);
-        expect(spec.steps.map((s) => s.step)).toEqual(["save", "remove", "format"]);
-        expect(spec.steps[0]?.options).toMatchObject({ specStep: true });
-
-        env.TMPDIR = join(dir, "tmp-2");
-        mkdirSync(env.TMPDIR);
-        writeTask("scenario=success", { approvedOptionFolder: APPROVED });
-        const build = await runSteps();
-        expect(build.steps[0]?.options).not.toHaveProperty("specStep");
-      });
-
-      it("refuses a Developer task that names the spec step before OpenCode starts", async () => {
-        writeTask("scenario=success", { specStep: true });
-        const { result, steps } = await runSteps();
-        expect(result?.status).toBe("error");
-        expect(steps).toEqual([]);
-        expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
       });
     });
   });
@@ -2902,9 +2778,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(result?.costUsd).toBeCloseTo(0.025881 + REPORT_STEP, 12);
     });
 
-    it("saves the work on every end but a stop from outside, with the spec step's rule", async () => {
+    it("saves the work on every end but a stop from outside", async () => {
       env.FOREMAN_MAX_TURNS = "4";
-      writeTask("scenario=forever report=crash", { specStep: true });
+      writeTask("scenario=forever report=crash");
       const { result } = await runDesigner();
       expect(result?.status).toBe("max_turns");
       expect(saves).toEqual([
@@ -2912,7 +2788,6 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
           workDir: work,
           branch: BRANCH,
           startSha,
-          specStep: true,
         }),
       ]);
     });

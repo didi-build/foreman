@@ -306,15 +306,6 @@ describe("flow composition (unit: flow layer, build plan M3.1)", () => {
           "screenshots",
           () => deps.screenshots.read("didi-build/x", "b".repeat(40), "gallery"),
         ],
-        [
-          "folder id",
-          () =>
-            deps.repoFolders.folderId(
-              "didi-build/x",
-              "b".repeat(40),
-              "design/a/b/options/c",
-            ),
-        ],
       ];
       for (const [name, read] of reads) {
         await expect(read(), name).rejects.toThrow(notPem);

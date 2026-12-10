@@ -12,10 +12,9 @@
 // path uses the shared keys the setting `shared_model_keys` names, and only when the secret store
 // reports the project's own as missing (D-499, ../../src/core/model-keys.ts). The GitHub
 // installation token is minted per run and repository from the role's App, through the
-// `InstallationTokens` port (D-156, D-159, D-178); it is minted last, so a run that would be refused for another reason mints none. QA's
-// visual comparison gets neither the token nor the fetch step's hosts, since it reads only the
-// images in its task file (N-57). The Council's call on a visual approval (task type
-// `council:visual`, D-270) carries the option screenshots, and no other Council run carries any.
+// `InstallationTokens` port (D-156, D-159, D-178); it is minted last, so a run that would be
+// refused for another reason mints none. The Council's call on a visual approval (task type
+// `council:visual`, D-270) carries the option screenshots, and no other run carries any.
 // Every Council run, of either task type, is a discussion (ADR 0119 slice 6e): its task file
 // carries its question's chair, cast and pull-in limit as the core resolved them, and no other
 // role's task carries one.
@@ -56,7 +55,6 @@ import type { AgentRole, Store } from "../../src/core/store.ts";
 import { PUSHING_ROLES } from "../../src/core/task-input.ts";
 import { isCloseTaskType } from "../../src/core/task-types.ts";
 import { VISUAL_CALL_TASK_TYPE } from "../../src/core/visual-call.ts";
-import { VISUAL_TASK_TYPE } from "../../src/core/visual-comparison.ts";
 import type { RunToStart, TaskSource } from "./compose.ts";
 import { isSecretMissing } from "./environment.ts";
 
@@ -169,14 +167,12 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
       // The key's path is settled when the key is read, below (D-499).
       let provider = { ...entry };
 
-      const visual = role === "qa" && run.taskType === VISUAL_TASK_TYPE;
       const visualCall = role === "council" && run.taskType === VISUAL_CALL_TASK_TYPE;
-      const withImages = visual || visualCall;
       if (visualCall && (!start.images || start.images.length === 0)) {
         throw new Error("the Council's visual call needs the option screenshots");
       }
-      if (!withImages && start.images !== undefined) {
-        throw new Error("only a visual comparison or visual call run carries images");
+      if (!visualCall && start.images !== undefined) {
+        throw new Error("only the Council's visual call carries images");
       }
       // Every Council run is its question's discussion (ADR 0119 slice 6e), and no other run is.
       if (role === "council" && start.discussion === undefined) {
@@ -187,20 +183,13 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
       }
       // QA's review alone gets a site, and only from a bot file that declares the browser.
       if (start.site !== undefined) {
-        if (role !== "qa" || visual) {
+        if (role !== "qa") {
           throw new Error("only QA's review (qa:review) runs a browser");
         }
         if (!bot.browser) throw new Error("the qa bot file declares no browser");
       }
       let outputSchema: Record<string, unknown> | undefined;
-      if (visual) {
-        // The visual comparison's answer schema and its images (D-242); the core read the schema
-        // from this same bot file.
-        if (!start.outputSchema || !start.images || start.images.length === 0) {
-          throw new Error("a visual comparison run needs its answer schema and images");
-        }
-        outputSchema = start.outputSchema;
-      } else if (role === "council") {
+      if (role === "council") {
         // The question's kind picks the schema; the core read it from this same bot file.
         if (!start.outputSchema)
           throw new Error("a Council run needs its question's output schema");
@@ -217,17 +206,17 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
           ]
         : [...bot.allowedHosts];
       // The run's task type's instructions: the shared base, its persona and the task's own text
-      // (ADR 0119 slice 2), the task's text being its own where it has one (QA's `qa:visual`,
-      // D-242, the Council's `council:visual`, D-270). A task type the role does not allow throws.
+      // (ADR 0119 slice 2), the task's text being its own where it has one (the Council's
+      // `council:visual`, D-270). A task type the role does not allow throws.
       const instructions = instructionsFor(bot, run.taskType);
-      // The documentation lookup, only for a bot file that declares it, and never for the visual
-      // comparison, which reads only its images, or a close run, which starts no model. The
-      // list is read only then, so a malformed list refuses no other run. The run's proxy
-      // serves the lookup only for the roles that may reach outside hosts, the Developer and the
-      // Designer (ADR 0106 section 3, D-471): QA and Triage wait for that record to change, so a
-      // bot file of theirs that declares it refuses the run before any token is minted.
+      // The documentation lookup, only for a bot file that declares it, and never for a close run,
+      // which starts no model. The list is read only then, so a malformed list refuses no other
+      // run. The run's proxy serves the lookup only for the roles that may reach outside hosts, the
+      // Developer and the Designer (ADR 0106 section 3, D-471): QA and Triage wait for that record
+      // to change, so a bot file of theirs that declares it refuses the run before any token is
+      // minted.
       let docsLookupHosts: string[] = [];
-      if (bot.docsLookup && !visual && !isCloseTaskType(run.taskType)) {
+      if (bot.docsLookup && !isCloseTaskType(run.taskType)) {
         if (!PUSHING_ROLES.includes(role)) {
           throw new Error(
             `a ${role} run has no documentation lookup yet: only the Developer and the Designer reach the lookup route (ADR 0106 section 3, D-471)`,
@@ -240,12 +229,11 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         instructions,
         allowedHosts,
         ...(bot.allowedTools ? { allowedTools: [...bot.allowedTools] } : {}),
-        // The read-only context tools (ADR 0119 slice 3c), not for the visual comparison, which
-        // reads only its images; `buildKubernetesTask` also leaves them out of a close run.
-        ...(bot.contextTools && !visual ? { contextTools: [...bot.contextTools] } : {}),
+        // The read-only context tools (ADR 0119 slice 3c); `buildKubernetesTask` leaves them out
+        // of a close run.
+        ...(bot.contextTools ? { contextTools: [...bot.contextTools] } : {}),
         ...(docsLookupHosts.length > 0 ? { docsLookupHosts } : {}),
-        // The visual comparison has no fetch step (N-57): it reads only its images.
-        ...(bot.fetchAllowedHosts && !visual
+        ...(bot.fetchAllowedHosts
           ? { fetchAllowedHosts: [...bot.fetchAllowedHosts] }
           : {}),
         ...(outputSchema ? { outputSchema: structuredClone(outputSchema) } : {}),
@@ -257,10 +245,7 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         provider = { ...entry, secretPath: key.path };
         modelCredentials[key.path] = key.value;
       }
-      // QA's visual comparison reads no repository, so no token is minted for it (N-57).
-      const tokenRole = visual
-        ? undefined
-        : (TOKEN_ROLES.find((r) => r === role) as TokenRole | undefined);
+      const tokenRole = TOKEN_ROLES.find((r) => r === role) as TokenRole | undefined;
       const githubToken = tokenRole
         ? await options.githubTokens.mint({
             role: tokenRole,
@@ -282,11 +267,7 @@ export function createTaskSource(options: TaskSourceOptions): TaskSource {
         ...(start.approvedOptionFolder !== undefined
           ? { approvedOptionFolder: start.approvedOptionFolder }
           : {}),
-        ...(start.approvedOptionCommit !== undefined
-          ? { approvedOptionCommit: start.approvedOptionCommit }
-          : {}),
-        ...(start.specStep === true ? { specStep: true as const } : {}),
-        ...(withImages
+        ...(visualCall
           ? {
               images: (start.images ?? []).map((image) => ({
                 label: image.label,

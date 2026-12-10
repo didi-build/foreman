@@ -87,11 +87,7 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
     expect(input).toContain(`Didi approved option b, from ${path}, as committed at`);
     expect(input).not.toContain("Why the item came back");
     // The wrapper removes the other option folders beside it before the pull request (D-515).
-    // A Finishing design run moves the approved folder, so it gets no commit to put it back from
-    // (D-523, D-548 point 4), and no spec step: there is none any more (D-535, D-550).
     expect(f.tasksFor.at(-1)?.approvedOptionFolder).toBe(path);
-    expect(f.tasksFor.at(-1)).not.toHaveProperty("approvedOptionCommit");
-    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
     const [decision] = await f.store.listDecisionsForNode(node.id);
     expect(decision).toMatchObject({
       kind: "approval",
@@ -112,7 +108,7 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
     expect((await f.store.getNode(node.id))?.state).toBe("finishing_design");
   });
 
-  it("still sends the approval's commit to a Designer run outside Finishing design, so the wrapper puts the folder back there (D-523, D-548 point 4)", async () => {
+  it("sends the approved folder to a Designer run outside Finishing design too, for the removal of the others (D-515, D-548 point 4)", async () => {
     const f = await createFlowFixture();
     await f.live();
     // An item back in exploration with Didi's earlier pick still on record.
@@ -154,10 +150,7 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
         outcome: "started",
       },
     );
-    expect(f.tasksFor.at(-1)).toMatchObject({
-      approvedOptionFolder: path,
-      approvedOptionCommit: "c".repeat(40),
-    });
+    expect(f.tasksFor.at(-1)).toMatchObject({ approvedOptionFolder: path });
   });
 
   it("records Request changes with Didi's words, sends the item back to exploration and starts the Designer's fix round", async () => {
@@ -189,8 +182,6 @@ describe("the Answer a request form (flow: fake adapters, D-501)", () => {
       },
     ]);
     expect((await f.store.getNode(node.id))?.state).toBe("in_design_exploration");
-    // Back to exploring: no spec step (D-535).
-    expect(f.tasksFor.at(-1)).not.toHaveProperty("specStep");
   });
 
   it("drops blank option rows and the spaces around a name", async () => {

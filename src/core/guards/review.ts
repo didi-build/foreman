@@ -106,12 +106,12 @@ const BUILDER_BOTS = new Set(["developer", "designer"]);
 
 /**
  * ADR 0112: CI green and a preview check on the head commit (and, on the design track, a passing
- * visual comparison against the spec), a pass verdict on the head commit whose cited evidence is
- * runner evidence for this node and commit, and QA's model differs from every builder model for
- * the item (the independence rule while QA runs on Claude, D-158). With no visual comparison on a
- * PR that changes the screenshot pipeline, or whose changed paths are not recorded, the detail says
- * why none can be made (D-279). Checking that cited files and line ranges exist at the head commit
- * is the runner's job when it records the verdict (M3.2).
+ * visual comparison, the screen lock's since D-550), a pass verdict on the head commit whose
+ * cited evidence is runner evidence for this node and commit, and QA's model differs from every
+ * builder model for the item (the independence rule while QA runs on Claude, D-158). With no
+ * visual comparison on a PR that changes the screenshot pipeline, or whose changed paths are not
+ * recorded, the detail says why none can be made (D-279). Checking that cited files and line
+ * ranges exist at the head commit is the runner's job when it records the verdict (M3.2).
  */
 export async function qaVerdictIndependentOnHead(
   ctx: GuardContext,
@@ -306,7 +306,7 @@ export async function prodEnvProtected(ctx: GuardContext): Promise<GuardCheck> {
 
 /**
  * On the design track, the latest `visual_comparison` on the head when it says `differs` and lists
- * at least one finding (D-252): QA's visual run failed the head, like a fail verdict. Null on the
+ * at least one finding (D-252): the comparison failed the head, like a fail verdict. Null on the
  * code track, with no comparison on the head, or when the latest one is not such a fail.
  */
 export async function failedVisualComparison(

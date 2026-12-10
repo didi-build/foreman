@@ -26,14 +26,14 @@ export interface AgentTaskFile {
   /**
    * The read-only context tools the run may call, from the bot file's `context_tools` (ADR 0119
    * slice 3c, D-459): QA's review, Triage, the Developer and the Designer. Never on a Council
-   * task, a QA task with images or a close run.
+   * task or a close run.
    */
   contextTools?: ContextToolName[];
   /**
-   * The trusted documentation hosts the run's `read_docs_page` tool may read, each a canonical
-   * host name (ADR 0119 slice 4, D-460): only for a role whose bot file declares `docs_lookup`,
-   * from the one trusted list (D-474). Never on a Council task, a QA task with images or a close
-   * run. The image serves the tool only when this is given, through FOREMAN_LOOKUP_URL.
+   * The trusted documentation hosts the run's `read_docs_page` tool may read, each a canonical host
+   * name (ADR 0119 slice 4, D-460): only for a role whose bot file declares `docs_lookup`, from the
+   * one trusted list (D-474). Never on a Council task or a close run. The image serves the tool
+   * only when this is given, through FOREMAN_LOOKUP_URL.
    */
   docsLookupHosts?: string[];
   /**
@@ -64,31 +64,11 @@ export interface AgentTaskFile {
    * ignores it.
    */
   approvedOptionFolder?: string;
-  /**
-   * Designer only, with `approvedOptionFolder`: the commit Didi's approval captured the option
-   * at, from the runner's record (src/core/visual-comparison.ts). The OpenCode image's wrapper
-   * puts the folder back as it was at that commit before the pull request (D-523,
-   * src/agent-images/opencode/approved-option.ts). An image that does not know the field ignores
-   * it.
-   */
-  approvedOptionCommit?: string;
-  /**
-   * Designer only: set when the run starts with the item in a spec step (Writing spec, from the
-   * contracts). The OpenCode image's wrapper then saves only the run's work under design/, since a
-   * spec pull request changes only files there (D-535, src/agent-images/opencode/save-work.ts). An
-   * image that does not know the field ignores it.
-   */
-  specStep?: true;
-  /**
-   * Council and Triage, and QA's visual comparison: the JSON schema of the structured result,
-   * from the bot file.
-   */
+  /** Council and Triage: the JSON schema of the structured result, from the bot file. */
   outputSchema?: Record<string, unknown>;
   /**
-   * QA's visual comparison (D-242): the image pairs the runner made, in order, each with the
-   * runner's own label. A QA task with images carries the answer schema and no evidence ids,
-   * and its image posts nothing: the runner records the answer. The Council's call on a visual
-   * approval (D-270): the option screenshots, one per option, each with the runner's own label.
+   * The Council's call on a visual approval (D-270): the option screenshots, one per option, each
+   * with the runner's own label.
    */
   images?: TaskImage[];
   /**
@@ -139,17 +119,14 @@ export const isContextToolName = (value: unknown): value is ContextToolName =>
 /** The most hosts a task's docs lookup may list. */
 export const MAX_DOCS_LOOKUP_HOSTS = 50;
 
-/** The roles whose task may carry images: QA's visual comparison and the Council's visual call. */
-const IMAGE_ROLES: readonly AgentRole[] = ["qa", "council"];
-
-/** One PNG for a visual comparison or visual call run, base64 encoded. */
+/** One PNG for the Council's visual call, base64 encoded. */
 export interface TaskImage {
   label: string;
   mediaType: "image/png";
   data: string;
 }
 
-/** At most 20 pairs: an approved crop and a built crop each. */
+/** The most images one task may carry. */
 export const MAX_TASK_IMAGES = 40;
 const LABEL = /^[A-Za-z0-9 ,.:()_-]{1,200}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -163,8 +140,6 @@ export const TASK_FILE_PATH = `${TASK_MOUNT_PATH}/${TASK_FILE_KEY}`;
 export const MAX_TASK_BYTES = 900 * 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A full commit id, as git prints it. */
-const COMMIT_ID = /^[0-9a-f]{40}$/;
 /** One allowed tool: a name, optionally with a pattern, for example `Bash(git *)` (D-196). */
 export const TOOL = /^[A-Za-z][A-Za-z0-9_]*(?:\([^()\n]{1,200}\))?$/;
 /**
@@ -218,25 +193,6 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
       );
     }
   }
-  if (task.approvedOptionCommit !== undefined) {
-    if (task.approvedOptionFolder === undefined) {
-      throw new Error(
-        "a task's approved option commit needs the approved option's folder",
-      );
-    }
-    if (!COMMIT_ID.test(task.approvedOptionCommit)) {
-      throw new Error(
-        "a designer task's approved option commit must be a full commit id",
-      );
-    }
-  }
-  if (task.specStep !== undefined) {
-    if (role !== "designer")
-      throw new Error("only a designer task names the spec step");
-    if (task.specStep !== true)
-      throw new Error("a designer task's spec step must be true");
-    if (task.mode !== undefined) throw new Error("a close run has no spec step");
-  }
   if (role === "qa") {
     if (!UUID.test(task.nodeId ?? "")) throw new Error("a QA task needs its node id");
     const ids = task.evidenceIds ?? [];
@@ -246,11 +202,9 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
   } else if (task.evidenceIds !== undefined) {
     throw new Error("only a QA task carries evidence ids");
   }
-  const visual = task.images !== undefined;
-  if (visual) {
-    const images = task.images ?? [];
-    if (!IMAGE_ROLES.includes(role))
-      throw new Error("only a QA or Council task carries images");
+  if (task.images !== undefined) {
+    const images = task.images;
+    if (role !== "council") throw new Error("only a Council task carries images");
     if (
       !Array.isArray(images) ||
       images.length === 0 ||
@@ -273,14 +227,10 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
         );
       }
     }
-    if ((task.evidenceIds ?? []).length > 0) {
-      throw new Error("a QA task with images cites no evidence ids");
-    }
   }
   if (task.contextTools !== undefined) {
-    // The Council, QA's visual comparison and a close run read no project records (ADR 0119).
+    // The Council and a close run read no project records (ADR 0119).
     if (role === "council") throw new Error("a council run has no context tools");
-    if (visual) throw new Error(`a ${role} task with images has no context tools`);
     if (task.mode === CLOSE_MODE) throw new Error("a close run has no context tools");
     const tools: unknown = task.contextTools;
     if (!Array.isArray(tools) || tools.length === 0) {
@@ -294,9 +244,8 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
     }
   }
   if (task.docsLookupHosts !== undefined) {
-    // The Council, QA's visual comparison and a close run read no documentation (ADR 0119).
+    // The Council and a close run read no documentation (ADR 0119).
     if (role === "council") throw new Error("a council run has no docs lookup");
-    if (visual) throw new Error(`a ${role} task with images has no docs lookup`);
     if (task.mode === CLOSE_MODE) throw new Error("a close run has no docs lookup");
     const hosts: unknown = task.docsLookupHosts;
     if (
@@ -318,9 +267,9 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
     }
   }
   if (task.browser !== undefined) {
-    // QA's review alone has a browser (ADR 0119 slice 5c): never QA's visual comparison, the
-    // Council, Triage, the Developer or the Designer.
-    if (role !== "qa" || visual) {
+    // QA's review alone has a browser (ADR 0119 slice 5c): never the Council, Triage, the
+    // Developer or the Designer.
+    if (role !== "qa") {
       throw new Error("only QA's review (qa:review) has a browser");
     }
     if (task.browser !== true)
@@ -330,7 +279,7 @@ export function taskFileJson(role: AgentRole, task: AgentTaskFile): string {
     if (role !== "council") throw new Error("only a Council task has a discussion");
     checkDiscussion(task.discussion);
   }
-  const structured = role === "council" || role === "triage" || visual;
+  const structured = role === "council" || role === "triage";
   if (structured && !isObject(task.outputSchema)) {
     throw new Error(`a ${role} task needs its output schema`);
   }

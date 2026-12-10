@@ -378,64 +378,6 @@ describe("QA's browser (adapter contract: the sealed pod, ADR 0119 slice 5b, D-4
   });
 });
 
-describe("QA's visual comparison (adapter contract: no fetch step, D-242, N-57)", () => {
-  const VISUAL: KubernetesRunSpec = { ...QA, visual: true };
-  delete VISUAL.fetchAllowedHosts;
-  const n = runNames(VISUAL.runId);
-  const visualTask = () => {
-    const credentials = credentialsFor(QA);
-    delete credentials.githubToken;
-    return {
-      ...VISUAL,
-      credentials,
-      task: {
-        ...taskFor(QA),
-        evidenceIds: [],
-        outputSchema: { type: "object" },
-        images: [
-          {
-            label: "Image 1: fixture",
-            mediaType: "image/png" as const,
-            data: "iVBORw==",
-          },
-        ],
-      },
-    };
-  };
-
-  it("starts the QA pod at once, with no fetch step, workspace or GitHub token", async () => {
-    const handle = await runtime.start(visualTask(), QA_LIMITS);
-    expect(created()).not.toContain(`create Secret/${n.githubTokenSecret}`);
-    expect(created()).not.toContain(`create PersistentVolumeClaim/${n.workspaceClaim}`);
-    expect(created()).not.toContain(`create Job/${n.fetchJob}`);
-    const agent = fake.get<Job>("Job", NS, n.agentJob);
-    expect(agent).toBeDefined();
-    expect(envValue(agent, "FOREMAN_WORKSPACE")).toBeUndefined();
-    expect(JSON.stringify(agent)).not.toContain("workspace");
-    fake.finishJob(NS, n.agentJob, {
-      condition: "Complete",
-      log: result({ status: "success", structured: { components: [] } }),
-    });
-    expect(await finished(handle)).toMatchObject({ outcome: "success" });
-  });
-
-  it("refuses a GitHub token, fetch hosts, or images on the wrong kind of run", async () => {
-    const withToken = { ...visualTask(), credentials: credentialsFor(QA) };
-    await expect(runtime.start(withToken, QA_LIMITS)).rejects.toThrow(
-      "a qa run holds no GitHub token",
-    );
-    const withHosts = { ...visualTask(), fetchAllowedHosts: QA.fetchAllowedHosts };
-    await expect(runtime.start(withHosts, QA_LIMITS)).rejects.toThrow(
-      "a visual comparison run has no fetch step",
-    );
-    const reviewWithImages = { ...task(QA), task: visualTask().task };
-    await expect(runtime.start(reviewWithImages, QA_LIMITS)).rejects.toThrow(
-      "only a visual comparison or Council run carries images",
-    );
-    expect(created()).toEqual([]);
-  });
-});
-
 describe("the Council's visual call (adapter contract: images, no fetch step, D-270)", () => {
   const images = [
     { label: "Image 1: option a", mediaType: "image/png" as const, data: "iVBORw==" },
@@ -451,10 +393,10 @@ describe("the Council's visual call (adapter contract: images, no fetch step, D-
     expect(created()).not.toContain(`create Secret/${n.githubTokenSecret}`);
     const file = fake.get<Secret>("Secret", NS, n.taskSecret);
     expect(JSON.parse(file?.stringData["task.json"] ?? "{}")).toMatchObject({ images });
-    expect(handle.spec.visual).toBeUndefined();
+    expect(handle.spec.role).toBe("council");
   });
 
-  it("refuses images on a Triage run", async () => {
+  it("refuses images on a Triage run or a QA review", async () => {
     const triage: KubernetesRunSpec = { ...COUNCIL, role: "triage" };
     await expect(
       runtime.start(
@@ -465,7 +407,10 @@ describe("the Council's visual call (adapter contract: images, no fetch step, D-
         },
         LIMITS,
       ),
-    ).rejects.toThrow("only a visual comparison or Council run carries images");
+    ).rejects.toThrow("only a Council run carries images");
+    await expect(
+      runtime.start({ ...task(QA), task: { ...taskFor(QA), images } }, QA_LIMITS),
+    ).rejects.toThrow("only a Council run carries images");
     expect(created()).toEqual([]);
   });
 });

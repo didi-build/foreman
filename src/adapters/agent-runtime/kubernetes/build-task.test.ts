@@ -151,52 +151,6 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
     );
   });
 
-  it("gives a Designer task the approved option's capture commit with its folder, and never without it (D-523)", () => {
-    const base = parts();
-    const designer = { ...base.run, bot: "designer", taskType: "designer" };
-    const folder = { approvedOptionFolder: "design/sign-up/options/option2" };
-    const commit = { approvedOptionCommit: "c".repeat(40) };
-    expect(
-      buildKubernetesTask(parts({ run: designer, ...folder, ...commit })).task,
-    ).toMatchObject({ ...folder, ...commit });
-    expect(
-      buildKubernetesTask(parts({ run: designer, ...commit })).task,
-    ).not.toHaveProperty("approvedOptionCommit");
-    expect(
-      buildKubernetesTask(
-        parts({
-          run: { ...designer, taskType: "designer:close", prNumber: 7 },
-          ...folder,
-          ...commit,
-        }),
-      ).task,
-    ).not.toHaveProperty("approvedOptionCommit");
-    expect(
-      buildKubernetesTask(parts({ ...folder, ...commit })).task,
-    ).not.toHaveProperty("approvedOptionCommit");
-  });
-
-  it("gives a Designer task the spec step, and never a close run or another role (D-535)", () => {
-    const base = parts();
-    const designer = { ...base.run, bot: "designer", taskType: "designer" };
-    const spec = { specStep: true as const };
-    expect(buildKubernetesTask(parts({ run: designer, ...spec })).task.specStep).toBe(
-      true,
-    );
-    expect(buildKubernetesTask(parts({ run: designer })).task).not.toHaveProperty(
-      "specStep",
-    );
-    expect(
-      buildKubernetesTask(
-        parts({
-          run: { ...designer, taskType: "designer:close", prNumber: 7 },
-          ...spec,
-        }),
-      ).task,
-    ).not.toHaveProperty("specStep");
-    expect(buildKubernetesTask(parts(spec)).task).not.toHaveProperty("specStep");
-  });
-
   it("passes the bot file's context tools into the task, never into a close run's (ADR 0119 slice 3c)", () => {
     const base = parts();
     const withTools = parts({
@@ -239,13 +193,35 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
     expect(close).not.toHaveProperty("lookupHosts");
     const visual = buildKubernetesTask({
       ...withHosts,
-      run: { ...base.run, bot: "qa", taskType: "qa:visual", headSha: "a".repeat(40) },
+      run: { ...base.run, bot: "council", taskType: "council:visual" },
       bot: { ...withHosts.bot, allowedTools: undefined, allowedHosts: [] },
       images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw0KGgo=" }],
     });
     expect(visual.task.images).toHaveLength(1);
     expect(visual.task).not.toHaveProperty("docsLookupHosts");
     expect(visual).not.toHaveProperty("lookupHosts");
+  });
+
+  it("refuses images on any run but the Council's (D-270)", () => {
+    const images = [
+      { label: "Image 1", mediaType: "image/png" as const, data: "iVBORw==" },
+    ];
+    expect(() => buildKubernetesTask(parts({ images }))).toThrow(
+      "a developer run carries no images",
+    );
+    expect(() =>
+      buildKubernetesTask(
+        parts({
+          run: {
+            ...parts().run,
+            bot: "qa",
+            taskType: "qa:review",
+            headSha: "a".repeat(40),
+          },
+          images,
+        }),
+      ),
+    ).toThrow("a qa run carries no images");
   });
 
   it("refuses a run whose provider has no provider setting", () => {
@@ -415,20 +391,10 @@ describe("the task built from a run (unit, ADR 0114 section 5)", () => {
       expect(plain).not.toHaveProperty("site");
     });
 
-    it("refuses a site for any other role and for QA's visual comparison", () => {
+    it("refuses a site for any other role", () => {
       expect(() => buildKubernetesTask(parts({ site: SITE_ZIP }))).toThrow(
         "only QA's review (qa:review) runs a browser",
       );
-      expect(() =>
-        buildKubernetesTask(
-          parts({
-            run: qaRun("qa:visual"),
-            bot: { ...qaBot, outputSchema: { type: "object" } },
-            images: [{ label: "Image 1", mediaType: "image/png", data: "iVBORw==" }],
-            site: SITE_ZIP,
-          }),
-        ),
-      ).toThrow("only QA's review (qa:review) runs a browser");
     });
 
     it("starts a browser run: the site Secret at the start, then the browser pod and FOREMAN_BROWSER_URL beside the agent", async () => {

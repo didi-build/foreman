@@ -20,7 +20,7 @@
 // builder's run ends and its report moved the item into In QA review, or a QA run ends with the
 // item still there, and starts the run it names on the pull request and head commit the newest
 // `ci_run` gives (the evidence the move's `ci_green_on_head` guard read), never what the agent
-// reported: QA's review, then on the design track the visual comparison once the review passed.
+// reported: QA's review.
 // The freed slot (`startFreedSlots`, settles N-81): once a run's end is recorded, the slot it held
 // is free, so the run-end flow starts the first runs of the run's project's ready items, in the
 // pass's order (the store's node order), each through admission, so as many start as now fit.
@@ -93,8 +93,6 @@ export async function firstRunsAfterStaging(
 /** QA's run on an item in review, started once its check said it is due (N-80, O-104). */
 export interface QaRunStart {
   nodeId: string;
-  /** Null for the review, `qa:visual` for the visual comparison. */
-  taskType: string | null;
   prNumber: number;
   headSha: string;
   /** QA's failed runs on the head, each counted toward `failure` before the start (D-516, D-518). */
@@ -138,7 +136,6 @@ export async function startQaRuns(
       if (!again.due) {
         started.push({
           nodeId,
-          taskType: first.taskType,
           prNumber: first.prNumber,
           headSha: first.headSha,
           failureCounts,
@@ -148,7 +145,7 @@ export async function startQaRuns(
       }
       check = again;
     }
-    const { prNumber, headSha, taskType } = check;
+    const { prNumber, headSha } = check;
     let result: QaRunStart["result"];
     try {
       result = await startRun(deps, {
@@ -156,7 +153,6 @@ export async function startQaRuns(
         role: "qa",
         prNumber,
         headSha,
-        ...(taskType ? { taskType } : {}),
       });
     } catch (error) {
       // The run ended `fail` before it started (./start-run.ts), which QA's check does not count
@@ -165,7 +161,6 @@ export async function startQaRuns(
     }
     started.push({
       nodeId,
-      taskType,
       prNumber,
       headSha,
       ...(failureCounts ? { failureCounts } : {}),

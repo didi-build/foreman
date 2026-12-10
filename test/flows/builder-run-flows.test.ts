@@ -92,7 +92,7 @@ async function inReview(f: FlowFixture) {
   const ended = await finish(f, dev.runId);
   expect(ended).toMatchObject({
     move: { outcome: "applied", toState: "in_qa_review" },
-    qaRuns: [{ nodeId: node.id, prNumber: 7, headSha: HEAD, taskType: null }],
+    qaRuns: [{ nodeId: node.id, prNumber: 7, headSha: HEAD }],
   });
   const qa = "qaRuns" in ended ? ended.qaRuns?.[0]?.result : undefined;
   if (qa?.outcome !== "started") throw new Error("QA was not started");

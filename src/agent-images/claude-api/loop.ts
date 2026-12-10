@@ -121,7 +121,7 @@ export interface LoopOptions {
   /** The first user message: this run's input. */
   input: string;
   /**
-   * QA's visual comparison (D-242): images sent in the first message after the input, each
+   * The Council's visual call (D-270): images sent in the first message after the input, each
    * after its label. Base64 PNGs.
    */
   images?: readonly { label: string; mediaType: "image/png"; data: string }[];
