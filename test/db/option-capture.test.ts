@@ -4,8 +4,8 @@
 // open one request, since the item's row is locked before the check. A refusal the Designer
 // caused records its `failure_count` row under its once-per-head key and adds one to `failure`,
 // and a repeat on the head adds nothing (O-89). Option screens record one row per option, screen
-// and render, their fingerprint and renderer kept in the payload (ADR 0120 slice 3). Synthetic
-// images in a fake screenshot port; no network.
+// and render, their fingerprint and renderer kept in the payload (ADR 0120 slice 3); since D-552
+// they are the only rows capture records. Synthetic images in a fake screenshot port; no network.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -84,6 +84,7 @@ describe.skipIf(!adminUrl)(
       expect((await t.shots()).map((e) => [e.commitSha, e.recordedBy])).toEqual([
         [HEAD, "runner"],
         [HEAD, "runner"],
+        [HEAD, "runner"],
       ]);
     });
 
@@ -121,7 +122,6 @@ describe.skipIf(!adminUrl)(
 
     it("records the option screens' rows with their fingerprints and renderer (ADR 0120 slice 3)", async () => {
       const t = await setup("8f500000-0000-4000-8000", "capture-d");
-      t.c.putScreens(["a", "b"]);
       expect(await t.captures.capture(t.c.nodeId)).toMatchObject({
         step: "opened",
         options: ["a", "b"],
@@ -151,12 +151,12 @@ describe.skipIf(!adminUrl)(
       await t.captures.capture(t.c.nodeId);
       t.f.advanceMinutes(5);
       await t.c.ciAt(NEXT, ["a", "b"]);
-      t.c.putOptions(["a", "b"], { sha: NEXT });
+      t.c.putScreens(["a", "b"], { sha: NEXT });
       expect(await t.captures.capture(t.c.nodeId)).toMatchObject({ step: "opened" });
       const all = await t.gates();
       expect(all.map((g) => g.status)).toEqual(["superseded", "open"]);
       expect(all[0]?.supersededBy).toBe(all[1]?.id);
-      expect(await t.shots()).toHaveLength(4);
+      expect(await t.shots()).toHaveLength(6);
     });
   },
 );

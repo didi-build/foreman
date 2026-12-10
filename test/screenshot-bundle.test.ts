@@ -1,8 +1,8 @@
-// Unit: the plain parts of CI's render step (scripts/lib/screenshot-bundle.ts): which option
-// folders it renders (the changed ones, and every one at the head for D-281), which screen entries
-// it renders (ADR 0120 slice 2), the regions an option page marks (D-255), and the bundle it
-// writes, read back with the runner's own manifest check. Also the screenshots workflow as
-// written. No browser.
+// Unit: the plain parts of CI's render step (scripts/lib/screenshot-bundle.ts): which screen
+// entries it renders (ADR 0120 slice 2) and the bundles it writes, the gallery (version 2 with no
+// spec copies since D-552) and the screens, read back with the runner's own manifest check. Also
+// the screenshots workflow as written: two bundles, no option pages, and a screen that fails to
+// render or upload fails the job. No browser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,10 +16,6 @@ import {
   checkBundle,
   galleryBundle,
   galleryShotFile,
-  headOptionFolders,
-  optionFolders,
-  optionRegions,
-  optionsBundle,
   screenShotFile,
   screensBundle,
   screensToRender,
@@ -29,7 +25,6 @@ import {
 
 const COMMIT = "a".repeat(40);
 const OTHER = "b".repeat(40);
-const SPEC = "design/gallery/example-button/spec.md";
 
 const png = (width: number, height: number, grey = 200): Uint8Array =>
   encodePng({ width, height, data: new Uint8Array(width * height * 4).fill(grey) });
@@ -42,114 +37,6 @@ const scratch = () => {
 };
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-describe("option folders to render", () => {
-  const tracked = [
-    "design/README.md",
-    "design/auth/sign-in/spec.md",
-    "design/auth/sign-in/options/bold/index.html",
-    "design/auth/sign-in/options/bold/bold.css",
-    "design/auth/sign-in/options/calm/index.html",
-    "design/billing/plans/options/dense/index.html",
-    "components/example-button/ExampleButton.tsx",
-  ];
-
-  it("finds every option folder with its name, in path order", () => {
-    expect(optionFolders(tracked)).toEqual({
-      folders: [
-        { option: "bold", path: "design/auth/sign-in/options/bold" },
-        { option: "calm", path: "design/auth/sign-in/options/calm" },
-        { option: "dense", path: "design/billing/plans/options/dense" },
-      ],
-    });
-  });
-
-  it("keeps only folders the pull request changes", () => {
-    expect(
-      optionFolders(tracked, [
-        "design/auth/sign-in/options/bold/bold.css",
-        "README.md",
-      ]),
-    ).toEqual({
-      folders: [{ option: "bold", path: "design/auth/sign-in/options/bold" }],
-    });
-    expect(optionFolders(tracked, ["design/auth/sign-in/spec.md"])).toEqual({
-      folders: [],
-    });
-  });
-
-  it("ignores options folders outside design/<area>/<feature>/options/<name>/", () => {
-    expect(
-      optionFolders(["design/options/x/index.html", "src/a/b/options/c/index.html"]),
-    ).toEqual({ folders: [] });
-  });
-
-  it("refuses a name the manifest would refuse, a folder with no page, and a name used twice", () => {
-    expect(optionFolders(["design/a/b/options/Bold/index.html"])).toEqual({
-      problem: expect.stringContaining("lowercase letters, digits and hyphens"),
-    });
-    expect(optionFolders(["design/a/b/options/bold/page.html"])).toEqual({
-      problem: expect.stringContaining("no index.html"),
-    });
-    expect(
-      optionFolders([
-        "design/a/b/options/bold/index.html",
-        "design/c/d/options/bold/index.html",
-      ]),
-    ).toEqual({ problem: expect.stringContaining("same name") });
-  });
-
-  it("leaves out an option of screens only, which the screens bundle renders, and refuses a folder with neither a page nor a screen entry (ADR 0120, D-545)", () => {
-    const screensOnly = [
-      "design/a/b/options/bold/screens/home.screen.tsx",
-      "design/a/b/options/bold/screens/home.css",
-      "design/a/b/options/calm/index.html",
-      "design/a/b/options/calm/screens/home.screen.tsx",
-    ];
-    const calm = { option: "calm", path: "design/a/b/options/calm" };
-    expect(optionFolders(screensOnly)).toEqual({ folders: [calm] });
-    expect(headOptionFolders(screensOnly)).toEqual({ folders: [calm] });
-    expect(
-      optionFolders(screensOnly, ["design/a/b/options/bold/screens/home.screen.tsx"]),
-    ).toEqual({ folders: [] });
-    // A screen file the gallery would not find is no screen entry, so the folder has nothing.
-    for (const file of [
-      "design/a/b/options/bold/screens/deep/home.screen.tsx",
-      "design/a/b/options/bold/home.screen.tsx",
-      "design/a/b/options/bold/screens/home.tsx",
-    ]) {
-      expect(optionFolders([file]), file).toEqual({
-        problem: expect.stringContaining("no index.html and no screen entry"),
-      });
-      expect(headOptionFolders([file]), file).toEqual({
-        problem: expect.stringContaining("no index.html and no screen entry"),
-      });
-    }
-  });
-
-  it("renders every option folder at the head, two features' options of one name included (D-281)", () => {
-    const both = [
-      ...tracked,
-      "design/billing/plans/options/bold/index.html",
-      "design/billing/plans/spec.md",
-    ];
-    expect(headOptionFolders(both)).toEqual({
-      folders: [
-        { option: "bold", path: "design/auth/sign-in/options/bold" },
-        { option: "calm", path: "design/auth/sign-in/options/calm" },
-        { option: "bold", path: "design/billing/plans/options/bold" },
-        { option: "dense", path: "design/billing/plans/options/dense" },
-      ],
-    });
-    expect(headOptionFolders(["design/a/b/options/Bold/index.html"])).toEqual({
-      problem: expect.stringContaining("lowercase letters, digits and hyphens"),
-    });
-    expect(headOptionFolders(["design/a/b/options/bold/page.html"])).toEqual({
-      problem: expect.stringContaining("no index.html"),
-    });
-    expect(headOptionFolders(["design/README.md"])).toEqual({ folders: [] });
-  });
 });
 
 describe("screen entries to render (ADR 0120 section 4)", () => {
@@ -235,157 +122,25 @@ describe("screen entries to render (ADR 0120 section 4)", () => {
   });
 });
 
-describe("regions from an option page's markers (D-255)", () => {
-  const page = { width: 1280, height: 900 };
-  const marked = (component: string, variant: string | undefined, box: number[]) => ({
-    attributes: {
-      "data-component": component,
-      ...(variant === undefined ? {} : { "data-variant": variant }),
-    },
-    box: {
-      x: box[0] as number,
-      y: box[1] as number,
-      width: box[2] as number,
-      height: box[3] as number,
-    },
-  });
-
-  it("rounds each box out to whole pixels and records the variant or null", () => {
-    expect(
-      optionRegions(
-        [
-          marked("example-button", "Primary", [24.5, 40.2, 100.1, 30]),
-          marked("example-card", undefined, [24, 100, 334, 80]),
-        ],
-        page,
-      ),
-    ).toEqual({
-      regions: [
-        {
-          component: "example-button",
-          variant: "Primary",
-          x: 24,
-          y: 40,
-          width: 101,
-          height: 31,
-        },
-        {
-          component: "example-card",
-          variant: null,
-          x: 24,
-          y: 100,
-          width: 334,
-          height: 80,
-        },
-      ],
-    });
-  });
-
-  it("keeps a box inside the page", () => {
-    expect(
-      optionRegions([marked("wide", undefined, [-10, 880, 2000, 50])], page),
-    ).toEqual({
-      regions: [
-        { component: "wide", variant: null, x: 0, y: 880, width: 1280, height: 20 },
-      ],
-    });
-  });
-
-  it("refuses a bad name and a component with no visible box", () => {
-    expect(
-      optionRegions([marked("Not A Name", undefined, [0, 0, 10, 10])], page),
-    ).toEqual({
-      problem: expect.stringContaining("not a gallery name"),
-    });
-    expect(optionRegions([marked("hidden", undefined, [5, 5, 0, 0])], page)).toEqual({
-      problem: expect.stringContaining("hidden has no visible box"),
-    });
-    // A bad name on a later copy is still refused.
-    expect(
-      optionRegions(
-        [
-          marked("b", "Primary", [0, 0, 10, 10]),
-          marked("b", "Not A Name!", [0, 20, 10, 10]),
-        ],
-        page,
-      ),
-    ).toEqual({ problem: expect.stringContaining("not a gallery name") });
-  });
-
-  it("keeps the first visible copy of a component and variant marked more than once (D-533)", () => {
-    // A conversation shows the same message component many times.
-    expect(
-      optionRegions(
-        [
-          marked("message-bubble", "council", [0, 0, 300, 40]),
-          marked("message-bubble", "didi", [0, 50, 300, 40]),
-          marked("message-bubble", "council", [0, 100, 300, 40]),
-          marked("message-bubble", "council", [0, 150, 300, 0]),
-        ],
-        page,
-      ),
-    ).toEqual({
-      regions: [
-        {
-          component: "message-bubble",
-          variant: "council",
-          x: 0,
-          y: 0,
-          width: 300,
-          height: 40,
-        },
-        {
-          component: "message-bubble",
-          variant: "didi",
-          x: 0,
-          y: 50,
-          width: 300,
-          height: 40,
-        },
-      ],
-    });
-    // A hidden first copy is passed over for a visible later one.
-    expect(
-      optionRegions(
-        [
-          marked("card", undefined, [0, 0, 0, 0]),
-          marked("card", undefined, [0, 20, 50, 30]),
-        ],
-        page,
-      ),
-    ).toEqual({
-      regions: [
-        { component: "card", variant: null, x: 0, y: 20, width: 50, height: 30 },
-      ],
-    });
-  });
-});
-
 describe("writing a bundle and reading it back with the runner's check", () => {
-  const spec = new TextEncoder().encode("# ExampleButton\n");
   const shots = [
-    {
-      component: "example-button",
-      variant: "Primary",
-      index: 0,
-      specPath: SPEC,
-      png: png(173, 74),
-    },
+    { component: "example-button", variant: "Primary", index: 0, png: png(173, 74) },
     {
       component: "example-button",
       variant: "Big Wide",
       index: 1,
-      specPath: SPEC,
       png: png(200, 80, 90),
     },
+    // An entry with no spec is shot the same way (D-552).
+    { component: "status-chip", variant: "Default", index: 0, png: png(60, 24, 120) },
   ];
 
-  it("writes the gallery manifest in version 1 with every file and hash", () => {
+  it("writes the gallery manifest in version 2 with every file and hash, and no spec (D-552)", () => {
     const dir = scratch();
-    writeBundle(dir, galleryBundle(COMMIT, shots, new Map([[SPEC, spec]])));
+    writeBundle(dir, galleryBundle(COMMIT, shots));
     const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     expect(manifest).toEqual({
-      foremanScreenshots: 1,
+      foremanScreenshots: 2,
       kind: "gallery",
       commit: COMMIT,
       shots: [
@@ -396,7 +151,6 @@ describe("writing a bundle and reading it back with the runner's check", () => {
           sha256: sha256(shots[0]!.png),
           width: 173,
           height: 74,
-          specPath: SPEC,
         },
         {
           component: "example-button",
@@ -405,16 +159,23 @@ describe("writing a bundle and reading it back with the runner's check", () => {
           sha256: sha256(shots[1]!.png),
           width: 200,
           height: 80,
-          specPath: SPEC,
+        },
+        {
+          component: "status-chip",
+          variant: "Default",
+          file: "shots/status-chip/01-default.png",
+          sha256: sha256(shots[2]!.png),
+          width: 60,
+          height: 24,
         },
       ],
-      specs: [{ path: SPEC, file: `specs/${SPEC}`, sha256: sha256(spec) }],
     });
     expect("manifest" in readScreenshotManifest(manifest, COMMIT, "gallery")).toBe(
       true,
     );
+    // The bundle holds the manifest and the shots: no spec copies.
     expect(checkBundle(dir, COMMIT, "gallery")).toEqual({
-      summary: { kind: "gallery", images: 2, extras: 1 },
+      summary: { kind: "gallery", images: 3, extras: 2 },
     });
   });
 
@@ -423,93 +184,13 @@ describe("writing a bundle and reading it back with the runner's check", () => {
     expect(galleryShotFile("x", 2, "!!")).toBe("shots/x/03-variant.png");
   });
 
-  it("writes the options manifest with the page's size and regions", () => {
-    const dir = scratch();
-    const regions = [
-      {
-        component: "example-button",
-        variant: "Primary",
-        x: 24,
-        y: 40,
-        width: 100,
-        height: 30,
-      },
-    ];
-    writeBundle(
-      dir,
-      optionsBundle(COMMIT, [
-        {
-          option: "bold",
-          path: "design/auth/sign-in/options/bold",
-          png: png(1280, 900),
-          regions,
-        },
-      ]),
-    );
-    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    expect(manifest.options).toEqual([
-      {
-        option: "bold",
-        path: "design/auth/sign-in/options/bold",
-        file: "pages/design/auth/sign-in/options/bold.png",
-        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-        width: 1280,
-        height: 900,
-        regions,
-      },
-    ]);
-    expect(checkBundle(dir, COMMIT, "options")).toEqual({
-      summary: { kind: "options", images: 1, extras: 1 },
-    });
-  });
-
-  it("writes a head-options bundle with two features' options of one name that the runner's check accepts (D-281)", () => {
-    const dir = scratch();
-    writeBundle(
-      dir,
-      optionsBundle(
-        COMMIT,
-        [
-          {
-            option: "bold",
-            path: "design/auth/sign-in/options/bold",
-            png: png(40, 30),
-            regions: [],
-          },
-          {
-            option: "bold",
-            path: "design/billing/plans/options/bold",
-            png: png(50, 20),
-            regions: [],
-          },
-        ],
-        "head-options",
-      ),
-    );
-    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    expect(manifest.kind).toBe("head-options");
-    expect(manifest.options.map((o: { file: string }) => o.file)).toEqual([
-      "pages/design/auth/sign-in/options/bold.png",
-      "pages/design/billing/plans/options/bold.png",
-    ]);
-    expect(checkBundle(dir, COMMIT, "head-options")).toEqual({
-      summary: { kind: "head-options", images: 2, extras: 0 },
-    });
-    expect(checkBundle(dir, COMMIT, "options")).toEqual({
-      problem: "the manifest is of the other kind",
-    });
-  });
-
   it("records the renderer when given, after the commit, and the runner's check reads it (ADR 0120 6.2, D-540)", () => {
     const renderer = {
       image: `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${"c".repeat(64)}`,
       browser: "159.0.8154.6",
     };
     const gallery = scratch();
-    writeBundle(
-      gallery,
-      galleryBundle(COMMIT, shots, new Map([[SPEC, spec]]), renderer),
-    );
+    writeBundle(gallery, galleryBundle(COMMIT, shots, renderer));
     const manifest = JSON.parse(readFileSync(join(gallery, "manifest.json"), "utf8"));
     expect(Object.keys(manifest)).toEqual([
       "foremanScreenshots",
@@ -517,35 +198,27 @@ describe("writing a bundle and reading it back with the runner's check", () => {
       "commit",
       "renderer",
       "shots",
-      "specs",
     ]);
     expect(manifest.renderer).toEqual(renderer);
     expect(readScreenshotManifest(manifest, COMMIT, "gallery")).toMatchObject({
       manifest: { renderer },
     });
     expect(checkBundle(gallery, COMMIT, "gallery")).toEqual({
-      summary: { kind: "gallery", images: 2, extras: 1 },
+      summary: { kind: "gallery", images: 3, extras: 2 },
     });
 
+    // A local render names no image.
     const local = { image: null, browser: "159.0.8154.6" };
-    const options = scratch();
-    const page = {
-      option: "bold",
-      path: "design/auth/sign-in/options/bold",
-      png: png(40, 30),
-      regions: [],
-    };
-    writeBundle(options, optionsBundle(COMMIT, [page], "head-options", local));
+    const unpinned = scratch();
+    writeBundle(unpinned, galleryBundle(COMMIT, shots, local));
     expect(
-      JSON.parse(readFileSync(join(options, "manifest.json"), "utf8")).renderer,
+      JSON.parse(readFileSync(join(unpinned, "manifest.json"), "utf8")).renderer,
     ).toEqual(local);
-    expect(checkBundle(options, COMMIT, "head-options")).toEqual({
-      summary: { kind: "head-options", images: 1, extras: 0 },
-    });
+    expect(checkBundle(unpinned, COMMIT, "gallery")).toHaveProperty("summary");
 
-    // Without one, the manifest is as before.
+    // Without one, the manifest has none.
     const none = scratch();
-    writeBundle(none, optionsBundle(COMMIT, [page]));
+    writeBundle(none, galleryBundle(COMMIT, shots));
     expect(
       JSON.parse(readFileSync(join(none, "manifest.json"), "utf8")),
     ).not.toHaveProperty("renderer");
@@ -614,10 +287,10 @@ describe("writing a bundle and reading it back with the runner's check", () => {
     });
     // Neither reader takes one kind's manifest for the other's.
     expect(checkBundle(dir, COMMIT, "gallery")).toEqual({
-      problem: "the manifest is not version 1 of the screenshot manifest",
+      problem: "the manifest is not version 2 of the screenshot manifest",
     });
     const gallery = scratch();
-    writeBundle(gallery, galleryBundle(COMMIT, shots, new Map([[SPEC, spec]])));
+    writeBundle(gallery, galleryBundle(COMMIT, shots));
     expect(checkBundle(gallery, COMMIT, "screens")).toEqual({
       problem: "the manifest is not version 2 of the screenshot manifest",
     });
@@ -644,22 +317,20 @@ describe("writing a bundle and reading it back with the runner's check", () => {
   it("refuses to write into a folder that is not empty", () => {
     const dir = scratch();
     writeFileSync(join(dir, "stale.png"), "x");
-    expect(() =>
-      writeBundle(dir, galleryBundle(COMMIT, shots, new Map([[SPEC, spec]]))),
-    ).toThrow(/not empty/);
+    expect(() => writeBundle(dir, galleryBundle(COMMIT, shots))).toThrow(/not empty/);
   });
 
   it("fails the check on another commit or kind, a changed or missing file, a wrong size and an extra file", () => {
     const write = () => {
       const dir = scratch();
-      writeBundle(dir, galleryBundle(COMMIT, shots, new Map([[SPEC, spec]])));
+      writeBundle(dir, galleryBundle(COMMIT, shots));
       return dir;
     };
     expect(checkBundle(write(), OTHER, "gallery")).toEqual({
       problem: "the manifest names another commit",
     });
-    expect(checkBundle(write(), COMMIT, "options")).toEqual({
-      problem: "the manifest is not version 1 of the screenshot manifest",
+    expect(checkBundle(write(), COMMIT, "screens")).toEqual({
+      problem: "the manifest is not version 2 of the screenshot manifest",
     });
 
     let dir = write();
@@ -669,9 +340,9 @@ describe("writing a bundle and reading it back with the runner's check", () => {
     });
 
     dir = write();
-    rmSync(join(dir, `specs/${SPEC}`));
+    rmSync(join(dir, "shots/status-chip/01-default.png"));
     expect(checkBundle(dir, COMMIT, "gallery")).toEqual({
-      problem: `the bundle has no file specs/${SPEC}`,
+      problem: "the bundle has no file shots/status-chip/01-default.png",
     });
 
     dir = write();
@@ -758,15 +429,11 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     expect(uploads.map((s) => s.with?.name)).toEqual([
       artifactName("gallery"),
       artifactName("screens"),
-      artifactName("options"),
-      artifactName("head-options"),
     ]);
     expect(artifactName("screens")).toBe("foreman-screenshots-screens");
     expect(uploads.map((s) => s.with?.path)).toEqual([
       "screenshots/gallery/",
       "screenshots/screens/",
-      "screenshots/options/",
-      "screenshots/head-options/",
     ]);
     // The determinism jobs upload only their fingerprints, under a name the runner never reads.
     const others = jobs
@@ -778,54 +445,51 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     ]);
   });
 
-  it("renders every option folder at the head in the same job as the gallery, with the same browser (D-281)", () => {
-    const runs = runsOf(job.steps);
-    const gallery = runs.findIndex((r) => r.includes("--kind gallery"));
-    const head = runs.findIndex((r) => r.includes("--kind head-options"));
-    expect(gallery).toBeGreaterThanOrEqual(0);
-    expect(head).toBeGreaterThan(gallery);
-    expect(runs[head]).toContain('--commit "$HEAD_SHA"');
-    expect(runs[head]).not.toContain("--changed-since");
+  it("renders no option pages: no options or head-options step, artifact or changed-paths render (D-552)", () => {
+    for (const [id, each] of jobs) {
+      for (const run of runsOf(each.steps)) {
+        expect(run, id).not.toMatch(/--kind (head-)?options\b/);
+        expect(run, id).not.toContain("--changed-since");
+      }
+    }
+    expect(text).not.toContain(artifactName("options"));
+    expect(text).not.toContain(artifactName("head-options"));
+    expect(text).not.toMatch(/screenshots\/(head-)?options/);
+    expect(text).not.toContain("BASE_SHA");
+    // Every kind the render job runs is one the kit renders.
+    expect(
+      runsOf(job.steps).flatMap((r) =>
+        [...r.matchAll(/--kind (\S+)/g)].map((m) => m[1]),
+      ),
+    ).toEqual(["gallery", "screens"]);
   });
 
-  it("uploads the screens before rendering the options, and a screen that fails holds back no other bundle but still fails the job (ADR 0120, D-545)", () => {
+  it("renders the screens after the gallery's upload, and a screen that fails to render or upload fails the job (ADR 0120, D-552)", () => {
     const steps = job.steps;
-    const at = (name: string) =>
-      steps.findIndex((s) => s.run?.includes(`--kind ${name}`));
-    const screens = at("screens");
+    const screens = steps.findIndex((s) => s.run?.includes("--kind screens"));
     const upload = steps.findIndex((s) => s.with?.name === artifactName("screens"));
     const galleryUpload = steps.findIndex(
       (s) => s.with?.name === artifactName("gallery"),
     );
     expect(screens).toBe(galleryUpload + 1);
     expect(upload).toBe(screens + 1);
-    expect(at("options")).toBe(upload + 1);
-    expect(at("head-options")).toBeGreaterThan(at("options"));
-    expect(steps[screens]).toMatchObject({
-      id: "screens",
-      "continue-on-error": true,
+    // The screens upload is the job's last step.
+    expect(upload).toBe(steps.length - 1);
+    expect(steps[screens]).toEqual({
+      name: "Render every screen entry at the head",
       run: 'node scripts/render-screenshots.ts --kind screens --commit "$HEAD_SHA" --out screenshots/screens',
     });
-    expect(steps[upload]).toMatchObject({
-      id: "screens-upload",
-      "continue-on-error": true,
-      if: "steps.screens.outcome == 'success' && hashFiles('screenshots/screens/manifest.json') != ''",
-    });
-    // Only the two screens steps continue on error, and the last step fails the job for them.
-    expect(steps.filter((s) => s["continue-on-error"])).toEqual([
-      steps[screens],
-      steps[upload],
-    ]);
-    const last = steps[steps.length - 1];
-    expect(last?.if).toBe(
-      "steps.screens.outcome == 'failure' || steps.screens-upload.outcome == 'failure'",
+    // No manifest (no screen entries at the head) uploads nothing; any other failure fails here.
+    expect(steps[upload]?.if).toBe(
+      "hashFiles('screenshots/screens/manifest.json') != ''",
     );
-    expect(last?.run).toMatch(/\nexit 1\n?$/);
-    // The steps after the screens keep their own conditions: none reads the screens' outcome.
-    for (const step of steps.slice(upload + 1, -1)) {
-      expect(step.if ?? "", step.run ?? String(step.with?.name)).not.toContain(
-        "steps.",
-      );
+    expect(steps[upload]?.with?.["if-no-files-found"]).toBe("error");
+    // No step in any job continues on error or reads another step's outcome.
+    for (const [id, each] of jobs) {
+      for (const step of each.steps) {
+        expect(step, id).not.toHaveProperty("continue-on-error");
+        expect(step.if ?? "", id).not.toContain("steps.");
+      }
     }
   });
 
@@ -835,7 +499,6 @@ describe("the screenshots workflow (.github/workflows/screenshots.yml)", () => {
     expect(pkg.devDependencies["playwright-core"]).toBeUndefined();
     const runs = runsOf(job.steps).join("\n");
     expect(runs).toContain("--kind gallery");
-    expect(runs).toContain("--kind options");
     expect(runs).toContain("--kind screens");
   });
 

@@ -479,7 +479,7 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
 
   it("does nothing for an item whose approved option has no screens: it reads no bundle and writes nothing", async () => {
     const { f, t, locks, rows } = await setup({ screens: false });
-    // Today's items: options are pages, captured from the options bundle as before.
+    // An item captured from option pages before D-552: its option rows carry no screen.
     expect(await lockBaseline(f.store, t.nodeId)).toBeNull();
     expect(await locks.due(t.nodeId)).toBe(false);
     expect(await locks.lock(t.nodeId)).toEqual({

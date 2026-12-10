@@ -2,9 +2,10 @@
 // the pull request's own checkout (.github/workflows/screenshots.yml), so a pull request that
 // changes how the bundles are made could upload screenshots that do not show what its commit
 // renders. The runner therefore refuses to read a bundle made at a commit whose pull request
-// changes any of these paths: the visual comparison does not plan or run (./visual-comparison.ts),
-// and the Council's visual call does not start (./visual-call.ts). Nothing is recorded, so no
-// passing `visual_comparison` can come from such a bundle and the item stays In QA review.
+// changes any of these paths: option capture refuses (./option-capture.ts), the screen lock
+// records nothing (./screen-lock.ts), and the Council's visual call does not start
+// (./visual-call.ts). So no passing `visual_comparison` can come from such a bundle and the item
+// stays In QA review.
 //
 // It reads the PR's changed files from the `ci_run` recorded for the bundle's commit, as
 // `privileged_paths_approved` does (./guards/review.ts), and fails closed: no `ci_run` on that
@@ -27,8 +28,7 @@ export const SCREENSHOT_PIPELINE_PATHS: readonly string[] = [
   // The Screenshots workflow, and every other workflow: the runner takes the newest artifact of
   // the bundle's name from any workflow run on the commit (D-276), so any workflow could upload one.
   ".github/workflows/",
-  // The render script and its plain parts, which make all three bundles (the `head-options` one
-  // the comparison crops the approved option from included, D-281).
+  // The render script and its plain parts, which make both bundles, `gallery` and `screens`.
   "scripts/render-screenshots.ts",
   "scripts/lib/screenshot-bundle.ts",
   // The gallery's render mode: its constants, its frame, the switch into it, and its styles; the
@@ -40,8 +40,8 @@ export const SCREENSHOT_PIPELINE_PATHS: readonly string[] = [
   "gallery/screens.ts",
   "gallery/lib/types.ts",
   // The kit's copies of the runner's code, which the render script runs from the PR's checkout:
-  // the manifest check and marker regions, their types, and the PNG reader (D-544). Every other
-  // file under `src/` is a project's app code, which the render step never loads.
+  // the manifest check, its types, and the PNG reader (D-544). Every other file under `src/` is a
+  // project's app code, which the render step never loads.
   "src/core/screenshot-manifest.ts",
   "src/core/visual-diff.ts",
   "src/adapters/screenshots/png.ts",

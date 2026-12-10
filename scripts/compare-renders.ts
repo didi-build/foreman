@@ -12,7 +12,7 @@
 // shot. No tolerance.
 //
 // Usage:
-//   node scripts/compare-renders.ts --kind gallery|options|head-options|screens --commit <sha>
+//   node scripts/compare-renders.ts --kind gallery|screens --commit <sha>
 //     [--out <fingerprint file>] <source> <source> [<source> ...]
 //
 // --out writes the first source's fingerprints, once every source matches, for a later job.
@@ -27,10 +27,14 @@ import {
   rasterFingerprint,
   readRenderer,
   readScreenshotManifest,
-  type BundleKind,
   type Renderer,
 } from "../src/core/screenshot-manifest.ts";
-import { checkBundle, manifestImages } from "./lib/screenshot-bundle.ts";
+import {
+  checkBundle,
+  kitManifest,
+  manifestImages,
+  type KitKind,
+} from "./lib/screenshot-bundle.ts";
 
 /** One image of a render: its name, its size and its fingerprint. */
 export interface ShotFingerprint {
@@ -45,7 +49,7 @@ export interface ShotFingerprint {
 export interface Fingerprints {
   foremanRenderFingerprints: 1;
   commit: string;
-  kind: BundleKind;
+  kind: KitKind;
   /** The manifest's renderer, or null when the bundle records none. */
   renderer: Renderer | null;
   shots: ShotFingerprint[];
@@ -55,7 +59,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const SHOT = /^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,399}$/;
 const MAX_SIDE = 8000;
-const KINDS: readonly BundleKind[] = ["gallery", "options", "head-options", "screens"];
+const KINDS: readonly KitKind[] = ["gallery", "screens"];
 
 class CompareError extends Error {}
 
@@ -66,7 +70,7 @@ class CompareError extends Error {}
 export function bundleFingerprints(
   dir: string,
   commit: string,
-  kind: BundleKind,
+  kind: KitKind,
 ): { fingerprints: Fingerprints } | { problem: string } {
   const checked = checkBundle(dir, commit, kind);
   if ("problem" in checked) return checked;
@@ -76,7 +80,8 @@ export function bundleFingerprints(
     kind,
   );
   if ("problem" in read) return read;
-  const manifest = read.manifest;
+  const manifest = kitManifest(read.manifest);
+  if (manifest === null) return { problem: "the manifest is of the other kind" };
   const shots = manifestImages(manifest).map(({ name, file }) => {
     const raster = pngCodec.decode(readFileSync(join(dir, file)));
     return {
@@ -113,7 +118,7 @@ const text = (value: unknown, pattern: RegExp): value is string =>
 export function readFingerprints(
   value: unknown,
   commit: string,
-  kind: BundleKind,
+  kind: KitKind,
 ): { fingerprints: Fingerprints } | { problem: string } {
   if (
     !isObject(value) ||
@@ -203,7 +208,7 @@ export function compareFingerprints(
 }
 
 /** A source's fingerprints: a bundle folder's, or a fingerprint file's. */
-function loadSource(source: string, commit: string, kind: BundleKind): Fingerprints {
+function loadSource(source: string, commit: string, kind: KitKind): Fingerprints {
   let isFolder: boolean;
   try {
     isFolder = statSync(source).isDirectory();
@@ -239,7 +244,7 @@ function main(argv: string[]): void {
   });
   const kind = KINDS.find((k) => k === values.kind);
   if (!kind) {
-    throw new CompareError("--kind must be gallery, options, head-options or screens");
+    throw new CompareError("--kind must be gallery or screens");
   }
   const commit = values.commit ?? "";
   if (!COMMIT.test(commit)) {

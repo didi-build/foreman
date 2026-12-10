@@ -27,15 +27,12 @@ import {
 // The manifest's types and its strict reader are ./screenshot-manifest.ts, the one contract with
 // CI's render step; the runner's readers take them from here as before.
 export {
-  OPTION_MARKERS,
   readScreenshotManifest,
-  regionFromMarker,
   type BundleKind,
   type GalleryShot,
   type OptionRegion,
   type OptionShot,
   type ScreenshotManifest,
-  type SpecFile,
 } from "./screenshot-manifest.ts";
 
 const { isObject, side, text, readRegion } = MANIFEST_FIELDS;

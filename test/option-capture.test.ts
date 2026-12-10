@@ -1,16 +1,16 @@
 // Unit seam: option capture (N-70 point (3), O-88) on the memory store with the real contracts and
-// guards, a fake screenshot port, the fixture's clock and ids, and synthetic PNGs. Covers the happy
-// path (one `screenshot` per option of the item's feature and one `visual_approval` request for
-// Didi), proven by running the readers on what was recorded: the approval form's options, the
-// Council's visual call question and images, the `options_attached` guard and the approved option
-// the runner reads after Didi approves. Then repeats and supersedes, the switches, the D-279
-// refusal, other features' folders, a bad manifest, and the bounds on the option count.
-// O-89: which refusals count one failure once per head and send the item back with the
-// refusal's fixed text, and the CI run link on the request, on a public repository too (D-348,
-// O-108). ADR 0120 slice 3: option screens from the `screens` bundle, one row per option, screen
-// and render with the fingerprint the runner computes from the decoded PNG; exactly 2 options; a
-// bad manifest, a missing, changed or undecodable PNG and a size that differs refuse; D-279; and
-// the option pages exactly as before when the head has none of the item's option screens.
+// guards, a fake screenshot port, the fixture's clock and ids, and synthetic PNGs. ADR 0120 slice
+// 3 and D-552: capture reads only CI's `screens` bundle. The happy path records one `screenshot`
+// per option, screen and render with the fingerprint the runner computes from the decoded PNG, and
+// opens one `visual_approval` request for Didi, proven by running the readers on what was
+// recorded: the approval form's options, the `options_attached` guard and the approved option the
+// runner reads after Didi approves. The Council's visual call still reads the old `options` bundle,
+// so its images refuse until it reads screens (N-130). Then repeats and supersedes, the switches,
+// the D-279 refusal, other features' folders, exactly 2 options, a PR with option folders but no
+// option screen entry (refused before any bundle is read, never a wait), a bad manifest, and a
+// missing, changed or undecodable PNG or a size that differs. O-89: which refusals count one
+// failure once per head and send the item back with the refusal's fixed text, and the CI run link
+// on the request, on a public repository too (D-348, O-108).
 import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
@@ -31,8 +31,7 @@ import {
   type CaptureReadOps,
   DESIGNER_REFUSALS,
   featuresOf,
-  MAX_CAPTURED_OPTIONS,
-  optionScreenshotRef,
+  isOptionScreenEntry,
   SCREEN_OPTIONS,
   visualApprovalQuestion,
 } from "../src/core/option-capture.ts";
@@ -86,67 +85,34 @@ describe("featuresOf (unit)", () => {
   });
 });
 
-describe("option capture (unit: memory store, fake screenshot port, O-88)", () => {
-  it("records one screenshot per option and opens one visual-approval request for Didi", async () => {
-    const { f, c, captures, gates, shots } = await setup();
-    const step = await captures.capture(c.nodeId);
-    expect(step).toMatchObject({
-      step: "opened",
-      supersededId: null,
-      headSha: HEAD,
-      options: ["a", "b"],
-      designerRunId: c.designerRun.id,
-    });
-
-    const recorded = await shots();
-    expect(recorded.map((e) => [e.commitSha, e.recordedBy, e.runId])).toEqual([
-      [HEAD, "runner", c.designerRun.id],
-      [HEAD, "runner", c.designerRun.id],
-    ]);
-    expect(recorded.map((e) => readOptionScreenshot(e.payload))).toEqual([
-      expect.objectContaining({
-        source: "option",
-        option: "a",
-        path: OPTION_PATH,
-        sha256: sha256(c.pages.get("a") as Uint8Array),
-        width: 300,
-        height: 200,
-        regions: [expect.objectContaining({ component: "example-button" })],
-      }),
-      expect.objectContaining({ option: "b", path: `${FEATURE}/options/b` }),
-    ]);
-
-    const [gate] = await gates();
-    expect(gate).toMatchObject({
-      kind: "visual_approval",
-      owner: "didi",
-      blocking: true,
-      status: "open",
-      nodeId: c.nodeId,
-      topicKey: visualApprovalTopic(c.nodeId),
-      payload: {
-        question: visualApprovalQuestion(
-          `https://github.com/${REPO}/actions/runs/${FAKE_WORKFLOW_RUN_ID}`,
-        ),
-        options: ["a", "b"],
-        captureCommitSha: HEAD,
-      },
-    });
-    // The approval form's Options field shows exactly these (D-254).
-    expect(approvalFormEnums(gate!)).toEqual({ options: ["a", "b"] });
-    // The move into Waiting for Didi now finds its evidence.
-    const node = (await f.store.getNode(c.nodeId))!;
+describe("isOptionScreenEntry (unit, D-552)", () => {
+  it("takes only a screen entry directly in a screens folder of one of the feature's options", () => {
+    for (const path of [
+      `${FEATURE}/options/a/screens/home.screen.tsx`,
+      `${FEATURE}/options/b-2/screens/settings.screen.tsx`,
+    ]) {
+      expect(isOptionScreenEntry(path, FEATURE), path).toBe(true);
+    }
+    for (const path of [
+      `${FEATURE}/options/a/index.html`,
+      `${FEATURE}/options/a/home.screen.tsx`,
+      `${FEATURE}/options/a/screens/home.tsx`,
+      `${FEATURE}/options/a/screens/nested/home.screen.tsx`,
+      `${FEATURE}/options/screens/home.screen.tsx`,
+      "design/gallery/other-feature/options/c/screens/home.screen.tsx",
+      "screens/example/welcome.screen.tsx",
+    ]) {
+      expect(isOptionScreenEntry(path, FEATURE), path).toBe(false);
+    }
+    // A feature folder that is not `design/<area>/<feature>` has no screen entries.
     expect(
-      (await GUARDS.options_attached!({ node, store: f.store } as never)).pass,
-    ).toBe(true);
-    // Only the item's own bundles were read, at its head: no option screens, so the pages.
-    expect(c.screenshots.reads).toEqual([
-      `${REPO}@${HEAD}:screens`,
-      `${REPO}@${HEAD}:options`,
-    ]);
+      isOptionScreenEntry("design/x/options/a/screens/home.screen.tsx", "design/x"),
+    ).toBe(false);
   });
+});
 
-  it("records what the Council's visual call reads: its question and one checked image per option", async () => {
+describe("option capture (unit: memory store, fake screenshot port, O-88)", () => {
+  it("records the Council's visual call question, whose images refuse while the call reads the options bundle (N-130)", async () => {
     const { f, c, captures, gates } = await setup();
     await captures.capture(c.nodeId);
     const [gate] = await gates();
@@ -157,12 +123,9 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
       gateRequestId: gate!.id,
       options: ["a", "b"],
     });
-    const images = await visualCallImages(f.store, c.screenshots, question!);
-    expect(images).toEqual({
-      images: [
-        { label: "Image 1: option a", png: new Uint8Array(c.pages.get("a")!) },
-        { label: "Image 2: option b", png: new Uint8Array(c.pages.get("b")!) },
-      ],
+    // No kit renders an `options` bundle since D-552, so the call finds none at the head.
+    expect(await visualCallImages(f.store, c.screenshots, question!)).toEqual({
+      refused: "option_bundle_missing",
     });
   });
 
@@ -213,31 +176,29 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
       open: false,
     });
     expect(await gates()).toHaveLength(1);
-    expect(await shots()).toHaveLength(2);
-    expect(c.screenshots.reads).toEqual([
-      `${REPO}@${HEAD}:screens`,
-      `${REPO}@${HEAD}:options`,
-    ]);
+    expect(await shots()).toHaveLength(3);
+    expect(c.screenshots.reads).toEqual([`${REPO}@${HEAD}:screens`]);
   });
 
   it("supersedes the older open request when a newer head is captured", async () => {
     const { f, c, captures, gates, shots } = await setup();
     const first = (await captures.capture(c.nodeId)) as { gateRequestId: string };
     f.advanceMinutes(5);
-    await c.ciAt(NEXT, ["a", "b", "c"]);
-    c.putOptions(["a", "b", "c"], { sha: NEXT, other: false });
+    await c.ciAt(NEXT, ["a", "b"]);
+    c.putScreens(["a", "b"], { sha: NEXT, other: false });
     const second = await captures.capture(c.nodeId);
     expect(second).toMatchObject({
       step: "opened",
       supersededId: first.gateRequestId,
       headSha: NEXT,
-      options: ["a", "b", "c"],
+      options: ["a", "b"],
     });
     const all = await gates();
     expect(all.map((g) => g.status)).toEqual(["superseded", "open"]);
     expect(all[0]!.supersededBy).toBe(all[1]!.id);
     // Append-only: the older screenshots stay; the readers take the latest per option.
     expect((await shots()).map((e) => e.commitSha)).toEqual([
+      HEAD,
       HEAD,
       HEAD,
       NEXT,
@@ -301,6 +262,7 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
     expect(await captures.capture(c.nodeId)).toMatchObject({ options: ["a", "b"] });
     expect((await shots()).map((e) => readOptionScreenshot(e.payload)?.path)).toEqual([
       `${FEATURE}/options/a`,
+      `${FEATURE}/options/a`,
       `${FEATURE}/options/b`,
     ]);
   });
@@ -328,53 +290,40 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
     expect(c.screenshots.reads).toEqual([]);
   });
 
-  it("refuses a bad manifest and a file that does not match it, with fixed text", async () => {
-    const { c, captures, gates } = await setup();
-    c.screenshots.put(REPO, HEAD, "options", {
-      manifest: { foremanScreenshots: 1, kind: "options", commit: NEXT, options: [] },
-      files: new Map(),
-    });
-    expect(await captures.capture(c.nodeId)).toEqual({
-      nodeId: c.nodeId,
-      step: "refused",
-      reason: "bundle_invalid",
-      text: CAPTURE_REFUSAL_TEXT.bundle_invalid,
-    });
-    c.putOptions(["a", "b"]);
-    const bundle = await c.screenshots.read(REPO, HEAD, "options");
-    c.screenshots.put(REPO, HEAD, "options", {
-      manifest: bundle!.manifest,
-      files: new Map([[`pages/${FEATURE}/options/a.png`, new Uint8Array([1, 2, 3])]]),
-    });
-    expect(await captures.capture(c.nodeId)).toMatchObject({
-      reason: "option_file_changed",
-    });
-    expect(await gates()).toEqual([]);
-  });
-
-  it("refuses one option, and more than the visual call can show", async () => {
-    const one = await setup({ names: ["a"] });
-    expect(await one.captures.capture(one.c.nodeId)).toEqual({
-      nodeId: one.c.nodeId,
-      step: "refused",
-      reason: "too_few_options",
-      text: CAPTURE_REFUSAL_TEXT.too_few_options,
-      failureCount: { counted: true, failures: 1 },
-    });
-    expect(await one.gates()).toEqual([]);
-
-    const names = Array.from({ length: MAX_CAPTURED_OPTIONS + 1 }, (_, i) => `o${i}`);
-    const many = await setup({ names });
-    expect(await many.captures.capture(many.c.nodeId)).toMatchObject({
-      reason: "too_many_options",
-    });
-    expect(await many.shots()).toEqual([]);
-
-    const max = await setup({ names: names.slice(0, MAX_CAPTURED_OPTIONS) });
-    expect(await max.captures.capture(max.c.nodeId)).toMatchObject({
-      step: "opened",
-      options: names.slice(0, MAX_CAPTURED_OPTIONS),
-    });
+  it("refuses option folders with no option screen entry as the Designer's, reading no bundle and never waiting (D-552)", async () => {
+    // Option pages only, a screen entry outside a screens folder, and one nested too deep.
+    for (const paths of [
+      [`${FEATURE}/options/a/index.html`, `${FEATURE}/options/b/style.css`],
+      [`${FEATURE}/options/a/home.screen.tsx`, `${FEATURE}/options/b/index.html`],
+      [`${FEATURE}/options/a/screens/nested/home.screen.tsx`],
+    ]) {
+      // With or without a screens bundle at the head: none is read, so it makes no difference.
+      for (const bundle of [true, false]) {
+        const t = await setup({ bundle });
+        await t.c.ciAt(HEAD, [], paths);
+        const read: string[] = [];
+        const captures = createOptionCaptures({
+          ...t.f.deps,
+          screenshots: {
+            read: async (repo, sha, kind) => {
+              read.push(kind);
+              return t.c.screenshots.read(repo, sha, kind);
+            },
+          },
+          png: pngCodec,
+        });
+        expect(await captures.capture(t.c.nodeId), paths.join()).toEqual({
+          nodeId: t.c.nodeId,
+          step: "refused",
+          reason: "screen_options_not_two",
+          text: CAPTURE_REFUSAL_TEXT.screen_options_not_two,
+          failureCount: { counted: true, failures: 1 },
+        });
+        expect(read, paths.join()).toEqual([]);
+        expect(await t.shots()).toEqual([]);
+        expect(await t.gates()).toEqual([]);
+      }
+    }
   });
 
   it("never quotes a path, a file or an id in a refusal", () => {
@@ -398,7 +347,7 @@ describe("option capture (unit: memory store, fake screenshot port, O-88)", () =
     });
     expect(await early.gates()).toEqual([]);
     // The port refuses until the runner App exists (D-178): a fixed refusal, nothing written.
-    // The first bundle capture reads is the screens bundle, so that read names the refusal.
+    // The screens bundle is the only bundle capture reads, so that read names the refusal.
     const refusing = await setup();
     const port = {
       read: async () => {
@@ -465,11 +414,9 @@ async function screensBundle(t: Awaited<ReturnType<typeof setup>>) {
   return { manifest, files, entry, put };
 }
 
-describe("option capture of option screens (unit: memory store, fake screenshot port, ADR 0120 slice 3)", () => {
+describe("option capture of option screens (unit: memory store, fake screenshot port, ADR 0120 slice 3, D-552)", () => {
   it("records one screenshot per option, screen and render with its fingerprint, and opens one request listing the 2 options", async () => {
-    // The head also has an options bundle with pages of a and b: the screens are what is captured.
     const { f, c, captures, gates, shots } = await setup();
-    c.putScreens(["a", "b"]);
     expect(await captures.capture(c.nodeId)).toMatchObject({
       step: "opened",
       supersededId: null,
@@ -536,7 +483,7 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     expect(
       (await GUARDS.options_attached!({ node, store: f.store } as never)).pass,
     ).toBe(true);
-    // Only the screens bundle was read: the options bundle is not needed.
+    // Only the item's screens bundle was read, at its head.
     expect(c.screenshots.reads).toEqual([`${REPO}@${HEAD}:screens`]);
     // The head counts as captured, and a repeat writes nothing more.
     expect(await createCaptureReads(f.contracts).due(f.store, c.nodeId)).toEqual({
@@ -567,7 +514,6 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
 
   it("computes each fingerprint itself from the pixels its PNG reader decodes, and takes none from the bundle", async () => {
     const t = await setup();
-    t.c.putScreens(["a", "b"]);
     const decoded: string[] = [];
     const png = {
       decode: (bytes: Uint8Array) => {
@@ -592,7 +538,6 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     }
     // A manifest that offers fingerprints is not one the strict reader takes.
     const offered = await setup();
-    offered.c.putScreens(["a", "b"]);
     const bundle = await screensBundle(offered);
     bundle.manifest.screens = bundle.manifest.screens.map((s) => ({
       ...s,
@@ -606,7 +551,7 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
   });
 
   it(`refuses option screens in other than ${SCREEN_OPTIONS} options as the Designer's, counting one failure and recording nothing`, async () => {
-    // One option with screens (b has only its page), and three.
+    // One option with screens and three: the PR changes a's and b's screens, the bundle differs.
     for (const names of [["a"], ["a", "b", "d"]]) {
       const t = await setup();
       t.c.putScreens(names);
@@ -623,7 +568,7 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     }
   });
 
-  it("refuses a screens manifest that fails the strict reader, reading no options bundle and counting nothing", async () => {
+  it("refuses a screens manifest that fails the strict reader, counting nothing", async () => {
     for (const manifest of [
       { foremanScreenshots: 1, kind: "screens", commit: HEAD, screens: [] },
       { foremanScreenshots: 2, kind: "screens", commit: NEXT, screens: [] },
@@ -680,7 +625,6 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     ];
     for (const [name, change] of cases) {
       const t = await setup();
-      t.c.putScreens(["a", "b"]);
       const bundle = await screensBundle(t);
       change(bundle, t);
       bundle.put();
@@ -699,7 +643,6 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
   it("refuses a screen PNG that matches its SHA-256 but decodes to another size than the manifest's", async () => {
     for (const side of ["width", "height"] as const) {
       const t = await setup();
-      t.c.putScreens(["a", "b"]);
       const bundle = await screensBundle(t);
       bundle.entry("b", "home")[side] += 1;
       bundle.put();
@@ -715,7 +658,6 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
   it("refuses option screens from a PR that changes the screenshot pipeline before reading any bundle (D-279)", async () => {
     for (const path of ["scripts/render-screenshots.ts", "gallery/shot-mode.ts"]) {
       const t = await setup();
-      t.c.putScreens(["a", "b"]);
       await t.c.ciAt(HEAD, ["a", "b"], [path]);
       expect(await t.captures.capture(t.c.nodeId), path).toEqual({
         nodeId: t.c.nodeId,
@@ -730,62 +672,42 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     }
   });
 
-  it("captures the option pages exactly as before with no screens bundle, or one with none of the item's option screens", async () => {
+  it("waits with no screens bundle at the head when the changed paths have option screens, counting nothing", async () => {
+    const t = await setup({ bundle: false });
+    expect(await t.captures.capture(t.c.nodeId)).toEqual({
+      nodeId: t.c.nodeId,
+      step: "bundle_missing",
+    });
+    expect(t.c.screenshots.reads).toEqual([`${REPO}@${HEAD}:screens`]);
+    expect(await t.shots()).toEqual([]);
+    expect(await t.gates()).toEqual([]);
+    expect(await t.f.store.getCounter(t.c.nodeId, "failure")).toBe(0);
+    // CI's bundle arrives: the next pass captures it.
+    t.c.putScreens(["a", "b"]);
+    expect(await t.captures.capture(t.c.nodeId)).toMatchObject({
+      step: "opened",
+      options: ["a", "b"],
+    });
+  });
+
+  it("refuses a screens bundle with none of the item's option screens as the Designer's, reading no other bundle", async () => {
     const cases: [string, (t: Awaited<ReturnType<typeof setup>>) => void][] = [
-      ["no screens bundle", () => undefined],
       ["only screens under screens/", (t) => t.c.putScreens([], { other: false })],
       ["only another feature's option screens", (t) => t.c.putScreens([])],
     ];
     for (const [name, arrange] of cases) {
-      const t = await setup();
+      const t = await setup({ bundle: false });
       arrange(t);
-      expect(await t.captures.capture(t.c.nodeId), name).toMatchObject({
-        step: "opened",
-        options: ["a", "b"],
+      expect(await t.captures.capture(t.c.nodeId), name).toEqual({
+        nodeId: t.c.nodeId,
+        step: "refused",
+        reason: "screen_options_not_two",
+        text: CAPTURE_REFUSAL_TEXT.screen_options_not_two,
+        failureCount: { counted: true, failures: 1 },
       });
-      const recorded = await t.shots();
-      expect(
-        recorded.map((e) => e.ref),
-        name,
-      ).toEqual([optionScreenshotRef(HEAD, "a"), optionScreenshotRef(HEAD, "b")]);
-      expect(
-        recorded.map((e) => e.payload),
-        name,
-      ).toEqual([
-        {
-          source: "option",
-          option: "a",
-          path: OPTION_PATH,
-          file: `pages/${FEATURE}/options/a.png`,
-          sha256: sha256(t.c.pages.get("a")!),
-          width: 300,
-          height: 200,
-          regions: [
-            {
-              component: "example-button",
-              variant: null,
-              x: 30,
-              y: 40,
-              width: 100,
-              height: 50,
-            },
-          ],
-        },
-        {
-          source: "option",
-          option: "b",
-          path: `${FEATURE}/options/b`,
-          file: `pages/${FEATURE}/options/b.png`,
-          sha256: sha256(t.c.pages.get("b")!),
-          width: 120,
-          height: 80,
-          regions: [],
-        },
-      ]);
-      expect(t.c.screenshots.reads, name).toEqual([
-        `${REPO}@${HEAD}:screens`,
-        `${REPO}@${HEAD}:options`,
-      ]);
+      expect(t.c.screenshots.reads, name).toEqual([`${REPO}@${HEAD}:screens`]);
+      expect(await t.shots(), name).toEqual([]);
+      expect(await t.gates(), name).toEqual([]);
     }
   });
 
@@ -803,9 +725,8 @@ describe("option capture of option screens (unit: memory store, fake screenshot 
     ).toEqual([null, null, null]);
     expect(JSON.stringify(await t.shots())).not.toMatch(/https?:|actions\/runs/);
 
-    for (const id of [0, -3, 1.5, Number.NaN]) {
+    for (const id of [0, -3, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
       const bad = await setup();
-      bad.c.putScreens(["a", "b"]);
       (await screensBundle(bad)).put(id);
       expect(await bad.captures.capture(bad.c.nodeId)).toEqual({
         nodeId: bad.c.nodeId,
@@ -945,6 +866,12 @@ describe("the due check the GitHub receiver asks before it starts the flow (unit
   });
 });
 
+/**
+ * The two refusal codes no capture produces since D-552. They stay in `DESIGNER_REFUSALS` so a fix
+ * round still reads an earlier capture's row of either (./builder-runs.ts).
+ */
+const EARLIER_ONLY: readonly string[] = ["too_few_options", "too_many_options"];
+
 /** Puts the item's head into each refusal the Designer caused (O-89). */
 const DESIGNER_CAUSED: Partial<
   Record<
@@ -957,15 +884,6 @@ const DESIGNER_CAUSED: Partial<
   no_option_folders: (t) => t.c.ciAt(HEAD, [], ["components/x/X.tsx"]),
   more_than_one_feature: (t) =>
     t.c.ciAt(HEAD, ["a", "b"], ["design/gallery/other-feature/options/c/index.html"]),
-  too_few_options: async (t) => {
-    await t.c.ciAt(HEAD, ["a"]);
-    t.c.putOptions(["a"]);
-  },
-  too_many_options: async (t) => {
-    const names = Array.from({ length: MAX_CAPTURED_OPTIONS + 1 }, (_, i) => `o${i}`);
-    await t.c.ciAt(HEAD, names);
-    t.c.putOptions(names);
-  },
   screen_options_not_two: async (t) => t.c.putScreens(["a"]),
 };
 
@@ -979,7 +897,7 @@ const started = (t: Awaited<ReturnType<typeof setup>>, runId: string) =>
   );
 
 describe("capture refusals and the failure count (unit: memory store, O-89)", () => {
-  it.each([...DESIGNER_REFUSALS])(
+  it.each(DESIGNER_REFUSALS.filter((r) => !EARLIER_ONLY.includes(r)))(
     "%s counts one failure once per head and sends the item back with the refusal's fixed text",
     async (reason) => {
       const t = await setup();
@@ -1069,9 +987,9 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
     // A new head with the same mistake is a new failure; the third escalates to the Council.
     t.f.advanceMinutes(1);
     await t.c.ciAt(NEXT, ["a"]);
-    t.c.putOptions(["a"], { sha: NEXT });
+    t.c.putScreens(["a"], { sha: NEXT });
     expect(await t.captures.capture(t.c.nodeId)).toMatchObject({
-      reason: "too_few_options",
+      reason: "screen_options_not_two",
       failureCount: {
         counted: true,
         failures: 3,
@@ -1088,7 +1006,7 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
       if (i > 0) {
         t.f.advanceMinutes(1);
         await t.c.ciAt(sha, ["a"]);
-        t.c.putOptions(["a"], { sha });
+        t.c.putScreens(["a"], { sha });
       }
       last = await t.captures.capture(t.c.nodeId);
     }
@@ -1118,24 +1036,6 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
           ),
       ],
       [
-        "bundle_invalid",
-        async (t) =>
-          t.c.screenshots.put(REPO, HEAD, "options", {
-            manifest: { foremanScreenshots: 1, kind: "options", commit: NEXT },
-            files: new Map(),
-          }),
-      ],
-      [
-        "option_file_changed",
-        async (t) => {
-          const bundle = await t.c.screenshots.read(REPO, HEAD, "options");
-          t.c.screenshots.put(REPO, HEAD, "options", {
-            manifest: bundle!.manifest,
-            files: new Map(),
-          });
-        },
-      ],
-      [
         "screens_bundle_invalid",
         async (t) =>
           t.c.screenshots.put(REPO, HEAD, "screens", {
@@ -1146,7 +1046,6 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
       [
         "screen_file_changed",
         async (t) => {
-          t.c.putScreens(["a", "b"]);
           const bundle = await t.c.screenshots.read(REPO, HEAD, "screens");
           t.c.screenshots.put(REPO, HEAD, "screens", {
             manifest: bundle!.manifest,
@@ -1173,36 +1072,57 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
         await t.f.store.listEvidence({ nodeId: t.c.nodeId, kind: "failure_count" }),
       ).toEqual([]);
     }
-    // The port refusing (no runner App yet, or GitHub failing) is not the Designer's either,
-    // whether it refuses the screens bundle or, after a screens bundle with none of the item's
-    // screens, the options bundle.
-    for (const [refused, reason] of [
-      ["screens", "screens_bundle_unreadable"],
-      ["options", "bundle_unreadable"],
-    ] as const) {
-      const unreadable = await setup();
-      unreadable.c.putScreens([]);
-      const step = await createOptionCaptures({
-        ...unreadable.f.deps,
-        screenshots: {
-          read: async (repo, sha, kind) => {
-            if (kind === refused) throw new Error("not built");
-            return unreadable.c.screenshots.read(repo, sha, kind);
-          },
+    // The port refusing (no runner App yet, or GitHub failing) is not the Designer's either.
+    const unreadable = await setup();
+    const step = await createOptionCaptures({
+      ...unreadable.f.deps,
+      screenshots: {
+        read: async () => {
+          throw new Error("not built");
         },
-        png: pngCodec,
-      }).capture(unreadable.c.nodeId);
-      expect(step).toEqual({
-        nodeId: unreadable.c.nodeId,
-        step: "refused",
-        reason,
-        text: CAPTURE_REFUSAL_TEXT[reason],
-      });
-      expect(await unreadable.f.store.getCounter(unreadable.c.nodeId, "failure")).toBe(
-        0,
-      );
-    }
+      },
+      png: pngCodec,
+    }).capture(unreadable.c.nodeId);
+    expect(step).toEqual({
+      nodeId: unreadable.c.nodeId,
+      step: "refused",
+      reason: "screens_bundle_unreadable",
+      text: CAPTURE_REFUSAL_TEXT.screens_bundle_unreadable,
+    });
+    expect(await unreadable.f.store.getCounter(unreadable.c.nodeId, "failure")).toBe(0);
   });
+
+  it.each(EARLIER_ONLY)(
+    "still sends the item back with the fixed text of %s from an earlier capture's row (D-552)",
+    async (refusal) => {
+      const t = await setup();
+      await started(t, t.c.designerRun.id);
+      // The row a capture before D-552 counted, as the failure counter wrote it.
+      await t.f.store.insertEvidence({
+        id: t.f.deps.ids.next(),
+        nodeId: t.c.nodeId,
+        runId: t.c.designerRun.id,
+        kind: "failure_count",
+        ref: captureRefusalKey(t.c.nodeId, HEAD, t.c.designerRun.id),
+        commitSha: HEAD,
+        payload: {
+          cause: "capture_refused",
+          refusal,
+          failedGuards: ["options_attached"],
+        },
+        recordedBy: "runner",
+        recordedAt: t.f.clock.now(),
+        supersedesId: null,
+      });
+      expect(await createBuilderRuns(t.f.deps).returnReason(t.c.nodeId)).toEqual({
+        kind: "capture_refused",
+        refusal,
+        text: CAPTURE_REFUSAL_TEXT[refusal as keyof typeof CAPTURE_REFUSAL_TEXT],
+        commitSha: HEAD,
+        earlier: null,
+      });
+    },
+  );
 
   it("counts nothing for a Designer-caused refusal in dry run or under the kill switch", async () => {
     for (const [key, value] of [
@@ -1221,52 +1141,6 @@ describe("capture refusals and the failure count (unit: memory store, O-89)", ()
 });
 
 describe("the CI run link on the visual-approval request (unit: memory store, O-89)", () => {
-  it("carries the run id from the bundle read into the link", async () => {
-    const t = await setup({ bundle: false });
-    t.c.putOptions(["a", "b"]);
-    const read = await t.c.screenshots.read(REPO, HEAD, "options");
-    t.c.screenshots.put(REPO, HEAD, "options", {
-      manifest: read!.manifest,
-      files: new Map(
-        ["a", "b"].map((o) => [
-          `pages/${FEATURE}/options/${o}.png`,
-          t.c.pages.get(o) as Uint8Array,
-        ]),
-      ),
-      workflowRunId: 987654321,
-    });
-    expect(await t.captures.capture(t.c.nodeId)).toMatchObject({ step: "opened" });
-    const [gate] = await t.gates();
-    expect((gate!.payload as { question: string }).question).toBe(
-      visualApprovalQuestion(`https://github.com/${REPO}/actions/runs/987654321`),
-    );
-  });
-
-  it("refuses a run id that is not a positive safe integer, recording nothing and opening nothing", async () => {
-    for (const id of [0, -3, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
-      const t = await setup();
-      const read = await t.c.screenshots.read(REPO, HEAD, "options");
-      t.c.screenshots.put(REPO, HEAD, "options", {
-        manifest: read!.manifest,
-        files: new Map(
-          ["a", "b"].map((o) => [
-            `pages/${FEATURE}/options/${o}.png`,
-            t.c.pages.get(o) as Uint8Array,
-          ]),
-        ),
-        workflowRunId: id,
-      });
-      expect(await t.captures.capture(t.c.nodeId)).toEqual({
-        nodeId: t.c.nodeId,
-        step: "refused",
-        reason: "bundle_unreadable",
-        text: CAPTURE_REFUSAL_TEXT.bundle_unreadable,
-      });
-      expect(await t.gates()).toEqual([]);
-      expect(await t.shots()).toEqual([]);
-    }
-  });
-
   it("builds the link only from a valid repository name and run id", () => {
     expect(ciRunLink(REPO, 12)).toBe(`https://github.com/${REPO}/actions/runs/12`);
     for (const repo of ["../x", "a/b/c", "a b/c", "", "a/b?x=1"]) {
@@ -1294,11 +1168,8 @@ describe("the CI run link on the visual-approval request (unit: memory store, O-
         ),
       },
     });
-    expect(await t.shots()).toHaveLength(2);
-    expect(t.c.screenshots.reads).toEqual([
-      `${REPO}@${HEAD}:screens`,
-      `${REPO}@${HEAD}:options`,
-    ]);
+    expect(await t.shots()).toHaveLength(3);
+    expect(t.c.screenshots.reads).toEqual([`${REPO}@${HEAD}:screens`]);
     expect(await t.f.store.getCounter(t.c.nodeId, "failure")).toBe(0);
   });
 

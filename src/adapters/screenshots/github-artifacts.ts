@@ -1,15 +1,16 @@
 // The runner's screenshot bundles port (src/core/visual-comparison.ts `ScreenshotBundles`, D-242,
 // D-267, N-52 option a). CI uploads each bundle as a workflow artifact named
-// `foreman-screenshots-<kind>` (`gallery`, `options` or `head-options`, D-281), holding `manifest.json` and the files the
-// manifest names. With a read-only installation token of the runner App that carries only
-// `actions: read` for that one repository, the runner looks the bundle up by commit: it lists the
-// workflow runs of the commit asked for (`head_sha`), then each run's artifacts of that name, and
-// takes the newest one that has not expired, so it never pages through other commits' artifacts
-// (D-276). It downloads it and reads it in memory (./zip.ts), and returns with it the id of the
-// workflow run the artifact came from, which option capture links Didi to (O-89). No artifact
-// for the commit is no bundle (null), which the visual comparison refuses with its fixed reason.
-// The manifest is returned as parsed JSON, or null when it is missing or not JSON; the visual
-// comparison checks its shape and every file's SHA-256 strictly.
+// `foreman-screenshots-<kind>` (`gallery` or `screens`; no kit makes `options` or `head-options`
+// since D-552), holding `manifest.json` and the files the manifest names. With a read-only
+// installation token of the runner App that carries only `actions: read` for that one
+// repository, the runner looks the bundle up by commit: it lists the workflow runs of the commit
+// asked for (`head_sha`), then each run's artifacts of that name, and takes the newest one that
+// has not expired, so it never pages through other commits' artifacts (D-276). It downloads it
+// and reads it in memory (./zip.ts), and returns with it the id of the workflow run the artifact
+// came from, which option capture links Didi to (O-89). No artifact for the commit is no bundle
+// (null), which each reader handles with its own fixed reason. The manifest is returned as parsed
+// JSON, or null when it is missing or not JSON; each reader checks its shape and every file's
+// SHA-256 strictly.
 //
 // CI's Screenshots workflow makes the bundles (scripts/render-screenshots.ts, O-81); the runner
 // mints the token with its App's key (flows/lib/compose.ts, O-125). Tests pass fakes.
