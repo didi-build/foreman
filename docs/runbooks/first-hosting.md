@@ -669,7 +669,7 @@ To verify at its first real run, and record each result with the date in O-129:
 
 Until the approval pages are built (M4.1, M4.2), nothing sends Didi a request's page. Didi answers each request waiting for Didi with the form `f/foreman/answer_request` instead.
 
-1. Open the daily check's latest run. Under "Questions waiting for Didi", each row names the request (`request <id>`) and its question. On a design pick, the question ends with the link to the CI run whose `foreman-screenshots-options` artifact holds the options' screenshots: sign in to GitHub and download it.
+1. Open the daily check's latest run. Under "Questions waiting for Didi", each row names the request (`request <id>`) and its question. On a design pick, the question ends with the link to the CI run whose `foreman-screenshots-screens` artifact holds the options' screen images (D-552): sign in to GitHub and download it. Each option's images are under its folder, `design/<area>/<feature>/options/<name>/screens/`.
 2. Open `f/foreman/answer_request` from its page in the Windmill workspace, signed in (never a public or signed-token link), and fill in its boxes:
    - `gateRequestId`: the request's id from the daily check.
    - `decision`: `Approve`, `Request changes` or `Reject`.
