@@ -71,6 +71,10 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
     expect(cases.filter((c) => c.role === "council")).toHaveLength(2);
   });
 
+  it("keeps the twelve v1 cases in the open set (D-554)", () => {
+    for (const id of D428_CASES) expect(byId(id).set, id).toBe("open");
+  });
+
   it("records each case's version, source and the date it was added", () => {
     for (const c of cases) {
       expect(c.version, c.id).toBe(1);
@@ -198,6 +202,15 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
       edit(file, "weight: 2\n", "");
       edit(file, "  pullRequest: 8\n", "");
       expect(refusal(dir)).toBe(`${file}: input.pullRequest is missing`);
+    });
+
+    it("a set other than open or holdout, or none (D-554)", () => {
+      const dir = copyCases("qa-slugify-pass");
+      const file = join(dir, "qa-slugify-pass", "case.yaml");
+      edit(file, "set: open\n", "set: sealed\n");
+      expect(refusal(dir)).toMatch(/set must be one of open, holdout$/);
+      edit(file, "set: sealed\n", "");
+      expect(refusal(dir)).toBe(`${file}: set is missing`);
     });
 
     it("a task type the role does not run, or an id that is not its folder's", () => {

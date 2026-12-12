@@ -467,7 +467,7 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
     }
   });
 
-  it("shows the week's passes, runs per model and the unsteady cases (D-553)", () => {
+  it("shows the week's passes, runs per model, the holdout totals and the unsteady cases (D-553, D-554)", () => {
     const week = modelEvalSummary([], []);
     const text = renderDailyCheck(
       check([], {
@@ -491,6 +491,24 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
                 costUsd: 0.9,
               },
             ],
+            holdout: [
+              {
+                model: "moonshotai/Kimi-K2.6",
+                provider: "deepinfra",
+                baseline: false,
+                role: "qa",
+                correct: 5,
+                total: 6,
+              },
+              {
+                model: "moonshotai/Kimi-K2.6",
+                provider: "deepinfra",
+                baseline: false,
+                role: "triage",
+                correct: 2,
+                total: 3,
+              },
+            ],
           },
           unsteady: [
             {
@@ -509,6 +527,9 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
     );
     expect(text).toContain(
       "- moonshotai/Kimi-K2.6 (deepinfra): 31 of 36 runs correct, $0.90.",
+    );
+    expect(text).toContain(
+      "- Holdout, totals only (D-554), moonshotai/Kimi-K2.6 (deepinfra): QA 5 of 6, Triage 2 of 3 runs correct.",
     );
     expect(text).toContain(
       "- Unsteady this week, with mixed outcomes across passes (D-553): qa-truncate-off-by-one on moonshotai/Kimi-K2.6 (2 of 3).",

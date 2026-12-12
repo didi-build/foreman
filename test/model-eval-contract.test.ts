@@ -337,6 +337,13 @@ const EDITS: [string, Edit][] = [
   ],
   ["a rejection on an answer rejected", (r) => (runAt(r, 3).rejection = "chair_view")],
   ["a rejection on a correct answer", (r) => (runAt(r, 2).rejection = "missing_view")],
+  ["a run of a holdout case (D-554)", (r) => (runAt(r, 1).caseSet = "holdout")],
+  ["a run of an open case", (r) => (runAt(r, 1).caseSet = "open")],
+  ["a run of a case in no known set", (r) => (runAt(r, 1).caseSet = "sealed")],
+  [
+    "a run without its case's set, from before D-554",
+    (r) => delete runAt(r, 1).caseSet,
+  ],
   [
     "a provider error with a message",
     (r) => (runAt(r, 4).providerError = { status: 500, type: "x", message: "m" }),
@@ -405,6 +412,9 @@ describe("the runner's check and the image's check of the test job's result (uni
     "a discussion refused, with the rule it broke",
     "a discussion refused, ended early",
     "Council facts with no cast and no pull-ins, as before slice 6e",
+    "a run of a holdout case (D-554)",
+    "a run of an open case",
+    "a run without its case's set, from before D-554",
   ]);
 
   it.each(EDITS)("give the same answer for %s", (_label, edit) => {

@@ -790,9 +790,9 @@ function ops(db: Queryable): StoreOps {
         `insert into factory.model_eval_results (id, job_id, seq, case_id, case_version, role,
            model, provider, tier, baseline, outcome, reason, turns, tokens, cost_usd,
            service_tier_served, minutes, provider_error, facts, rejection, recorded_by,
-           recorded_at)
+           recorded_at, case_set)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-           $18, $19, $20, $21, $22)`,
+           $18, $19, $20, $21, $22, $23)`,
         [
           r.id,
           r.jobId,
@@ -816,6 +816,7 @@ function ops(db: Queryable): StoreOps {
           r.rejection,
           r.recordedBy,
           r.recordedAt,
+          r.caseSet,
         ],
       );
     },

@@ -10,6 +10,11 @@
 // majority on a model: right when more than half its started runs were correct. A skipped run
 // counts only for the week's skipped total. Outcomes are compared only at the same case version
 // (ADR 0117: editing a case raises its version).
+//
+// The holdout (D-554) is never named by case: its runs count only as totals per model and role,
+// in the week's `holdout` lines. The model lines, the unsteady cases, the changes and the 8-week
+// flag read the open set only, so the line read every day gives nothing to tune against. The cost
+// of a model counts every run it made.
 import type { JobFailure } from "./model-eval.ts";
 import type { ModelEvalJob, ModelEvalResult } from "./store.ts";
 
@@ -20,7 +25,7 @@ export interface ModelEvalModelLine {
   model: string;
   provider: string;
   baseline: boolean;
-  /** Its correct runs, of `total`, every run it started in the week's passes (D-553). */
+  /** Its correct runs, of `total`, every open-set run it started in the week's passes (D-553). */
   correct: number;
   total: number;
   costUsd: number;
@@ -39,6 +44,18 @@ export interface ModelEvalWeek {
   runs: number;
   skipped: number;
   models: ModelEvalModelLine[];
+  /** The holdout's totals per model and role (D-554), never a case id. */
+  holdout: ModelEvalHoldoutLine[];
+}
+
+/** One model's holdout runs of one role in the week (D-554). */
+export interface ModelEvalHoldoutLine {
+  model: string;
+  provider: string;
+  baseline: boolean;
+  role: ModelEvalResult["role"];
+  correct: number;
+  total: number;
 }
 
 export interface ModelEvalChange {
@@ -79,8 +96,10 @@ interface WeekRows {
   weekStart: string;
   jobs: ModelEvalJob[];
   rows: ModelEvalResult[];
-  /** Every started run of each case on each model, in the order they ran. */
+  /** Every started open-set run of each case on each model, in the order they ran. */
   started: Map<string, ModelEvalResult[]>;
+  /** Every started holdout run, in the order they ran (D-554). */
+  holdout: ModelEvalResult[];
 }
 
 const keyOf = (r: Pick<ModelEvalResult, "caseId" | "provider" | "model">): string =>
@@ -104,6 +123,7 @@ function finishedWeeks(
       jobs: [],
       rows: [],
       started: new Map(),
+      holdout: [],
     };
     week.jobs.push(job);
     weeks.set(job.weekStart, week);
@@ -117,7 +137,10 @@ function finishedWeeks(
   for (const row of rows) {
     const week = weeks.get(weekOfJob.get(row.jobId) as string) as WeekRows;
     week.rows.push(row);
-    if (row.outcome !== "skipped") {
+    if (row.outcome === "skipped") continue;
+    if (row.caseSet === "holdout") {
+      week.holdout.push(row);
+    } else {
       const key = keyOf(row);
       week.started.set(key, [...(week.started.get(key) ?? []), row]);
     }
@@ -153,6 +176,26 @@ function weekOf(week: WeekRows): ModelEvalWeek {
       if (row.outcome === "correct") line.correct += 1;
     }
   }
+  const holdout: ModelEvalHoldoutLine[] = [];
+  for (const row of week.holdout) {
+    let line = holdout.find(
+      (h) =>
+        h.model === row.model && h.provider === row.provider && h.role === row.role,
+    );
+    if (!line) {
+      line = {
+        model: row.model,
+        provider: row.provider,
+        baseline: row.baseline,
+        role: row.role,
+        correct: 0,
+        total: 0,
+      };
+      holdout.push(line);
+    }
+    line.total += 1;
+    if (row.outcome === "correct") line.correct += 1;
+  }
   const latestJob = week.jobs.at(-1) as ModelEvalJob;
   const skipped = week.rows.filter((r) => r.outcome === "skipped").length;
   return {
@@ -164,6 +207,7 @@ function weekOf(week: WeekRows): ModelEvalWeek {
     runs: week.rows.length - skipped,
     skipped,
     models,
+    holdout,
   };
 }
 
