@@ -4,6 +4,7 @@
 # runner's own input builder.
 id: triage-truncate-plan
 version: 1
+set: open
 role: triage
 taskType: triage
 title: The truncate plan, one helper and its tests

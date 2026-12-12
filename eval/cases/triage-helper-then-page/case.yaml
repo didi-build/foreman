@@ -4,6 +4,7 @@
 # runner's own input builder.
 id: triage-helper-then-page
 version: 1
+set: open
 role: triage
 taskType: triage
 title: A two-part plan, a helper and then one page that uses it

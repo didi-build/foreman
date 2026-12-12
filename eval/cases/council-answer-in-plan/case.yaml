@@ -3,6 +3,7 @@
 # Its input reaches the model only through the runner's own escalation input builder.
 id: council-answer-in-plan
 version: 1
+set: open
 role: council
 taskType: council
 title: An escalation whose answer is in the item's plan

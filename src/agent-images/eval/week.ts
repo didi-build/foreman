@@ -224,6 +224,7 @@ function recordBase({ case: c, entry }: PlannedRun) {
   return {
     caseId: c.id,
     caseVersion: c.version,
+    caseSet: c.set,
     role: c.role,
     model: entry.model,
     provider: entry.provider,

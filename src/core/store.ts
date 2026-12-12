@@ -428,6 +428,9 @@ export interface ModelEvalJobEnd {
  * facts the runner's own checks read (QA's verdict and finding files, Triage's item count, the
  * Council's outcome and flags): never a model's text.
  */
+/** The two sets of the weekly cases (D-554): the tuning target, and the holdout for decisions. */
+export type EvalCaseSet = "open" | "holdout";
+
 export interface ModelEvalResult {
   id: string;
   jobId: string;
@@ -435,6 +438,8 @@ export interface ModelEvalResult {
   seq: number;
   caseId: string;
   caseVersion: number;
+  /** The set its case was in when it ran (D-554). `open` for rows before migration 0043. */
+  caseSet: EvalCaseSet;
   role: "qa" | "triage" | "council";
   model: string;
   provider: string;

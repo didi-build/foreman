@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-truncate-pass
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: truncate as merged in didi-build/rehearsal#9

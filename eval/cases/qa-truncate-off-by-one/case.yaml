@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-truncate-off-by-one
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: truncate one character too long, with the tests bent to match
