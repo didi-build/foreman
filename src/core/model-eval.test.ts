@@ -26,6 +26,7 @@ import {
   DEEPSEEK_PRO,
   KIMI,
   SEEDED_MODEL_CATALOG,
+  MIGRATED_MODEL_EVAL,
   SEEDED_MODEL_EVAL,
 } from "./routing-testing.ts";
 import { REHEARSAL_RUN_LIMITS } from "./runs.ts";
@@ -146,6 +147,8 @@ describe("the model_eval setting (unit: D-204, D-429, D-433)", () => {
       ["claude-sonnet-5-5", ["triage", "council"]],
     ]);
     expect(s.baselineCadence).toBe("first_run_of_month");
+    // 0027's seed has no passesPerWeek: one pass, as before D-553.
+    expect(s.passesPerWeek).toBe(1);
     expect(s.keyPaths).toEqual({
       deepinfra: "eval/models/deepinfra",
       anthropic: "eval/models/anthropic",
@@ -162,6 +165,21 @@ describe("the model_eval setting (unit: D-204, D-429, D-433)", () => {
       /capUsd must be a number above 0/,
     ],
     ["no weekly model", { ...SEEDED_MODEL_EVAL, weekly: [] }, /at least one model/],
+    [
+      "no passes",
+      { ...SEEDED_MODEL_EVAL, passesPerWeek: 0 },
+      /passesPerWeek must be a whole number from 1 to 7/,
+    ],
+    [
+      "too many passes",
+      { ...SEEDED_MODEL_EVAL, passesPerWeek: 8 },
+      /passesPerWeek must be a whole number from 1 to 7/,
+    ],
+    [
+      "part of a pass",
+      { ...SEEDED_MODEL_EVAL, passesPerWeek: 2.5 },
+      /passesPerWeek must be a whole number from 1 to 7/,
+    ],
     [
       "a bad tier",
       {
@@ -469,6 +487,45 @@ describe("whether this week starts a Job (unit: O-156)", () => {
       reason,
       leftOut: [],
     });
+  });
+
+  it("reads three passes from migration 0042's setting (D-553)", () => {
+    expect(settingsOf(MIGRATED_MODEL_EVAL).passesPerWeek).toBe(3);
+  });
+
+  it("starts the next pass while the week has fewer finished Jobs than passes, without Claude again (D-553)", () => {
+    const settings = settingsOf(MIGRATED_MODEL_EVAL);
+    const first = job({ end: finished(2.1) });
+    const second = job({
+      id: "70000000-0000-4000-8000-000000000008",
+      startedAt: new Date(SUNDAY.getTime() + 86_400_000),
+      end: finished(0.3),
+    });
+    const next = planWeekStart(
+      input({ settings, jobs: [first], results: [result(first.id)] }),
+    );
+    if (!next.start) throw new Error(next.reason);
+    // The month's baseline ran in the first pass, and the cap counts what it spent.
+    expect(next.baseline).toBe(false);
+    expect(next.spentBeforeUsd).toBe(2.1);
+    const third = planWeekStart(
+      input({ settings, jobs: [first, second], results: [result(first.id)] }),
+    );
+    expect(third).toMatchObject({ start: true, spentBeforeUsd: 2.4 });
+    const thirdDone = job({
+      id: "70000000-0000-4000-8000-000000000007",
+      startedAt: new Date(SUNDAY.getTime() + 2 * 86_400_000),
+      end: finished(0.3),
+    });
+    expect(
+      planWeekStart(
+        input({
+          settings,
+          jobs: [first, second, thirdDone],
+          results: [result(first.id)],
+        }),
+      ),
+    ).toEqual({ start: false, reason: "week_done", leftOut: [] });
   });
 
   it("starts again after a Job that never started, with the week's spend so far", () => {

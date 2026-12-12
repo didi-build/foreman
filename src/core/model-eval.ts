@@ -8,8 +8,12 @@
 //   provider (D-433). Read strictly: a malformed setting starts nothing, and each problem names
 //   the field, never a value.
 // - **The week** runs from Sunday 00:00 UTC to the next Sunday. The weekly flow fires once a day
-//   (flows/windmill.yaml); the first fire of a week starts the week's Job, and later fires read its
-//   result, so the flow never waits on the Job (O-156).
+//   (flows/windmill.yaml); the first fire of a week starts the week's first Job, and later fires
+//   read its result, so the flow never waits on the Job (O-156).
+// - **The passes** (D-553): a week runs the set `passesPerWeek` times, one Job per pass. A fire
+//   starts the next pass once the week has fewer finished Jobs than passes and none is open, so
+//   the fire that reads a pass's result may start the next one. The setting's field is optional
+//   and 1 when missing, so this code and migration 0042, which sets 3, land in either order.
 // - **The baseline** runs in the first Job of each calendar month (UTC): a week includes Claude
 //   when no Claude run of a Job started in the same month has started (a skipped run does not
 //   count). So it is the first weekly Job of the month, and a month whose first Job ran no Claude
@@ -50,6 +54,10 @@ export const EVAL_KEY_PATH_PREFIX = "eval/models/";
 export const evalKeyPath = (provider: string): string =>
   `${EVAL_KEY_PATH_PREFIX}${provider}`;
 
+/** Passes a week when the setting does not say (before migration 0042), and the most it may say. */
+export const DEFAULT_PASSES_PER_WEEK = 1;
+export const MAX_PASSES_PER_WEEK = 7;
+
 /** The most entries a plan has, as the test job takes it (src/agent-images/eval/result.ts). */
 export const MAX_PLAN_ENTRIES = 8;
 /** The most runs one Job makes, as the test job takes it. */
@@ -82,6 +90,8 @@ export interface EvalSettingEntry {
 export interface ModelEvalSettings {
   /** The weekly cap in US dollars (D-204). Claude's baseline counts toward it. */
   capUsd: number;
+  /** How many times a week runs the set, one Job per pass (D-553). 1 when the field is missing. */
+  passesPerWeek: number;
   /** The models tested every week (D-429). */
   weekly: EvalSettingEntry[];
   /** Claude's baseline, run once a month (D-429). */
@@ -97,13 +107,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function checkKeys(
   where: string,
   value: Record<string, unknown>,
-  allowed: readonly string[],
+  required: readonly string[],
   problems: string[],
+  optional: readonly string[] = [],
 ): void {
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) problems.push(`${where}: unknown field ${key}`);
+    if (!required.includes(key) && !optional.includes(key)) {
+      problems.push(`${where}: unknown field ${key}`);
+    }
   }
-  for (const key of allowed) {
+  for (const key of required) {
     if (!(key in value)) problems.push(`${where}: missing field ${key}`);
   }
 }
@@ -177,10 +190,22 @@ export function parseModelEvalSettings(
     value,
     ["capUsd", "weekly", "baseline", "baselineCadence", "keyPaths"],
     problems,
+    ["passesPerWeek"],
   );
   const { capUsd, baselineCadence, keyPaths } = value;
+  const passesPerWeek = value.passesPerWeek ?? DEFAULT_PASSES_PER_WEEK;
   if (typeof capUsd !== "number" || !Number.isFinite(capUsd) || capUsd <= 0) {
     problems.push(`${where}.capUsd must be a number above 0`);
+  }
+  if (
+    typeof passesPerWeek !== "number" ||
+    !Number.isInteger(passesPerWeek) ||
+    passesPerWeek < 1 ||
+    passesPerWeek > MAX_PASSES_PER_WEEK
+  ) {
+    problems.push(
+      `${where}.passesPerWeek must be a whole number from 1 to ${MAX_PASSES_PER_WEEK}`,
+    );
   }
   const weekly = parseEntries(`${where}.weekly`, value.weekly, problems);
   const baseline = parseEntries(`${where}.baseline`, value.baseline, problems);
@@ -223,6 +248,7 @@ export function parseModelEvalSettings(
   if (problems.length > before) return null;
   return {
     capUsd: capUsd as number,
+    passesPerWeek: passesPerWeek as number,
     weekly,
     baseline,
     baselineCadence: baselineCadence as BaselineCadence,
@@ -458,7 +484,7 @@ export const NOT_STARTED_TEXT: Readonly<Record<NotStartedReason, string>> = {
   spend_unknown:
     "a Job of this week ended without a result after it may have run, so the week's spend is unknown and its cap counts as spent",
   cap_spent: "this week's Jobs have spent the weekly cap",
-  week_done: "this week's Job has already run",
+  week_done: "this week's passes have all run",
   no_model: "no model of the plan has a usable catalog price",
   plan_too_large:
     "the plan has no case to run, more runs than the test job takes, or more than a day of run time",
@@ -508,7 +534,8 @@ export function planWeekStart(input: WeekStartInput): WeekStart {
   const spent = weekSpentUsd(weekJobs);
   if (spent === null) return no("spend_unknown");
   if (spent >= settings.capUsd) return no("cap_spent");
-  if (weekJobs.some((j) => j.end?.outcome === "finished")) return no("week_done");
+  const finishedPasses = weekJobs.filter((j) => j.end?.outcome === "finished").length;
+  if (finishedPasses >= settings.passesPerWeek) return no("week_done");
   const baseline =
     settings.baseline.length > 0 && baselineDue(now, input.jobs, input.results);
   const { entries, leftOut } = weekPlan(settings, input.catalog, baseline);

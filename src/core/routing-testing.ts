@@ -404,6 +404,12 @@ export const SEEDED_MODEL_EVAL = {
   keyPaths: { deepinfra: "eval/models/deepinfra", anthropic: "eval/models/anthropic" },
 } satisfies Json;
 
+/** The `model_eval` setting after migration 0042: three passes a week (D-553). */
+export const MIGRATED_MODEL_EVAL = {
+  ...SEEDED_MODEL_EVAL,
+  passesPerWeek: 3,
+} satisfies Json;
+
 /**
  * The output needs as migration 0019 leaves the first ones (D-324): the close task types need
  * what their role's own task type needs.

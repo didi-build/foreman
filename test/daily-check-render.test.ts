@@ -466,4 +466,52 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
       expect(renderDailyCheckHtml(c, PAGES)).not.toContain("Bootstrap");
     }
   });
+
+  it("shows the week's passes, runs per model and the unsteady cases (D-553)", () => {
+    const week = modelEvalSummary([], []);
+    const text = renderDailyCheck(
+      check([], {
+        modelTest: {
+          ...week,
+          latest: {
+            weekStart: "2026-11-29",
+            baseline: false,
+            passes: 3,
+            capUsd: 10,
+            costUsd: 0.9,
+            runs: 36,
+            skipped: 0,
+            models: [
+              {
+                model: "moonshotai/Kimi-K2.6",
+                provider: "deepinfra",
+                baseline: false,
+                correct: 31,
+                total: 36,
+                costUsd: 0.9,
+              },
+            ],
+          },
+          unsteady: [
+            {
+              caseId: "qa-truncate-off-by-one",
+              model: "moonshotai/Kimi-K2.6",
+              provider: "deepinfra",
+              correct: 2,
+              total: 3,
+            },
+          ],
+        },
+      }),
+    );
+    expect(text).toContain(
+      "Week of 2026-11-29 (weeks start on Sunday, UTC): 3 passes, 36 runs, 0 skipped at the cap, $0.90 of the $10.00 cap.",
+    );
+    expect(text).toContain(
+      "- moonshotai/Kimi-K2.6 (deepinfra): 31 of 36 runs correct, $0.90.",
+    );
+    expect(text).toContain(
+      "- Unsteady this week, with mixed outcomes across passes (D-553): qa-truncate-off-by-one on moonshotai/Kimi-K2.6 (2 of 3).",
+    );
+  });
 });

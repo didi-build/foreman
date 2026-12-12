@@ -192,7 +192,7 @@ describe("the weekly model test flow (flow: fake Job port, D-432, D-433, O-156)"
     expect(check.check.modelTest.latest?.weekStart).toBe("2026-10-25");
     expect(check.text).toContain("== Weekly model test ==");
     expect(check.text).toContain(
-      "deepseek-ai/DeepSeek-V4-Pro-0813 (deepinfra): 1 of 1 correct",
+      "deepseek-ai/DeepSeek-V4-Pro-0813 (deepinfra): 1 of 1 run correct",
     );
   });
 

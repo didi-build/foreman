@@ -4,10 +4,12 @@
 // of the last 8 weeks with results, as candidates to replace with harder ones (D-428). Plain logic
 // over the stored Jobs and results: no clock, no store, no text a model wrote.
 //
-// A week's results are those of its finished Jobs. When a case ran more than once on a model in
-// the week (a second Job), the latest started run counts; a skipped run counts only for the week's
-// skipped total. Outcomes are compared only at the same case version (ADR 0117: editing a case
-// raises its version).
+// A week's results are those of its finished Jobs, one per pass (D-553). Every started run counts:
+// a model's line is its correct runs of all its runs that week, and a case with both correct and
+// other outcomes on one model that week is named as unsteady. Weeks are compared by each case's
+// majority on a model: right when more than half its started runs were correct. A skipped run
+// counts only for the week's skipped total. Outcomes are compared only at the same case version
+// (ADR 0117: editing a case raises its version).
 import type { JobFailure } from "./model-eval.ts";
 import type { ModelEvalJob, ModelEvalResult } from "./store.ts";
 
@@ -18,7 +20,7 @@ export interface ModelEvalModelLine {
   model: string;
   provider: string;
   baseline: boolean;
-  /** Cases it got right, of `total`, the cases it ran (each once). */
+  /** Its correct runs, of `total`, every run it started in the week's passes (D-553). */
   correct: number;
   total: number;
   costUsd: number;
@@ -31,6 +33,8 @@ export interface ModelEvalWeek {
   capUsd: number;
   /** What the week's finished Jobs spent. */
   costUsd: number;
+  /** The week's finished Jobs, one per pass (D-553). */
+  passes: number;
   /** Runs that started, and runs skipped at the cap, across the week's finished Jobs. */
   runs: number;
   skipped: number;
@@ -43,6 +47,12 @@ export interface ModelEvalChange {
   provider: string;
 }
 
+/** A case whose runs on one model in the latest week did not all have the same outcome (D-553). */
+export interface ModelEvalUnsteady extends ModelEvalChange {
+  correct: number;
+  total: number;
+}
+
 export interface ModelEvalSummary {
   /** The latest week with a finished Job, or null when none has finished. */
   latest: ModelEvalWeek | null;
@@ -50,6 +60,8 @@ export interface ModelEvalSummary {
   previousWeekStart: string | null;
   newlyWrong: ModelEvalChange[];
   newlyRight: ModelEvalChange[];
+  /** Cases with mixed outcomes on a model in the latest week, in the order they first ran. */
+  unsteady: ModelEvalUnsteady[];
   /** Case ids every tested model got right in each of the last 8 weeks with results (D-428). */
   replaceCandidates: string[];
   /** The Job still running, if one is. */
@@ -67,8 +79,8 @@ interface WeekRows {
   weekStart: string;
   jobs: ModelEvalJob[];
   rows: ModelEvalResult[];
-  /** The latest started run of each case on each model. */
-  started: Map<string, ModelEvalResult>;
+  /** Every started run of each case on each model, in the order they ran. */
+  started: Map<string, ModelEvalResult[]>;
 }
 
 const keyOf = (r: Pick<ModelEvalResult, "caseId" | "provider" | "model">): string =>
@@ -105,7 +117,10 @@ function finishedWeeks(
   for (const row of rows) {
     const week = weeks.get(weekOfJob.get(row.jobId) as string) as WeekRows;
     week.rows.push(row);
-    if (row.outcome !== "skipped") week.started.set(keyOf(row), row);
+    if (row.outcome !== "skipped") {
+      const key = keyOf(row);
+      week.started.set(key, [...(week.started.get(key) ?? []), row]);
+    }
   }
   return [...weeks.values()].sort((a, b) => b.weekStart.localeCompare(a.weekStart));
 }
@@ -131,16 +146,19 @@ function weekOf(week: WeekRows): ModelEvalWeek {
     const line = lineOf(row);
     line.costUsd = roundUsd(line.costUsd + row.costUsd);
   }
-  for (const row of week.started.values()) {
-    const line = lineOf(row);
-    line.total += 1;
-    if (row.outcome === "correct") line.correct += 1;
+  for (const runs of week.started.values()) {
+    for (const row of runs) {
+      const line = lineOf(row);
+      line.total += 1;
+      if (row.outcome === "correct") line.correct += 1;
+    }
   }
   const latestJob = week.jobs.at(-1) as ModelEvalJob;
   const skipped = week.rows.filter((r) => r.outcome === "skipped").length;
   return {
     weekStart: week.weekStart,
     baseline: week.jobs.some((j) => j.baseline),
+    passes: week.jobs.length,
     capUsd: latestJob.capUsd,
     costUsd: roundUsd(week.jobs.reduce((sum, j) => sum + (j.end?.spentUsd ?? 0), 0)),
     runs: week.rows.length - skipped,
@@ -149,7 +167,25 @@ function weekOf(week: WeekRows): ModelEvalWeek {
   };
 }
 
-/** Cases whose outcome on a model changed between the two weeks, at the same case version. */
+const correctRuns = (runs: readonly ModelEvalResult[]): number =>
+  runs.filter((r) => r.outcome === "correct").length;
+
+/** A case's majority on a model in a week: right when more than half its runs were correct. */
+const mostlyRight = (runs: readonly ModelEvalResult[]): boolean =>
+  correctRuns(runs) * 2 > runs.length;
+
+/** The case version a week's runs of a case on a model share, or null when they differ. */
+function versionOf(runs: readonly ModelEvalResult[]): number | null {
+  const [first] = runs;
+  return first && runs.every((r) => r.caseVersion === first.caseVersion)
+    ? first.caseVersion
+    : null;
+}
+
+/**
+ * Cases whose majority on a model changed between the two weeks, with every run of both weeks at
+ * the same case version.
+ */
 function changes(
   latest: WeekRows,
   previous: WeekRows,
@@ -158,32 +194,58 @@ function changes(
   const newlyRight: ModelEvalChange[] = [];
   for (const [key, now] of latest.started) {
     const before = previous.started.get(key);
-    if (!before || before.caseVersion !== now.caseVersion) continue;
-    const change = { caseId: now.caseId, model: now.model, provider: now.provider };
-    const wasRight = before.outcome === "correct";
-    const isRight = now.outcome === "correct";
+    const version = versionOf(now);
+    if (!before || version === null || versionOf(before) !== version) continue;
+    const [first] = now as [ModelEvalResult];
+    const change = {
+      caseId: first.caseId,
+      model: first.model,
+      provider: first.provider,
+    };
+    const wasRight = mostlyRight(before);
+    const isRight = mostlyRight(now);
     if (wasRight && !isRight) newlyWrong.push(change);
     if (!wasRight && isRight) newlyRight.push(change);
   }
   return { newlyWrong, newlyRight };
 }
 
+/** D-553: each case with both correct and other runs on one model in the week. */
+function unsteady(week: WeekRows): ModelEvalUnsteady[] {
+  return [...week.started.values()].flatMap((runs) => {
+    const correct = correctRuns(runs);
+    if (correct === 0 || correct === runs.length) return [];
+    const [first] = runs as [ModelEvalResult];
+    return [
+      {
+        caseId: first.caseId,
+        model: first.model,
+        provider: first.provider,
+        correct,
+        total: runs.length,
+      },
+    ];
+  });
+}
+
 /**
  * D-428: each case that, in each of the last 8 weeks with results, ran on at least one model, at
- * the same version, and every model that ran it got it right.
+ * the same version, and every run of it on every model was right (D-553).
  */
 function replaceCandidates(weeks: readonly WeekRows[]): string[] {
   const last = weeks.slice(0, REPLACE_AFTER_WEEKS);
   if (last.length < REPLACE_AFTER_WEEKS) return [];
   const [newest] = last;
   const cases = new Map<string, number>();
-  for (const row of (newest as WeekRows).started.values()) {
-    cases.set(row.caseId, row.caseVersion);
+  for (const runs of (newest as WeekRows).started.values()) {
+    for (const row of runs) cases.set(row.caseId, row.caseVersion);
   }
   return [...cases.entries()]
     .filter(([caseId, version]) =>
       last.every((week) => {
-        const own = [...week.started.values()].filter((r) => r.caseId === caseId);
+        const own = [...week.started.values()]
+          .flat()
+          .filter((r) => r.caseId === caseId);
         return (
           own.length > 0 &&
           own.every((r) => r.caseVersion === version && r.outcome === "correct")
@@ -218,6 +280,7 @@ export function modelEvalSummary(
     ...(latest && previous
       ? changes(latest, previous)
       : { newlyWrong: [], newlyRight: [] }),
+    unsteady: latest ? unsteady(latest) : [],
     replaceCandidates: replaceCandidates(weeks),
     running: open ? { weekStart: open.weekStart, startedAt: open.startedAt } : null,
     failed:
