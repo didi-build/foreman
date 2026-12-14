@@ -12,7 +12,7 @@ Every Launchpad-derived repo includes a **component gallery**: a `/gallery` rout
 
 The **`design/` tree is designer-only.** Developers wire components from the gallery into `src/` (or your app tree) and do not change `design/`.
 
-For Linear status names and handoffs (design ticket, developer counterpart, Didi's visual approval, QA), see [Design ticket flow](./design-workflow.md).
+For the design item's states and handoffs (the Designer's two options, Didi's pick, the screen lock, QA and the developer item), see [Design item flow](./design-workflow.md).
 
 ## Directories
 
