@@ -17,7 +17,7 @@
 //    reference to another variable, whose value the job's token could read), the form refuses
 //    before any check and sets nothing.
 // 3. The checks: the project's short name; the secret's name (1 to 64 uppercase letters, digits
-//    or underscores, a letter first, and not DB or ASSETS, the bindings Foreman sets); the value
+//    or underscores, a letter first, and not DB, ASSETS or BUCKET, the bindings Foreman sets); the value
 //    (not empty, at most 5 KiB, Cloudflare's limit for a Worker variable); and the project in the
 //    store with the Cloudflare target (migration 0028).
 // 4. Dry run stops here, and says what the form would set.
@@ -106,7 +106,7 @@ export const SET_PROJECT_SECRET_REFUSALS = {
   invalid_project:
     "The project must be a short name of lowercase letters, digits and hyphens: nothing was set.",
   invalid_name:
-    "The secret's name must be 1 to 64 uppercase letters, digits or underscores, start with a letter, and not be DB or ASSETS, the bindings Foreman sets: nothing was set.",
+    "The secret's name must be 1 to 64 uppercase letters, digits or underscores, start with a letter, and not be DB, ASSETS or BUCKET, the bindings Foreman sets: nothing was set.",
   invalid_value:
     "The value must not be empty and must be at most 5 KiB (5,120 bytes of UTF-8), Cloudflare's limit for a Worker variable: nothing was set.",
   not_a_project:

@@ -22,8 +22,9 @@
 // refused with fixed text and never throwing for a refusal, and none ever returning a secret's
 // value or the database's id:
 // - `setUp`: what a new project needs on the target before its name and route are made, each part
-//   found before it is created (ADR 0118 appendix C, steps 1 and 2): its staging database, then a
-//   placeholder product that answers at `/` and `/api/health` (D-438). Slice 6's form calls it.
+//   found before it is created (ADR 0118 appendix C, steps 1 and 2): its staging database, then,
+//   for a project that asked for object storage, its bucket (ADR 0122), then a placeholder product
+//   that answers at `/` and `/api/health` (D-438). Slice 6's form calls it.
 // - `putSecret` and `listSecretNames`: a product secret on the project's staging product only
 //   (D-440), and the names of those set. The Set project secret form (./set-project-secret.ts)
 //   and the staging deploy's required-secret check (./staging-deploy.ts, D-448) call them (O-163).
@@ -44,8 +45,11 @@ import type { Project } from "./store.ts";
 /** A product secret's name: 1 to 64 uppercase letters, digits or underscores, a letter first. */
 export const PRODUCT_SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-/** The bindings Foreman sets on a project's Worker, which no secret may shadow. */
-export const RESERVED_BINDING_NAMES: readonly string[] = ["DB", "ASSETS"];
+/**
+ * The bindings Foreman sets on a project's Worker, which no secret may shadow. `BUCKET` is
+ * reserved for every project, whether or not it has object storage (ADR 0122).
+ */
+export const RESERVED_BINDING_NAMES: readonly string[] = ["DB", "ASSETS", "BUCKET"];
 
 /** The largest product secret value, in UTF-8 bytes ("Workers platform limits": 5 KB a variable). */
 export const PRODUCT_SECRET_VALUE_MAX_BYTES = 5 * 1024;
@@ -78,23 +82,32 @@ export interface ProjectSetUpRequest {
   purpose: string;
   /** The form's dry run: only reads, and says what each step would do. */
   dryRun?: boolean;
+  /**
+   * Whether the project asked for object storage (ADR 0122): its R2 bucket is found or made, and
+   * the placeholder binds it. Absent reads as false, and then no bucket call is made.
+   */
+  objectStorage?: boolean;
 }
 
 /** Each step's result: found or made, or in a dry run what it would do. */
 export type DatabaseStep = "found" | "created" | "would_create";
 export type PlaceholderStep = "kept" | "uploaded" | "would_upload";
+export type BucketStep = "found" | "created" | "would_create";
 
 export type ProjectSetUp =
   | {
       outcome: "set_up" | "dry_run";
       database: DatabaseStep;
+      /** Only for a project that asked for object storage (ADR 0122). */
+      bucket?: BucketStep;
       /** `kept`: the product exists already, so a real build is never replaced. */
       placeholder: PlaceholderStep;
     }
   | (TargetRefusal & {
-      /** The step refused; after the database step passed, what it did. */
-      step: "check" | "database" | "placeholder";
+      /** The step refused; after the database (and bucket) step passed, what each did. */
+      step: "check" | "database" | "bucket" | "placeholder";
       database?: DatabaseStep;
+      bucket?: BucketStep;
     });
 
 /** A secret put on the project's staging product: its name only, never its value. */

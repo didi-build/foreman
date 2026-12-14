@@ -22,6 +22,11 @@ export interface Project {
    * project the New project form records, and for every row recorded before the column.
    */
   deployTarget: DeployTargetName;
+  /**
+   * Whether the project asked for object storage (ADR 0122): its staging deploys bind the R2
+   * bucket `<slug>-staging` as `BUCKET`. Absent reads as false.
+   */
+  objectStorage?: boolean;
   createdAt: Date;
 }
 

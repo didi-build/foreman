@@ -23,6 +23,7 @@ import {
   runnerStagingBuilds,
   unbuiltStagingDeployCredentials,
   windmillD1Credentials,
+  windmillR2Credentials,
 } from "../../flows/lib/compose.ts";
 import {
   createCloudflareStagingTarget,
@@ -52,6 +53,13 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const noD1Credentials = windmillD1Credentials({
   secret: async (path) => {
     throw new Error(`a deploy read ${path}`);
+  },
+});
+
+/** The R2 token's port with nothing stored: only a setup with object storage reads it (ADR 0122). */
+const noR2Credentials = windmillR2Credentials({
+  secret: async (path) => {
+    throw new Error(`read ${path}`);
   },
 });
 
@@ -166,6 +174,7 @@ async function flow(d1Credentials = noD1Credentials) {
       }),
     },
     d1Credentials,
+    r2Credentials: noR2Credentials,
     http: cloudflare.http,
   });
   const parts = flowDepsFor(t.deps, t.checker, { builds: t.builds });
@@ -395,6 +404,7 @@ describe("the staging deploy flow (flow: the real deploy adapter, fake HTTP, O-1
         cloudflare: createCloudflareStagingTarget({
           credentials: unbuiltStagingDeployCredentials(),
           d1Credentials: noD1Credentials,
+          r2Credentials: noR2Credentials,
           http: cloudflare.http,
         }),
       },
@@ -540,6 +550,7 @@ describe("the staging deploy flow for a project on Foreman's own cluster (flow: 
             }),
           },
           d1Credentials: noD1Credentials,
+          r2Credentials: noR2Credentials,
           http: cloudflare.http,
         }),
         cluster: createClusterTarget({ workflows }),
