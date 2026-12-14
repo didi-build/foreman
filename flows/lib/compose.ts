@@ -41,6 +41,7 @@ import {
   createCloudflareStagingTarget,
   type CloudflareCredentials,
   type D1Credentials,
+  type R2Credentials,
   type StagingDeployCredentials,
 } from "../../src/adapters/deploy/cloudflare-staging.ts";
 import { createClusterTarget } from "../../src/adapters/deploy/cluster-target.ts";
@@ -404,16 +405,36 @@ export function windmillD1Credentials(
 }
 
 /**
- * The deploy adapter's Cloudflare target (O-116, O-159, O-160), with the two credential ports it
- * reads: the staging deploy token for every Worker call, and the D1 token for the databases only.
+ * The R2 token and the account id (ADR 0122), read by path each time a project that asked for
+ * object storage is set up, and never kept or logged. Until the token is stored the read throws,
+ * and that setup is refused as `bucket_credential_unavailable` before anything is sent with it.
+ * A project without object storage never reads it.
+ */
+export function windmillR2Credentials(
+  env: Pick<FlowEnvironment, "secret">,
+): R2Credentials {
+  return {
+    read: async (): Promise<CloudflareCredentials> => ({
+      accountId: (await env.secret(SECRET_PATHS.cloudflareAccountId)).trim(),
+      token: (await env.secret(SECRET_PATHS.r2Token)).trim(),
+    }),
+  };
+}
+
+/**
+ * The deploy adapter's Cloudflare target (O-116, O-159, O-160), with the three credential ports it
+ * reads: the staging deploy token for every Worker call, the D1 token for the databases only, and
+ * the R2 token for the buckets only (ADR 0122).
  */
 export function runnerStagingTarget(
   credentials: StagingDeployCredentials,
   d1Credentials: D1Credentials,
+  r2Credentials: R2Credentials,
 ): DeployTarget {
   return createCloudflareStagingTarget({
     credentials,
     d1Credentials,
+    r2Credentials,
     http: createCloudflareHttp(),
   });
 }
@@ -847,6 +868,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
       cloudflare: runnerStagingTarget(
         windmillStagingDeployCredentials(env),
         windmillD1Credentials(env),
+        windmillR2Credentials(env),
       ),
       cluster: runnerClusterTarget(apps.runner),
     },

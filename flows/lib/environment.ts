@@ -52,6 +52,12 @@ export const SECRET_PATHS = {
    */
   d1Token: "platform/cloudflare/d1-token",
   /**
+   * The R2 token: one account-owned Cloudflare API token with Workers R2 Storage: Edit only (ADR
+   * 0122), for the staging buckets of projects that ask for object storage. Didi creates it; read
+   * with the account id above only when such a project is set up.
+   */
+  r2Token: "platform/cloudflare/r2-token",
+  /**
    * The four GitHub Apps' private keys, each the PEM GitHub generated (D-368, D-370, runbook step
    * 15). Each is read only when its App's first token of the flow is minted (O-125).
    */

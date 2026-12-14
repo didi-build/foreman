@@ -6,7 +6,10 @@
 // with its exact multipart body and `DB` bound to that database's id. Running it again makes
 // nothing twice. The secret calls go to `<slug>-staging` only, with the staging deploy token; a
 // bad name or value sends nothing; a value is never in a result, an error or a log. Each token
-// has its own allow-list, and no other call is possible with either. Fake tokens and ids only.
+// has its own allow-list, and no other call is possible with either. For a project that asks
+// for object storage (ADR 0122), the bucket is found by its name with the R2 token, made with the
+// `enam` hint only when absent, and bound by name on the placeholder; a project that does not
+// ask makes no R2 call. Fake tokens and ids only.
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,11 +18,13 @@ import {
   ALLOWED_CALLS,
   assertAllowedCall,
   D1_ALLOWED_CALLS,
+  R2_ALLOWED_CALLS,
   createCloudflareStagingTarget,
   DATABASE_LIST_PAGE,
   SECRET_REFUSALS,
   SECRET_VALUE_MAX_BYTES,
   SETUP_REFUSALS,
+  stagingBucketName,
   stagingDatabaseName,
   type CloudflareAnswer,
   type CloudflareRequest,
@@ -30,6 +35,7 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef";
 /** Not real tokens: the shape the adapter accepts, one per allow-list. */
 const STAGING_TOKEN = "fake-staging-token-for-tests-0123456789";
 const D1_TOKEN = "fake-d1-token-for-tests-0123456789";
+const R2_TOKEN = "fake-r2-token-for-tests-0123456789";
 const SESSION_JWT = "fake.session.jwt";
 const DONE_JWT = "fake.completion.jwt";
 /** Made-up database ids, as D1 gives `uuid`. */
@@ -58,7 +64,8 @@ const refused = (status: number, code: number): CloudflareAnswer => ({
 /** A request as the fake account reads it: its route, its search and its Worker name. */
 function route(request: CloudflareRequest): string {
   const path = request.path.replace(`/accounts/${ACCOUNT}`, "");
-  return `${request.method} ${path.split("?")[0]?.replace(/scripts\/[^/]+/, "scripts/:w")}`;
+  const bare = path.split("?")[0] ?? "";
+  return `${request.method} ${bare.replace(/scripts\/[^/]+/, "scripts/:w").replace(/buckets\/[^/]+/, "buckets/:b")}`;
 }
 
 /**
@@ -68,11 +75,16 @@ function route(request: CloudflareRequest): string {
  * the reference's `result` allows, to show the adapter drops it.
  */
 function fakeAccount(
-  state: { databases?: { name: string; uuid: string }[]; workers?: string[] } = {},
+  state: {
+    databases?: { name: string; uuid: string }[];
+    workers?: string[];
+    buckets?: string[];
+  } = {},
   override?: (request: CloudflareRequest) => CloudflareAnswer | "throw" | undefined,
 ) {
   const databases = [...(state.databases ?? [])];
   const workers = new Set(state.workers ?? []);
+  const buckets = new Set(state.buckets ?? []);
   const secrets = new Map<string, string[]>();
   const sent: CloudflareRequest[] = [];
   let made = 0;
@@ -104,6 +116,22 @@ function fakeAccount(
           databases.push({ name, uuid });
           return ok({ name, uuid, version: "production", file_size: 0 });
         }
+        // R2 ("Get bucket" answers the bucket, or 404 with code 10006; "Create bucket").
+        case "GET /r2/buckets/:b": {
+          const bucket = url.pathname.split("/").at(-1) ?? "";
+          return buckets.has(bucket)
+            ? ok({
+                name: bucket,
+                creation_date: "2026-12-14T00:00:00Z",
+                location: "ENAM",
+              })
+            : refused(404, 10006);
+        }
+        case "POST /r2/buckets": {
+          const { name } = request.json as { name: string };
+          buckets.add(name);
+          return ok({ name, creation_date: "2026-12-14T00:00:00Z", location: "ENAM" });
+        }
         case "GET /workers/scripts":
           return ok([...workers].map((id) => ({ id, handlers: ["fetch"], tags: [] })));
         case "POST /workers/scripts/:w/assets-upload-session": {
@@ -134,7 +162,7 @@ function fakeAccount(
       }
     },
   };
-  return { sent, databases, workers, http };
+  return { sent, databases, workers, buckets, http };
 }
 
 /** Every request any test here sent, for the allow-list checks at the end. */
@@ -142,9 +170,13 @@ const everySent: CloudflareRequest[] = [];
 
 function targetFor(
   account: ReturnType<typeof fakeAccount>,
-  creds: { staging?: () => Promise<unknown>; d1?: () => Promise<unknown> } = {},
+  creds: {
+    staging?: () => Promise<unknown>;
+    d1?: () => Promise<unknown>;
+    r2?: () => Promise<unknown>;
+  } = {},
 ) {
-  const reads = { staging: 0, d1: 0 };
+  const reads = { staging: 0, d1: 0, r2: 0 };
   const target = createCloudflareStagingTarget({
     credentials: {
       read: async () => {
@@ -159,6 +191,12 @@ function targetFor(
       read: async () => {
         reads.d1++;
         return (creds.d1?.() ?? { accountId: ACCOUNT, token: D1_TOKEN }) as never;
+      },
+    },
+    r2Credentials: {
+      read: async () => {
+        reads.r2++;
+        return (creds.r2?.() ?? { accountId: ACCOUNT, token: R2_TOKEN }) as never;
       },
     },
     http: {
@@ -179,8 +217,12 @@ const calls = (sent: CloudflareRequest[]) =>
   sent.map((r) => [
     r.method,
     r.path.replace(`/accounts/${ACCOUNT}`, ""),
-    { [STAGING_TOKEN]: "staging", [D1_TOKEN]: "d1", [SESSION_JWT]: "jwt" }[r.bearer] ??
-      "?",
+    {
+      [STAGING_TOKEN]: "staging",
+      [D1_TOKEN]: "d1",
+      [R2_TOKEN]: "r2",
+      [SESSION_JWT]: "jwt",
+    }[r.bearer] ?? "?",
   ]);
 
 const guideHash = (path: string, content: string) =>
@@ -522,7 +564,7 @@ describe("a new project's setup on Cloudflare (unit, fake account, ADR 0118 appe
         text: SETUP_REFUSALS[reason],
       });
       expect(account.sent).toEqual([]);
-      expect(reads).toEqual({ staging: 0, d1: 0 });
+      expect(reads).toEqual({ staging: 0, d1: 0, r2: 0 });
     }
   });
 
@@ -565,6 +607,195 @@ describe("a new project's setup on Cloudflare (unit, fake account, ADR 0118 appe
   });
 });
 
+describe("a project's bucket, when it asks for object storage (unit, fake account, ADR 0122)", () => {
+  const WITH_STORAGE: ProjectSetUpRequest = { ...PROJECT, objectStorage: true };
+  const BUCKET = { type: "r2_bucket", name: "BUCKET", bucket_name: NAME };
+  const metadataOf = (request: CloudflareRequest | undefined) =>
+    JSON.parse((request?.form?.[0] as { value: string }).value);
+
+  it("creates the bucket with the enam hint after the database, and binds both on the placeholder", async () => {
+    const account = fakeAccount();
+    const { target, reads } = targetFor(account);
+    expect(await target.setUp(WITH_STORAGE)).toEqual({
+      outcome: "set_up",
+      database: "created",
+      bucket: "created",
+      placeholder: "uploaded",
+    });
+    expect(calls(account.sent)).toEqual([
+      ["GET", LIST_DB, "d1"],
+      ["POST", "/d1/database", "d1"],
+      ["GET", `/r2/buckets/${NAME}`, "r2"],
+      ["POST", "/r2/buckets", "r2"],
+      ["GET", "/workers/scripts", "staging"],
+      ["POST", `/workers/scripts/${NAME}/assets-upload-session`, "staging"],
+      ["POST", "/workers/assets/upload?base64=true", "jwt"],
+      ["PUT", `/workers/scripts/${NAME}`, "staging"],
+    ]);
+    // The create body: the name and the location hint (D-447), nothing else.
+    expect(account.sent[3]?.json).toEqual({ name: NAME, locationHint: "enam" });
+    expect(metadataOf(account.sent.at(-1)).bindings).toEqual([
+      { type: "d1", name: "DB", database_id: CREATED_ID },
+      BUCKET,
+    ]);
+    expect(reads.r2).toBe(1);
+    expect(stagingBucketName("demo")).toBe(NAME);
+    expect(stagingBucketName("Demo")).toBeNull();
+  });
+
+  it("reuses the bucket Cloudflare has under the name, and a re-run makes nothing twice", async () => {
+    const account = fakeAccount({ buckets: [NAME] });
+    const { target } = targetFor(account);
+    expect(await target.setUp(WITH_STORAGE)).toMatchObject({
+      bucket: "found",
+      placeholder: "uploaded",
+    });
+    expect(account.sent.map((r) => r.method + " " + r.path)).not.toContain(
+      `POST /accounts/${ACCOUNT}/r2/buckets`,
+    );
+    expect(metadataOf(account.sent.at(-1)).bindings).toContainEqual(BUCKET);
+    account.sent.length = 0;
+    expect(await target.setUp(WITH_STORAGE)).toEqual({
+      outcome: "set_up",
+      database: "found",
+      bucket: "found",
+      placeholder: "kept",
+    });
+    expect(calls(account.sent).map(([m, p]) => `${m} ${p}`)).toEqual([
+      `GET ${LIST_DB}`,
+      `GET /r2/buckets/${NAME}`,
+      "GET /workers/scripts",
+    ]);
+  });
+
+  it("in a dry run only reads the bucket, and says it would create it", async () => {
+    const account = fakeAccount();
+    const { target } = targetFor(account);
+    expect(await target.setUp({ ...WITH_STORAGE, dryRun: true })).toEqual({
+      outcome: "dry_run",
+      database: "would_create",
+      bucket: "would_create",
+      placeholder: "would_upload",
+    });
+    expect(account.sent.every((r) => r.method === "GET")).toBe(true);
+    expect(account.buckets.size).toBe(0);
+  });
+
+  it("makes no R2 call and reads no R2 token for a project that does not ask, and binds only DB", async () => {
+    for (const request of [PROJECT, { ...PROJECT, objectStorage: false }]) {
+      const account = fakeAccount();
+      const { target, reads } = targetFor(account, {
+        r2: () => Promise.reject(new Error("read the R2 token")),
+      });
+      const result = await target.setUp(request);
+      expect(result).toEqual({
+        outcome: "set_up",
+        database: "created",
+        placeholder: "uploaded",
+      });
+      expect(reads.r2).toBe(0);
+      expect(account.sent.some((r) => r.path.includes("/r2/"))).toBe(false);
+      expect(metadataOf(account.sent.at(-1)).bindings).toEqual([
+        { type: "d1", name: "DB", database_id: CREATED_ID },
+      ]);
+    }
+  });
+
+  it("refuses at the bucket step on its credential or Cloudflare's answer, after the database, uploading nothing", async () => {
+    const missing = () => Promise.reject(new Error(`not built ${R2_TOKEN}`));
+    for (const [creds, override, reason, detail] of [
+      [{ r2: missing }, undefined, "bucket_credential_unavailable", undefined],
+      [
+        { r2: async () => ({ accountId: ACCOUNT, token: "a token" }) },
+        undefined,
+        "bucket_credential_malformed",
+        undefined,
+      ],
+      [
+        {},
+        (r: CloudflareRequest) =>
+          r.path.includes("/r2/") ? refused(403, 10000) : undefined,
+        "bucket_credential_refused",
+        { call: "bucket_get", status: 403, codes: [10000] },
+      ],
+      [
+        {},
+        (r: CloudflareRequest) =>
+          r.method === "POST" && r.path.endsWith("/r2/buckets")
+            ? refused(400, 10005)
+            : undefined,
+        "cloudflare_refused",
+        { call: "bucket_create", status: 400, codes: [10005] },
+      ],
+      [
+        {},
+        (r: CloudflareRequest) =>
+          r.path.includes("/r2/") ? refused(503, 10001) : undefined,
+        "cloudflare_unavailable",
+        { call: "bucket_get", status: 503, codes: [10001] },
+      ],
+      [
+        {},
+        (r: CloudflareRequest) => (r.path.includes("/r2/") ? "throw" : undefined),
+        "cloudflare_unreachable",
+        { call: "bucket_get" },
+      ],
+      [
+        {},
+        (r: CloudflareRequest) =>
+          r.method === "GET" && r.path.includes("/r2/")
+            ? ok({ name: "other-staging" })
+            : undefined,
+        "unexpected_answer",
+        { call: "bucket_get", status: 200 },
+      ],
+      [
+        {},
+        (r: CloudflareRequest) =>
+          r.method === "POST" && r.path.endsWith("/r2/buckets")
+            ? ok({ name: "other-staging" })
+            : undefined,
+        "unexpected_answer",
+        { call: "bucket_create", status: 200 },
+      ],
+    ] as const) {
+      const account = fakeAccount({}, override);
+      const { target, reads } = targetFor(account, creds);
+      const result = await target.setUp(WITH_STORAGE);
+      expect(result, reason).toEqual({
+        outcome: "refused",
+        step: "bucket",
+        reason,
+        text: SETUP_REFUSALS[reason],
+        database: "created",
+        ...(detail ? { detail } : {}),
+      });
+      expect(reads.staging, reason).toBe(0);
+      expect(
+        account.sent.some((r) => r.path.includes("/workers/")),
+        reason,
+      ).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(R2_TOKEN);
+    }
+  });
+
+  it("keeps both steps' results when the placeholder step refuses", async () => {
+    const account = fakeAccount({}, (r) =>
+      r.path.endsWith("/workers/scripts") ? refused(500, 10013) : undefined,
+    );
+    const { target } = targetFor(account);
+    expect(await target.setUp(WITH_STORAGE)).toEqual({
+      outcome: "refused",
+      step: "placeholder",
+      reason: "cloudflare_unavailable",
+      text: SETUP_REFUSALS.cloudflare_unavailable,
+      database: "created",
+      bucket: "created",
+      detail: { call: "worker_list", status: 500, codes: [10013] },
+    });
+  });
+});
+
 describe("product secrets on the staging Worker only (unit, fake account, ADR 0118 appendix D, D-440, O-160)", () => {
   it("puts a secret on <slug>-staging with the staging deploy token, and returns only its name", async () => {
     const account = fakeAccount({ workers: ["rehearsal-staging"] });
@@ -581,7 +812,7 @@ describe("product secrets on the staging Worker only (unit, fake account, ADR 01
       text: VALUE,
       type: "secret_text",
     });
-    expect(reads).toEqual({ staging: 1, d1: 0 });
+    expect(reads).toEqual({ staging: 1, d1: 0, r2: 0 });
     expect(await target.putSecret("rehearsal", "SESSION_KEY", VALUE)).toMatchObject({
       outcome: "put",
     });
@@ -637,6 +868,7 @@ describe("product secrets on the staging Worker only (unit, fake account, ADR 01
       ["demo", "1KEY", VALUE, "bad_secret_name"],
       ["demo", "_KEY", VALUE, "bad_secret_name"],
       ["demo", "KEY-1", VALUE, "bad_secret_name"],
+      ["demo", "BUCKET", VALUE, "bad_secret_name"],
       ["demo", "K".repeat(65), VALUE, "bad_secret_name"],
       ["demo", "DB", VALUE, "bad_secret_name"],
       ["demo", "ASSETS", VALUE, "bad_secret_name"],
@@ -663,7 +895,7 @@ describe("product secrets on the staging Worker only (unit, fake account, ADR 01
         text: SECRET_REFUSALS[reason],
       });
       expect(account.sent).toEqual([]);
-      expect(reads).toEqual({ staging: 0, d1: 0 });
+      expect(reads).toEqual({ staging: 0, d1: 0, r2: 0 });
     }
     const account = fakeAccount();
     expect(await targetFor(account).target.listSecretNames("Not A Slug")).toMatchObject(
@@ -747,21 +979,24 @@ describe("product secrets on the staging Worker only (unit, fake account, ADR 01
 });
 
 describe("one allow-list per token (unit: no other call is possible, D-445, O-160)", () => {
-  it("sent every D1 request with the D1 token on its list, and every other with the staging token or the JWT on its own", () => {
+  it("sent every D1 request with the D1 token on its list, every R2 request with the R2 token on its own, and every other with the staging token or the JWT on its own", () => {
     expect(everySent.length).toBeGreaterThan(40);
+    const lists = [ALLOWED_CALLS, D1_ALLOWED_CALLS, R2_ALLOWED_CALLS];
     for (const request of everySent) {
       const d1 = request.bearer === D1_TOKEN;
-      expect([D1_TOKEN, STAGING_TOKEN, SESSION_JWT], request.path).toContain(
+      const r2 = request.bearer === R2_TOKEN;
+      expect([D1_TOKEN, R2_TOKEN, STAGING_TOKEN, SESSION_JWT], request.path).toContain(
         request.bearer,
       );
-      expect(() =>
-        assertAllowedCall(request, d1 ? D1_ALLOWED_CALLS : ALLOWED_CALLS),
-      ).not.toThrow();
-      expect(
-        () => assertAllowedCall(request, d1 ? ALLOWED_CALLS : D1_ALLOWED_CALLS),
-        request.path,
-      ).toThrow(/may not send/);
+      const own = d1 ? D1_ALLOWED_CALLS : r2 ? R2_ALLOWED_CALLS : ALLOWED_CALLS;
+      expect(() => assertAllowedCall(request, own)).not.toThrow();
+      for (const other of lists.filter((l) => l !== own)) {
+        expect(() => assertAllowedCall(request, other), request.path).toThrow(
+          /may not send/,
+        );
+      }
       expect(request.path.includes("/d1/"), request.path).toBe(d1);
+      expect(request.path.includes("/r2/"), request.path).toBe(r2);
       // Secrets only ever on a staging Worker.
       if (request.path.includes("/secrets")) {
         expect(request.path).toMatch(
@@ -772,6 +1007,9 @@ describe("one allow-list per token (unit: no other call is possible, D-445, O-16
     expect(ALLOWED_CALLS).toHaveLength(7);
     // The list, the create, and a deploy's migration query (O-165, cloudflare-migrations.test.ts).
     expect(D1_ALLOWED_CALLS).toHaveLength(3);
+    // The bucket's get and create (ADR 0122).
+    expect(R2_ALLOWED_CALLS).toHaveLength(2);
+    expect(everySent.some((r) => r.bearer === R2_TOKEN)).toBe(true);
   });
 
   it("admits a query on one database by its id with the D1 token only, the migrations' one call (O-165)", () => {
@@ -824,8 +1062,27 @@ describe("one allow-list per token (unit: no other call is possible, D-445, O-16
       ["POST", `/zones/${ACCOUNT}/workers/routes`],
       ["POST", `/zones/${ACCOUNT}/dns_records`],
       ["POST", `${a}/workers/scripts/demo-staging/subdomain`],
+      // R2: no list, no bucket that is not a staging bucket (Foreman's state bucket among them),
+      // no delete, object, lifecycle, CORS, domain or other bucket call (ADR 0122).
+      ["GET", `${a}/r2/buckets`],
+      ["GET", `${a}/r2/buckets?name_contains=demo`],
+      ["GET", `${a}/r2/buckets/foreman-state`],
+      ["GET", `${a}/r2/buckets/demo`],
+      ["GET", `${a}/r2/buckets/-staging`],
+      ["GET", `${a}/r2/buckets/demo-staging/`],
+      ["GET", `${a}/r2/buckets/demo-staging?x=1`],
+      ["DELETE", `${a}/r2/buckets/demo-staging`],
+      ["PUT", `${a}/r2/buckets/demo-staging`],
+      ["PATCH", `${a}/r2/buckets/demo-staging`],
+      ["POST", `${a}/r2/buckets/demo-staging`],
+      ["POST", `${a}/r2/buckets?x=1`],
+      ["GET", `${a}/r2/buckets/demo-staging/objects`],
+      ["PUT", `${a}/r2/buckets/demo-staging/lifecycle`],
+      ["PUT", `${a}/r2/buckets/demo-staging/cors`],
+      ["POST", `${a}/r2/buckets/demo-staging/domains/custom`],
+      ["PUT", `${a}/r2/buckets/demo-staging/domains/managed`],
     ] as const) {
-      for (const allowed of [ALLOWED_CALLS, D1_ALLOWED_CALLS]) {
+      for (const allowed of [ALLOWED_CALLS, D1_ALLOWED_CALLS, R2_ALLOWED_CALLS]) {
         expect(
           () =>
             assertAllowedCall(

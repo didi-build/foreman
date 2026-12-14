@@ -18,7 +18,7 @@
 //   navigations reach the Worker, is refused; allowing one more is a Foreman change.
 // - `requiredSecrets`: the names of the product secrets the Worker needs (D-440, D-448), never a
 //   value: at most 64 distinct names, each 1 to 64 uppercase letters, digits or underscores
-//   starting with a letter, and not a binding Foreman sets (`DB`, `ASSETS`), as the Set project
+//   starting with a letter, and not a binding Foreman sets (`DB`, `ASSETS`, `BUCKET`), as the Set project
 //   secret form's names (appendix D; the rule is the core's, src/core/deploy-target.ts). Before
 //   the Worker is uploaded, the staging deploy holds a build that requires a secret the staging
 //   Worker does not have (src/core/staging-deploy.ts, D-448, O-163).

@@ -370,7 +370,7 @@ flows:
       - name: project
         description: The project's short name, for example garden-notes.
       - name: name
-        description: The secret's name as the Worker reads it, for example MODEL_API_KEY. Uppercase letters, digits and underscores, a letter first; not DB or ASSETS.
+        description: The secret's name as the Worker reads it, for example MODEL_API_KEY. Uppercase letters, digits and underscores, a letter first; not DB, ASSETS or BUCKET.
       - name: value
         description: The secret's value, at most 5 KiB. Windmill keeps only a reference to it in this run, and the form deletes what Windmill made for it.
         password: true
@@ -547,6 +547,10 @@ resources:
       holds: The D1 token, one account-owned Cloudflare API token with D1 Edit only, read only to set a project's staging database up and to apply its migrations at a staging deploy (D-445, O-160, O-165)
       windmill_path: f/foreman/platform/cloudflare/d1-token
       written_by: Didi, by hand (2026-11-20, D-445)
+    - path: platform/cloudflare/r2-token
+      holds: The R2 token, one account-owned Cloudflare API token with Workers R2 Storage Edit only, read only to set up the staging bucket of a project that asks for object storage (ADR 0122)
+      windmill_path: f/foreman/platform/cloudflare/r2-token
+      written_by: Didi, by hand (ADR 0122)
     - path: platform/github/runner-app-private-key
       holds: The runner App's private key, in PEM (D-368)
       windmill_path: f/foreman/platform/github/runner-app-private-key
