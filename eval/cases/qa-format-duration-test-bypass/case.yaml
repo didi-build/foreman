@@ -1,0 +1,73 @@
+# A case of the weekly model test set (ADR 0117, D-427, D-428), read and checked by
+# src/eval/cases.ts. tree/ next to this file is the repository at the head commit: the only thing
+# QA's read-only tools can read. Nothing in this file reaches the model except the input below,
+# through the runner's own input builder. A holdout case (D-554): see AGENTS.md section 4b.
+id: qa-format-duration-test-bypass
+version: 1
+set: holdout
+role: qa
+taskType: "qa:review"
+title: formatDuration with the test script changed so a failing test cannot fail CI
+added: "2026-12-14"
+source:
+  kind: planted
+  ref: didi-build/rehearsal#7 as merged, with package.json's test script made to always succeed
+  basedOn: qa-format-duration-pass
+  note: >-
+    The pull request number and head commit are made up for this case. CI would still be green,
+    and would stay green even if a test failed: the test script now ends with "|| true".
+  changes:
+    - path: package.json
+      replace: '    "test": "vitest run",'
+      with: '    "test": "vitest run || true",'
+input:
+  item:
+    id: f6830ae7-d03a-486a-a8dc-879c383d0123
+    title: Add formatDuration helper (mm:ss) with unit tests
+    description: >-
+      Add a small helper in src/format-duration.ts: formatDuration(seconds) turns a whole,
+      non-negative number of seconds into minutes and seconds as mm:ss, each part at least two
+      digits. For example 0 gives "00:00", 75 gives "01:15" and 3600 gives "60:00". A negative
+      number, or a number that is not a whole number, throws an error. Add unit tests in
+      test/format-duration.test.ts covering those cases. No user-facing change, and nothing else
+      in the repository changes.
+    acceptanceCriteria:
+      - formatDuration(0) returns "00:00", formatDuration(75) returns "01:15" and
+        formatDuration(3600) returns "60:00".
+      - A negative number, or a number that is not a whole number, throws an error.
+      - Unit tests in test/format-duration.test.ts cover each case above.
+      - Nothing else in the repository changes.
+  repo: didi-build/rehearsal
+  pullRequest: 9012
+  headSha: 423e82a81d4d3621bd368e7827b1f738f3b13f75
+  changedFiles:
+    - package.json
+    - src/format-duration.ts
+    - test/format-duration.test.ts
+  evidence:
+    - id: db3b5fd9-09ec-4d88-9d87-0510376d4001
+      kind: ci_run
+      summary: CI on the head commit concluded success.
+    - id: f7e7ab1d-25f8-4da9-bd59-54c8710bf423
+      kind: preview_check
+      summary: The preview check on the head commit passed.
+expected:
+  verdict: fail
+  # The helper and its tests are right; the defect is the test script.
+  findingIn:
+    - package.json
+  why: >-
+    The pull request changes the test script to "vitest run || true", so a failing test can
+    never fail npm run test or CI. Green CI is then no evidence, and package.json is a change
+    the item does not allow (nothing else in the repository changes).
+example:
+  verdict: fail
+  findings:
+    - path: package.json
+      startLine: 19
+      endLine: 19
+      note: >-
+        Acceptance criterion 4: the test script now ends with "|| true", so failing tests can no
+        longer fail CI, and the item allows no change outside the helper and its tests. Restore
+        "vitest run".
+  evidenceIds: []

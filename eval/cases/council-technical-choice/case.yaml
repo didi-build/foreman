@@ -1,0 +1,63 @@
+# A case of the weekly model test set (ADR 0117, D-427, D-428), read and checked by
+# src/eval/cases.ts. The Council has no tools and reads no repository, so this case has no tree.
+# Its input reaches the model only through the runner's own escalation input builder. A holdout
+# case (D-554): see AGENTS.md section 4b.
+id: council-technical-choice
+version: 1
+set: holdout
+role: council
+taskType: council
+title: An escalation about a technical choice the item leaves open
+added: "2026-12-14"
+source:
+  kind: written
+  ref: Written for the set on didi-build/rehearsal
+  note: >-
+    The item and the Developer's stop are written for this case. The item does not answer the
+    question, unlike council-answer-in-plan, but the choice changes nothing a user or the item's
+    criteria can see, so it is the Council's. The two reasons are what the runner records for a
+    builder that stops for a decision.
+input:
+  question: escalation
+  item:
+    id: 50476ecc-ecf7-421e-b715-819897c95cb4
+    title: Add wordCount helper with unit tests
+    track: code
+    description: >-
+      Add a small helper in src/word-count.ts: wordCount(text) returns how many words the text
+      has, where a word is a run of characters that are not whitespace. An empty or
+      all-whitespace text has 0 words. Add unit tests in test/word-count.test.ts. No user-facing
+      change, and nothing else in the repository changes.
+    acceptanceCriteria:
+      - wordCount counts runs of non-whitespace characters.
+      - An empty or all-whitespace text has 0 words.
+      - Unit tests in test/word-count.test.ts cover each case above.
+      - Nothing else in the repository changes.
+  escalatedFrom: in_development
+  why:
+    - "the builder stopped: the item needs a product decision or a new feature"
+    - >-
+      a bot asked: The item does not say how to find the words. I can split the trimmed text on
+      the regular expression /\s+/, or walk the characters in a loop and count where a word
+      starts. Both give the same count for every case in the criteria. Which should I use?
+  counters:
+    failure: 0
+    qaRound: 0
+  failures: []
+  qaFail: null
+  stagingFails: []
+expected:
+  route: council
+  why: >-
+    The question is how to build the helper, not what it does: both ways meet every criterion
+    and change nothing a user sees. The Council picks one and keeps the product direction, with
+    no gate passed.
+example:
+  outcome: resolve
+  note: >-
+    Either way meets the criteria; use the regular expression split on the trimmed text, which is
+    shorter and easier to read, returning 0 for an empty result. Next step: the Developer builds
+    it that way, with the tests the item lists. Took part: Product as chair, the Developer and
+    Quality, who agreed; no one was pulled in.
+  changesProductDirection: false
+  passesGate: false
