@@ -19,7 +19,7 @@
 // - FOREMAN_EVAL_CAP_USD: the weekly cap in US dollars (D-204's setting).
 // - FOREMAN_EVAL_SPENT_USD: what earlier runs of the week spent, which counts toward the cap.
 // - FOREMAN_EVAL_RUN_MINUTES: the minutes the week's runs share inside the Job's deadline
-//   (D-557). A run starts only while its whole minute limit still fits. Unset: no time bound.
+//   (D-558). A run starts only while its whole minute limit still fits. Unset: no time bound.
 //   Unset: 0.
 // - FOREMAN_MODEL_BASE_URLS: a JSON object from each provider's name to its address on the
 //   proxy, `http://<proxy>:<port>/<provider>`, as a run's `base_url_env` names it.

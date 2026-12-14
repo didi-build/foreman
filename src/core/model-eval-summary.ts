@@ -8,7 +8,7 @@
 // a model's line is its correct runs of all its runs that week, and a case with both correct and
 // other outcomes on one model that week is named as unsteady. Weeks are compared by each case's
 // majority on a model: right when more than half its started runs were correct. A skipped run
-// counts only for the week's skipped totals: at the cap, or out of the Job's time (D-557). Outcomes are compared only at the same case version
+// counts only for the week's skipped totals: at the cap, or out of the Job's time (D-558). Outcomes are compared only at the same case version
 // (ADR 0117: editing a case raises its version).
 //
 // The holdout (D-554) is never named by case: its runs count only as totals per model and role,
@@ -44,7 +44,7 @@ export interface ModelEvalWeek {
   runs: number;
   /** Runs skipped at the cap (`cap_reached`). */
   skipped: number;
-  /** Runs skipped because their minute limit no longer fit in the Job's time (D-557). */
+  /** Runs skipped because their minute limit no longer fit in the Job's time (D-558). */
   skippedForTime: number;
   models: ModelEvalModelLine[];
   /** The holdout's totals per model and role (D-554), never a case id. */

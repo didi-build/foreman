@@ -39,6 +39,12 @@
 // no area; the lock's result does not depend on it. The Designer's fix round names it
 // (./task-input.ts).
 //
+// What the lock saw (ADR 0121). `see` takes the same step as `lock` and records the same row, and
+// also hands back, in memory only, what the comment on the pull request shows: each locked screen
+// and render with its finding, and for one that differs the head's checked image and the approved
+// one (read from the same capture commit's bundle, for another size or a missing render too).
+// `lock` reads nothing more than before. ./screen-lock-report.ts posts it.
+//
 // Refusals record nothing and carry fixed text that never quotes a path, a URL or an id: a pull
 // request that changes the screenshot pipeline or whose changed paths are not recorded (D-279,
 // before any bundle is read), a bundle the port cannot read, a manifest that fails the strict
@@ -186,6 +192,41 @@ export type ScreenLockStep =
         | "kill_switch"
         | "dry_run";
     };
+
+/**
+ * One locked screen and render as the lock saw it at the head (ADR 0121). Held in memory for the
+ * comment on the pull request; never recorded.
+ */
+export interface SeenScreen {
+  screen: string;
+  render: string;
+  /** Null when it matches. */
+  difference: LockDifference | null;
+  /** The changed area the record carries, for other pixels. */
+  changedArea: Region | null;
+  /** The head's image, checked against CI's manifest; null when it matches or is not rendered. */
+  head: Raster | null;
+  /**
+   * The approved image from the capture commit's bundle, checked against the baseline's
+   * fingerprint; null when it matches, or when GitHub no longer keeps it or it cannot be read.
+   */
+  approved: Raster | null;
+}
+
+/** What the lock saw at a head it checked: a recorded result, or a refusal with no screens. */
+export interface LockSight {
+  headSha: string;
+  /** The project's repository, `didi-build/<name>`. */
+  repo: string;
+  /** Each locked screen and render in the baseline's order; empty for a refusal. */
+  screens: SeenScreen[];
+}
+
+/** A lock step and, for a recorded result or a refusal, what the lock saw. */
+export interface SeenLockStep {
+  step: ScreenLockStep;
+  sight: LockSight | null;
+}
 
 /** The only store reads the lock's first checks make. */
 export type LockReadOps = Pick<
@@ -351,16 +392,21 @@ export function createScreenLocks(options: ScreenLocksOptions) {
     text: LOCK_REFUSAL_TEXT[reason],
   });
 
-  /** The head's renders of the locked screens compared with the baseline, or why not. */
+  /**
+   * The head's renders of the locked screens compared with the baseline, or why not. With `see`,
+   * also what the comment shows of each render that differs, the approved image read for every
+   * difference; without it, nothing is read that the record does not need.
+   */
   async function check(
     repo: string,
     nodeId: string,
     headSha: string,
     baseline: LockBaseline,
+    see: boolean,
   ): Promise<
     | { refused: LockRefusal }
     | { wait: "bundle_missing" }
-    | { entries: Json[]; pass: boolean }
+    | { entries: Json[]; pass: boolean; seen: SeenScreen[] }
   > {
     // D-279: a bundle from a PR that changes how bundles are made is never read.
     const pipeline = await screenshotPipelineAt(store, nodeId, headSha);
@@ -435,11 +481,14 @@ export function createScreenLocks(options: ScreenLocksOptions) {
         : null;
     };
     const entries: Json[] = [];
+    const seen: SeenScreen[] = [];
     let pass = true;
     for (const [i, locked] of baseline.screens.entries()) {
       const shot: ScreenShot | undefined = found[i]?.[0];
       let difference: LockDifference | null = null;
       let area: Region | null = null;
+      let head: Raster | null = null;
+      let approved: Raster | null = null;
       if (!shot) {
         difference = "not_rendered";
       } else {
@@ -447,16 +496,29 @@ export function createScreenLocks(options: ScreenLocksOptions) {
         if (raster === null) return { refused: "screen_file_changed" };
         if (shot.width !== locked.width || shot.height !== locked.height) {
           difference = "size_differs";
+          head = raster;
         } else if (rasterFingerprint(raster) !== locked.fingerprint) {
           difference = "pixels_differ";
-          const approved = await approvedRaster(locked);
+          head = raster;
+          approved = await approvedRaster(locked);
           area = approved === null ? null : changedAreaOf(approved, raster);
         }
       }
       if (difference !== null) pass = false;
       entries.push(entry(locked, difference, area));
+      if (see && difference !== null && difference !== "pixels_differ") {
+        approved = await approvedRaster(locked);
+      }
+      seen.push({
+        screen: locked.screen,
+        render: locked.render,
+        difference,
+        changedArea: area,
+        head: see ? head : null,
+        approved: see ? approved : null,
+      });
     }
-    return { entries, pass };
+    return { entries, pass, seen };
   }
 
   /** Records the lock on the head in one transaction that reads the switches, item locked. */
@@ -493,6 +555,45 @@ export function createScreenLocks(options: ScreenLocksOptions) {
     });
   }
 
+  /** The lock's step, and with `see` what it saw at a head it recorded or refused. */
+  async function run(nodeId: string, see: boolean): Promise<SeenLockStep> {
+    const at = await first(store, nodeId);
+    if (at.wait !== null) return { step: { nodeId, step: at.wait }, sight: null };
+    const { node, headSha, baseline } = at;
+    const sight = (repo: string, screens: SeenScreen[]): LockSight | null =>
+      see ? { headSha, repo, screens } : null;
+    if (baseline === "invalid") {
+      const step = refuse(nodeId, "baseline_invalid");
+      const project = see ? await store.getProject(node.projectId) : null;
+      return { step, sight: project ? sight(project.repo, []) : null };
+    }
+    const project = await store.getProject(node.projectId);
+    if (!project) return { step: { nodeId, step: "no_item" }, sight: null };
+    const checked = await check(project.repo, nodeId, headSha, baseline, see);
+    if ("refused" in checked) {
+      return { step: refuse(nodeId, checked.refused), sight: sight(project.repo, []) };
+    }
+    if ("wait" in checked) return { step: { nodeId, step: checked.wait }, sight: null };
+    const outcome = checked.pass ? "match" : "differs";
+    const step = await record(
+      nodeId,
+      headSha,
+      {
+        method: PIXEL_EXACT,
+        pass: checked.pass,
+        outcome,
+        option: baseline.option,
+        optionCommitSha: baseline.captureCommitSha,
+        components: checked.entries,
+      },
+      outcome,
+    );
+    return {
+      step,
+      sight: step.step === "recorded" ? sight(project.repo, checked.seen) : null,
+    };
+  }
+
   return {
     locking,
 
@@ -516,29 +617,15 @@ export function createScreenLocks(options: ScreenLocksOptions) {
      * not. Repeating it for the same head writes nothing more.
      */
     async lock(nodeId: string): Promise<ScreenLockStep> {
-      const at = await first(store, nodeId);
-      if (at.wait !== null) return { nodeId, step: at.wait };
-      const { node, headSha, baseline } = at;
-      if (baseline === "invalid") return refuse(nodeId, "baseline_invalid");
-      const project = await store.getProject(node.projectId);
-      if (!project) return { nodeId, step: "no_item" };
-      const checked = await check(project.repo, nodeId, headSha, baseline);
-      if ("refused" in checked) return refuse(nodeId, checked.refused);
-      if ("wait" in checked) return { nodeId, step: checked.wait };
-      const outcome = checked.pass ? "match" : "differs";
-      return record(
-        nodeId,
-        headSha,
-        {
-          method: PIXEL_EXACT,
-          pass: checked.pass,
-          outcome,
-          option: baseline.option,
-          optionCommitSha: baseline.captureCommitSha,
-          components: checked.entries,
-        },
-        outcome,
-      );
+      return (await run(nodeId, false)).step;
+    },
+
+    /**
+     * The same step and record as `lock`, and for a head it recorded or refused, what it saw
+     * there for the comment on the pull request (ADR 0121). Never part of the record.
+     */
+    see(nodeId: string): Promise<SeenLockStep> {
+      return run(nodeId, true);
     },
   };
 }

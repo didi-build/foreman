@@ -773,6 +773,7 @@ describe("the GitHub Apps' tokens from the flow environment (unit: flow layer, D
       "qaReport",
       "repositoryCreation",
       "runner",
+      "screenLockImages",
       "settingsWrite",
       "workflowStart",
     ]);
@@ -850,6 +851,29 @@ describe("the GitHub Apps' tokens from the flow environment (unit: flow layer, D
     const refused = appTokens();
     await expect(refused.tokens.merge.mint("octo-org/x")).rejects.toThrow(
       "The runner App's merge token is only for a repository of didi-build",
+    );
+    expect([refused.secretsRead, refused.posts]).toEqual([[], []]);
+  });
+
+  it("the screen lock's image token asks the runner App for contents write on the one repository, and refuses one outside didi-build (D-557)", async () => {
+    const f = appTokens();
+    expect(await f.tokens.screenLockImages.mint("didi-build/garden-notes")).toBe(
+      "fake-token-1-not-real",
+    );
+    expect(f.posts.map((p) => [p.path, JSON.stringify(p.body)])).toEqual([
+      [
+        "/app/installations/4242/access_tokens",
+        '{"repositories":["garden-notes"],"permissions":{"contents":"write"}}',
+      ],
+    ]);
+    expect(readJwt(f.posts[0]!.token).verifiedBy(KEYS.runner.publicKey)).toBe(true);
+    expect(f.secretsRead).toEqual([SECRET_PATHS.runnerAppPrivateKey]);
+    expect(f.gets).toEqual([]);
+    const refused = appTokens();
+    await expect(
+      refused.tokens.screenLockImages.mint("octo-org/garden-notes"),
+    ).rejects.toThrow(
+      "The runner App's screen lock image token is only for a repository of didi-build",
     );
     expect([refused.secretsRead, refused.posts]).toEqual([[], []]);
   });
