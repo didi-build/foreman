@@ -12,6 +12,7 @@ import { run as setProjectSecret } from "../../flows/set-project-secret.ts";
 import {
   unbuiltStagingDeployCredentials,
   windmillD1Credentials,
+  windmillR2Credentials,
 } from "../../flows/lib/compose.ts";
 import { windmillShortLivedVariables } from "../../flows/lib/windmill.ts";
 import {
@@ -37,6 +38,13 @@ const INPUT = {
 const noD1Credentials = windmillD1Credentials({
   secret: async (path) => {
     throw new Error(`the form read ${path}`);
+  },
+});
+
+/** The R2 token's port with nothing stored: only a setup with object storage reads it (ADR 0122). */
+const noR2Credentials = windmillR2Credentials({
+  secret: async (path) => {
+    throw new Error(`read ${path}`);
   },
 });
 
@@ -139,6 +147,7 @@ describe("Didi's Set project secret flow (flow, ADR 0118 appendix D, O-163)", ()
             }),
           },
           d1Credentials: noD1Credentials,
+          r2Credentials: noR2Credentials,
           http: cloudflare.http,
         }),
       },
@@ -207,6 +216,7 @@ describe("Didi's Set project secret flow (flow, ADR 0118 appendix D, O-163)", ()
         cloudflare: createCloudflareStagingTarget({
           credentials: unbuiltStagingDeployCredentials(),
           d1Credentials: noD1Credentials,
+          r2Credentials: noR2Credentials,
           http: cloudflare.http,
         }),
       },

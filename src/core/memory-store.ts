@@ -600,7 +600,8 @@ function ops(state: State): StoreOps {
       if (!state.projects.has(record.projectId)) {
         throw new Error("project_secret_names.project_id must name a project");
       }
-      // The schema's check (migration 0030): the form's name rule, never DB or ASSETS.
+      // The form's name rule: the schema's check (migration 0030) refuses DB and ASSETS, and the
+      // form also refuses BUCKET (ADR 0122).
       if (!isProductSecretName(record.name)) {
         throw new Error("project_secret_names.name must be a product secret's name");
       }

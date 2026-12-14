@@ -853,6 +853,17 @@ Foreman is built through its own pipeline with the cluster target (D-441, ADR 01
 
 Record each result with the date in O-166.
 
+## 21. The R2 token, for projects with object storage (ADR 0122)
+
+A project that asks for object storage gets an R2 bucket `<slug>-staging`, bound to its Worker as `BUCKET` on every staging deploy. Foreman makes the bucket during the project's setup with its own token. A project that does not ask never reads it.
+
+1. **Create the token** (new-credentials gate). In Cloudflare, Manage account, Account API tokens, Create token, Custom token: name it `foreman-r2`, give it one permission, Account, Workers R2 Storage, Edit, on the Foreman account only, with no IP filter or end date. Cloudflare gives this permission per account, so it can reach every bucket, Foreman's state bucket included; Foreman's code can only read one bucket by a name ending in `-staging` and create one, and nothing else (`R2_ALLOWED_CALLS`).
+2. **Store it** in Windmill as a secret variable at `f/foreman/platform/cloudflare/r2-token`, beside the D1 token.
+3. **Approve the Windmill deploy** of the slice that reads it, as for any change to the flows.
+4. **Check it on the first project that asks.** The setup's result says `bucket: created`, and the Worker answers with `env.BUCKET` at `<slug>.didi.build/api` once the product uses it. Until the opt-in box is on the New project form (ADR 0122 slice 3), no project asks.
+
+Record the result with the date in D-563.
+
 ## Verification
 
 Run the remaining checks in ADR 0106 "How success is judged" on the real cluster, and record their output and date in the M3.2 PR. Never paste a secret value, `plan.json` or `state.json`.

@@ -35,6 +35,7 @@ import {
   compose,
   unbuiltStagingDeployCredentials,
   windmillD1Credentials,
+  windmillR2Credentials,
   windmillGitHubAppTokens,
   windmillStagingDeployCredentials,
   type RunToStart,
@@ -504,6 +505,24 @@ describe("flow composition (unit: flow layer, build plan M3.1)", () => {
       SECRET_PATHS.d1Token,
     ]);
     expect(SECRET_PATHS.d1Token).toBe("platform/cloudflare/d1-token");
+  });
+
+  it("reads the R2 token and the account id by path, each time, trimmed (ADR 0122)", async () => {
+    const read: string[] = [];
+    const credentials = windmillR2Credentials({
+      async secret(path) {
+        read.push(path);
+        return path === SECRET_PATHS.cloudflareAccountId
+          ? `${"0".repeat(32)}\n`
+          : " fake-r2-token-for-tests-only-0123456789\n";
+      },
+    });
+    expect(await credentials.read()).toEqual({
+      accountId: "0".repeat(32),
+      token: "fake-r2-token-for-tests-only-0123456789",
+    });
+    expect(read).toEqual([SECRET_PATHS.cloudflareAccountId, SECRET_PATHS.r2Token]);
+    expect(SECRET_PATHS.r2Token).toBe("platform/cloudflare/r2-token");
   });
 
   it("reads the staging deploy token and account id by path once Didi stores them (O-116)", async () => {

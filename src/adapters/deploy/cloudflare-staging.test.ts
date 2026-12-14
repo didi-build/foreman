@@ -142,6 +142,7 @@ async function deploy(
   options: {
     archive?: Uint8Array;
     creds?: ReturnType<typeof credentials>;
+    project?: Project;
     beforeWorkerUpload?: (worker: WorkerDeploy) => Promise<StagingRefusal | null>;
   } = {},
 ) {
@@ -149,10 +150,11 @@ async function deploy(
   const target = createCloudflareStagingTarget({
     credentials: options.creds ?? credentials(),
     d1Credentials,
+    r2Credentials: { read: () => Promise.reject(new Error("no R2 token here")) },
     http: cloudflare.http,
   });
   const result = await target.deploy({
-    project: PROJECT,
+    project: options.project ?? PROJECT,
     commitSha: COMMIT,
     archive: options.archive ?? ARCHIVE,
     ...(options.beforeWorkerUpload
@@ -521,6 +523,63 @@ describe("Cloudflare's direct upload of the staging site (unit, fake HTTP, O-116
     expect(d1Reads).toBe(0);
   });
 
+  it("binds the project's bucket by name on every upload with a Worker, for a project with object storage (ADR 0122)", async () => {
+    const answers = () => [
+      ok({ jwt: SESSION_JWT, buckets: [[HASHES.index, HASHES.marker]] }),
+      ok({ jwt: DONE_JWT }, 201),
+      ok({ id: "rehearsal-staging" }),
+    ];
+    const withStorage = { ...PROJECT, objectStorage: true } as Project;
+    const { result, sent } = await deploy(answers(), {
+      archive: WORKER_ARCHIVE,
+      project: withStorage,
+    });
+    expect(result).toMatchObject({ outcome: "deployed" });
+    // Still the same three calls with the staging token: no R2 call and no R2 token at a deploy.
+    expect(sent.map((r) => [r.method, r.path, r.bearer])).toEqual([
+      ["POST", SESSION_PATH, TOKEN],
+      ["POST", UPLOAD_PATH, SESSION_JWT],
+      ["PUT", STRICT_WORKER_PATH, TOKEN],
+    ]);
+    const metadata = JSON.parse((sent[2]?.form?.[0] as { value: string }).value);
+    expect(metadata.bindings).toEqual([
+      { type: "inherit", name: "DB" },
+      { type: "r2_bucket", name: "BUCKET", bucket_name: "rehearsal-staging" },
+    ]);
+    // A project without it, or with it false, sends exactly DB, as before.
+    for (const project of [PROJECT, { ...PROJECT, objectStorage: false } as Project]) {
+      const plain = await deploy(answers(), { archive: WORKER_ARCHIVE, project });
+      const bindings = JSON.parse(
+        (plain.sent[2]?.form?.[0] as { value: string }).value,
+      ).bindings;
+      expect(bindings).toEqual([{ type: "inherit", name: "DB" }]);
+    }
+    // A build in the old layout (assets only) sends no binding, storage or not.
+    const assetsOnly = await deploy(
+      [
+        ok({
+          jwt: SESSION_JWT,
+          buckets: [[HASHES.index, HASHES.script], [HASHES.marker]],
+        }),
+        ok({}),
+        ok({ jwt: DONE_JWT }, 201),
+        ok({ id: "rehearsal-staging" }),
+      ],
+      { project: withStorage },
+    );
+    expect(assetsOnly.result).toMatchObject({ outcome: "deployed" });
+    expect(JSON.stringify(assetsOnly.sent)).not.toContain("r2_bucket");
+  });
+
+  it("refuses a project with object storage whose slug makes no bucket name, sending nothing (ADR 0122)", async () => {
+    const { result, sent } = await deploy([], {
+      archive: WORKER_ARCHIVE,
+      project: { ...PROJECT, slug: "a--b", objectStorage: true } as Project,
+    });
+    expect(result).toMatchObject({ outcome: "refused", reason: "bad_project" });
+    expect(sent).toHaveLength(0);
+  });
+
   it("sends a build with a Worker and no migration file byte for byte as before slice 8, with no D1 credential read (pinned before O-165)", async () => {
     // Form-trial's builds carry a Worker and no migration, so they must deploy exactly as before
     // ADR 0118 slice 8: every request, its order, its fields and their values, serialized. An
@@ -777,6 +836,7 @@ describe("the staging Worker's name (unit: repo guard, O-112, O-116)", () => {
     const target = createCloudflareStagingTarget({
       credentials: credentials(),
       d1Credentials,
+      r2Credentials: { read: () => Promise.reject(new Error("no R2 token here")) },
       http: cloudflare.http,
     });
     expect(

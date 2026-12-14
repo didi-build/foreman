@@ -142,6 +142,30 @@
 //    reference's field; Wrangler 4.160.0 still sends the deprecated `id`), so the route has a
 //    Worker to invoke (O-140) and the template's first deploy can inherit `DB`.
 //
+// A project's R2 bucket (ADR 0122, D-563), only for a project that asked for object storage: the
+// setup's request says `objectStorage`, and a deploy reads it from the project's row. A project
+// without it makes no R2 call and sends exactly the requests above.
+// - In `setUp`, between steps 1 and 2, with the R2 token (Workers R2 Storage: Edit only): `GET
+//   /accounts/{account_id}/r2/buckets/<slug>-staging`, which answers the bucket, or 404 when there
+//   is none; then only when there is none `POST /accounts/{account_id}/r2/buckets` with
+//   `{"name": "<slug>-staging", "locationHint": "enam"}` (the database's hint, D-447). Answers
+//   `found`, `created` or, in a dry run, `would_create`. The placeholder then also carries
+//   `{"type": "r2_bucket", "name": "BUCKET", "bucket_name": "<slug>-staging"}`.
+// - In `deploy`, an upload with a module also sends that binding. An R2 binding names the bucket,
+//   not an id, so nothing is inherited or kept: every deploy binds it again, and a project whose
+//   row gains object storage later gets it on its next deploy. A bucket that does not exist makes
+//   Cloudflare refuse the upload; its error code is not yet seen on a real upload, so it is the
+//   plain `cloudflare_refused` with the call, the status and the codes until a first run names it.
+// The R2 token has its own allow-list, `R2_ALLOWED_CALLS`: the one get and the one create, on a
+// name ending in `-staging` only, so it cannot list, empty or delete any bucket, Foreman's state
+// bucket included (ADR 0110). Binding a bucket on upload needs no R2 right: the staging deploy
+// token is not widened. Read 2026-12-14 through Cloudflare's documentation search: the R2
+// "Bindings" pages (`r2_buckets` with `binding` and `bucket_name`), "Data location" (location
+// hints), the R2 token permission groups ("Workers R2 Storage Write", per account) and the API's
+// "Create bucket" example. Not yet seen on a real call: the upload metadata's `r2_bucket` type and
+// `bucket_name` field as the API takes them, the get's 404 and the create's `locationHint`. The
+// first project that asks for storage shows them (ADR 0122, How success is judged).
+//
 // Product secrets (`putSecret` and `listSecretNames`, ADR 0118 appendix D, D-440, O-160), with the
 // staging deploy token, on `<slug>-staging` only: the allow-list admits the secrets path for a
 // name ending in `-staging` and no other, and the name comes from the slug, never from the
@@ -163,7 +187,8 @@
 // failing (429 or 5xx), not answering, or answering in a shape the docs do not give. A refusal by
 // Cloudflare also names the call it came from (`upload_session`, `asset_upload`, `worker_upload`,
 // from O-160 `worker_list`, `secret_put`, `secret_list`, `database_list` and `database_create`,
-// and from O-165 `migrations_table`, `migrations_list` and `migration_apply`), the HTTP status and
+// from O-165 `migrations_table`, `migrations_list` and `migration_apply`, and from ADR 0122
+// `bucket_get` and `bucket_create`), the HTTP status and
 // Cloudflare's numeric error codes (`errors[].code`), so a refusal can be told apart without
 // guessing (O-139). Cloudflare's own error messages are never kept, logged or returned, since they
 // can name ids, SQL or rows. The tokens, the JWTs, the database id, a secret's value, a
@@ -175,6 +200,7 @@ import {
   PRODUCT_SECRET_VALUE_MAX_BYTES,
   isProductSecretName,
   isProductSecretValue,
+  type BucketStep,
   type DatabaseStep,
   type DeployTarget,
   type ProjectSetUp,
@@ -230,9 +256,25 @@ export const STAGING_RUN_WORKER_FIRST: readonly string[] = ["/api/*"];
 /** The project's database binding, the one binding Foreman sets (ADR 0118 appendix E, O-160). */
 export const DATABASE_BINDING_NAME = "DB";
 
-/** What an upload with code binds: `DB` carried over, or by id on the placeholder only (O-160). */
+/** The project's bucket binding, for a project with object storage (ADR 0122). */
+export const BUCKET_BINDING_NAME = "BUCKET";
+
+/**
+ * What an upload with code binds: `DB` carried over, or by id on the placeholder only (O-160);
+ * and for a project with object storage its bucket, by name (ADR 0122).
+ */
 export type WorkerBinding =
-  { type: "inherit"; name: string } | { type: "d1"; name: string; database_id: string };
+  | { type: "inherit"; name: string }
+  | { type: "d1"; name: string; database_id: string }
+  | { type: "r2_bucket"; name: string; bucket_name: string };
+
+/** The bucket binding for a project's staging bucket, named as its Worker (ADR 0122). */
+export function bucketBinding(bucket: string): WorkerBinding {
+  return { type: "r2_bucket", name: BUCKET_BINDING_NAME, bucket_name: bucket };
+}
+
+/** Where a project's staging bucket is made: Eastern North America, as its database (D-447). */
+export const STAGING_BUCKET_LOCATION = "enam";
 
 /** Every upload of a build with a Worker inherits the database binding strictly (O-160). */
 export const INHERITED_DATABASE_BINDING: WorkerBinding = {
@@ -323,6 +365,14 @@ export function stagingDatabaseName(slug: string): string | null {
   return isProjectEntrySlug(slug) ? stagingWorkerName(slug) : null;
 }
 
+/**
+ * The project's staging R2 bucket (ADR 0122), named as its database and Worker. The slug rule (at
+ * most 47 characters) keeps it within R2's 3 to 63 lowercase letters, digits and hyphens.
+ */
+export function stagingBucketName(slug: string): string | null {
+  return stagingDatabaseName(slug);
+}
+
 /** A Cloudflare credential: the account and one API token. */
 export interface CloudflareCredentials {
   /** The account the staging Workers live in, 32 hex characters (an id, kept as a secret, D-361). */
@@ -344,6 +394,15 @@ export interface StagingDeployCredentials {
  * carries migrations.
  */
 export interface D1Credentials {
+  read(): Promise<CloudflareCredentials>;
+}
+
+/**
+ * The R2 credential (ADR 0122): one account-owned token with Workers R2 Storage: Edit only, for
+ * the projects' staging buckets. Read only by `setUp`, and only for a project that asked for
+ * object storage.
+ */
+export interface R2Credentials {
   read(): Promise<CloudflareCredentials>;
 }
 
@@ -434,6 +493,19 @@ export const D1_ALLOWED_CALLS: readonly AllowedCall[] = [
 ];
 
 /**
+ * The only requests this adapter can send with the R2 token (ADR 0122): a staging bucket read by
+ * its name, and a bucket made. No list, object, lifecycle, delete or other R2 call, and no name
+ * that does not end in `-staging`.
+ */
+export const R2_ALLOWED_CALLS: readonly AllowedCall[] = [
+  {
+    method: "GET",
+    path: /^\/accounts\/[0-9a-f]{32}\/r2\/buckets\/[a-z0-9][a-z0-9-]{0,54}-staging$/,
+  },
+  { method: "POST", path: /^\/accounts\/[0-9a-f]{32}\/r2\/buckets$/ },
+];
+
+/**
  * Throws unless the request is one of the allow-list's calls (the staging deploy token's unless
  * another is given), by method and path. Checked before every send, so no code path can reach a
  * route, a custom domain, a zone or DNS, or use a token for another's calls.
@@ -485,6 +557,10 @@ export const SETUP_REFUSALS = {
   database_credential_malformed: CLOUDFLARE_REFUSALS.database_credential_malformed,
   database_credential_refused: CLOUDFLARE_REFUSALS.database_credential_refused,
   database_ambiguous: CLOUDFLARE_REFUSALS.database_ambiguous,
+  // The bucket (ADR 0122), with the R2 token.
+  bucket_credential_unavailable: "the R2 credential is not available",
+  bucket_credential_malformed: "the R2 credential is not in the expected shape",
+  bucket_credential_refused: "Cloudflare refused the R2 credential",
   cloudflare_refused: "Cloudflare refused a step of the project's setup",
   cloudflare_unavailable:
     "Cloudflare failed or limited a step of the project's setup; running it again tries again",
@@ -497,7 +573,7 @@ export const SETUP_REFUSALS = {
 export const SECRET_REFUSALS = {
   bad_project: CLOUDFLARE_REFUSALS.bad_project,
   bad_secret_name:
-    "the secret's name is not 1 to 64 uppercase letters, digits or underscores starting with a letter, or it is DB or ASSETS",
+    "the secret's name is not 1 to 64 uppercase letters, digits or underscores starting with a letter, or it is DB, ASSETS or BUCKET",
   bad_secret_value: "the secret's value is empty or larger than 5 KiB",
   credential_unavailable: CLOUDFLARE_REFUSALS.credential_unavailable,
   credential_malformed: CLOUDFLARE_REFUSALS.credential_malformed,
@@ -530,7 +606,9 @@ export type CloudflareCall =
   | "database_create"
   | "migrations_table"
   | "migrations_list"
-  | "migration_apply";
+  | "migration_apply"
+  | "bucket_get"
+  | "bucket_create";
 
 /** The most of Cloudflare's numeric error codes a refusal keeps. */
 const MAX_ERROR_CODES = 5;
@@ -644,6 +722,9 @@ const DATABASE_CALLS: readonly CloudflareCall[] = [
   "migration_apply",
 ];
 
+/** The calls made with the R2 token, whose 401 or 403 is that token's refusal. */
+const BUCKET_CALLS: readonly CloudflareCall[] = ["bucket_get", "bucket_create"];
+
 /** The answer's `result`, when Cloudflare says it succeeded; a refusal naming the call otherwise. */
 function resultOf(
   call: CloudflareCall,
@@ -661,7 +742,9 @@ function resultOf(
     throw new Refused(
       DATABASE_CALLS.includes(call)
         ? "database_credential_refused"
-        : "credential_refused",
+        : BUCKET_CALLS.includes(call)
+          ? "bucket_credential_refused"
+          : "credential_refused",
       detail,
     );
   }
@@ -727,13 +810,16 @@ export interface CloudflareStagingTargetOptions {
   credentials: StagingDeployCredentials;
   /** The D1 token, read only by `setUp` (D-445, O-160). */
   d1Credentials: D1Credentials;
+  /** The R2 token, read only by `setUp` for a project with object storage (ADR 0122). */
+  r2Credentials: R2Credentials;
   http: CloudflareHttp;
 }
 
 /**
  * The Worker upload's metadata: today's assets-only shape without code, or the module's shape
  * with it (see the header). Bindings never come from the build: only those given here, `DB`
- * inherited on a deploy or bound by id on the placeholder (O-160).
+ * inherited on a deploy or bound by id on the placeholder (O-160), and the bucket by name for a
+ * project with object storage (ADR 0122).
  */
 export function workerMetadata(
   completion: string,
@@ -786,6 +872,7 @@ function placeholderBuild(
 export function createCloudflareStagingTarget({
   credentials,
   d1Credentials,
+  r2Credentials,
   http,
 }: CloudflareStagingTargetOptions): DeployTarget {
   /** Sends one request after checking it is one of the allow-list's calls. */
@@ -807,25 +894,29 @@ export function createCloudflareStagingTarget({
   /** With the D1 token. */
   const sendD1 = (call: CloudflareCall, request: CloudflareRequest) =>
     sendWith(D1_ALLOWED_CALLS, call, request);
+  /** With the R2 token. */
+  const sendR2 = (call: CloudflareCall, request: CloudflareRequest) =>
+    sendWith(R2_ALLOWED_CALLS, call, request);
+
+  const CREDENTIAL_REFUSALS = {
+    staging: ["credential_unavailable", "credential_malformed"],
+    database: ["database_credential_unavailable", "database_credential_malformed"],
+    bucket: ["bucket_credential_unavailable", "bucket_credential_malformed"],
+  } as const satisfies Record<string, readonly [Reason, Reason]>;
 
   async function readCredentials(
-    port: StagingDeployCredentials | D1Credentials,
-    which: "staging" | "database",
+    port: StagingDeployCredentials | D1Credentials | R2Credentials,
+    which: keyof typeof CREDENTIAL_REFUSALS,
   ): Promise<CloudflareCredentials> {
+    const [unavailable, malformed] = CREDENTIAL_REFUSALS[which];
     let read: CloudflareCredentials;
     try {
       read = await port.read();
     } catch {
-      throw new Refused(
-        which === "staging"
-          ? "credential_unavailable"
-          : "database_credential_unavailable",
-      );
+      throw new Refused(unavailable);
     }
     if (!ACCOUNT_ID.test(read.accountId) || !API_TOKEN.test(read.token)) {
-      throw new Refused(
-        which === "staging" ? "credential_malformed" : "database_credential_malformed",
-      );
+      throw new Refused(malformed);
     }
     return read;
   }
@@ -1022,6 +1113,48 @@ export function createCloudflareStagingTarget({
   }
 
   /**
+   * The setup's bucket step (ADR 0122): the bucket by its name, made with the location hint only
+   * when Cloudflare has none of that name (see the header). Its name is all that is ever kept.
+   */
+  async function findOrCreateBucket(
+    name: string,
+    dryRun: boolean,
+  ): Promise<BucketStep> {
+    const { accountId, token } = await readCredentials(r2Credentials, "bucket");
+    const account = `/accounts/${accountId}`;
+    const getAnswer = await sendR2("bucket_get", {
+      method: "GET",
+      path: `${account}/r2/buckets/${name}`,
+      bearer: token,
+    });
+    if (getAnswer.status !== 404) {
+      const found = resultOf("bucket_get", getAnswer, [200]);
+      if (!isRecord(found) || found.name !== name) {
+        throw new Refused("unexpected_answer", {
+          call: "bucket_get",
+          status: getAnswer.status,
+        });
+      }
+      return "found";
+    }
+    if (dryRun) return "would_create";
+    const createAnswer = await sendR2("bucket_create", {
+      method: "POST",
+      path: `${account}/r2/buckets`,
+      bearer: token,
+      json: { name, locationHint: STAGING_BUCKET_LOCATION },
+    });
+    const created = resultOf("bucket_create", createAnswer, [200, 201]);
+    if (!isRecord(created) || created.name !== name) {
+      throw new Refused("unexpected_answer", {
+        call: "bucket_create",
+        status: createAnswer.status,
+      });
+    }
+    return "created";
+  }
+
+  /**
    * The build's migrations on the project's staging database, before the upload (see the header):
    * the files the database has not recorded, in name order, each with its record, stopping at the
    * first that fails. Answers the names applied, in order.
@@ -1198,14 +1331,31 @@ export function createCloudflareStagingTarget({
           return deployRefusal(error);
         }
       }
+      // A build with a Worker carries the project's database over (O-160), and binds its bucket
+      // when the project has object storage (ADR 0122); one without a Worker, no binding.
+      const bindings: WorkerBinding[] = [];
+      if (set.worker) {
+        bindings.push(INHERITED_DATABASE_BINDING);
+        if (project.objectStorage === true) {
+          const bucket = stagingBucketName(project.slug);
+          if (bucket === null) {
+            return {
+              outcome: "refused",
+              cause: "infrastructure",
+              reason: "bad_project",
+              text: CLOUDFLARE_REFUSALS.bad_project,
+            };
+          }
+          bindings.push(bucketBinding(bucket));
+        }
+      }
       try {
-        // A build with a Worker carries the project's database over (O-160); one without, none.
         await upload(
           await readCredentials(credentials, "staging"),
           worker,
           set.files,
           set.worker,
-          set.worker ? [INHERITED_DATABASE_BINDING] : [],
+          bindings,
         );
       } catch (error) {
         return deployRefusal(error);
@@ -1223,6 +1373,7 @@ export function createCloudflareStagingTarget({
       displayName,
       purpose,
       dryRun = false,
+      objectStorage = false,
     }: ProjectSetUpRequest): Promise<ProjectSetUp> {
       const name = stagingDatabaseName(slug);
       if (name === null) return checkRefusal("bad_project");
@@ -1235,28 +1386,43 @@ export function createCloudflareStagingTarget({
       } catch (error) {
         return { ...refusalOf(SETUP_REFUSALS, error), step: "database" };
       }
+      // The bucket has the database's name too, and only a project with storage has one.
+      let bucket: BucketStep | undefined;
+      if (objectStorage) {
+        try {
+          bucket = await findOrCreateBucket(name, dryRun);
+        } catch (error) {
+          return {
+            ...refusalOf(SETUP_REFUSALS, error),
+            step: "bucket",
+            database: database.step,
+          };
+        }
+      }
+      const steps = { database: database.step, ...(bucket ? { bucket } : {}) };
       const outcome = dryRun ? "dry_run" : "set_up";
       try {
         // The Worker has the database's name, `<slug>-staging`.
         const staging = await readCredentials(credentials, "staging");
         if (await workerExists(staging, name)) {
-          return { outcome, database: database.step, placeholder: "kept" };
+          return { outcome, ...steps, placeholder: "kept" };
         }
         if (dryRun || database.id === null) {
-          return { outcome, database: database.step, placeholder: "would_upload" };
+          return { outcome, ...steps, placeholder: "would_upload" };
         }
         const { files, code } = placeholderBuild(displayName, purpose);
         await upload(staging, name, files, code, [
           { type: "d1", name: DATABASE_BINDING_NAME, database_id: database.id },
+          ...(bucket ? [bucketBinding(name)] : []),
         ]);
       } catch (error) {
         return {
           ...refusalOf(SETUP_REFUSALS, error),
           step: "placeholder",
-          database: database.step,
+          ...steps,
         };
       }
-      return { outcome, database: database.step, placeholder: "uploaded" };
+      return { outcome, ...steps, placeholder: "uploaded" };
     },
 
     async putSecret(slug: string, name: string, value: string): Promise<SecretPut> {

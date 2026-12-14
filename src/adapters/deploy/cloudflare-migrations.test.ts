@@ -194,6 +194,7 @@ async function deploy(
         return (options.d1?.() ?? { accountId: ACCOUNT, token: D1_TOKEN }) as never;
       },
     },
+    r2Credentials: { read: () => Promise.reject(new Error("no R2 token here")) },
     http: {
       send: async (request) => {
         log.push(request.path.includes("/d1/") ? "d1" : "upload");

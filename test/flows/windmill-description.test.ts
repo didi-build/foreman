@@ -210,7 +210,7 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
     }
   });
 
-  it("gives a Windmill path, in the flows' folder, only to the three values the runner-token job writes, the three Didi stores for the database login and the staging deploy, the D1 token, and the GitHub Apps' keys and ids (D-352, D-368, D-370, D-445, O-110, O-116, O-125, O-160)", () => {
+  it("gives a Windmill path, in the flows' folder, only to the three values the runner-token job writes, the three Didi stores for the database login and the staging deploy, the D1 and R2 tokens, and the GitHub Apps' keys and ids (D-352, D-368, D-370, D-445, O-110, O-116, O-125, O-160, ADR 0122)", () => {
     const withPath = [
       ...description.resources.secrets.map((s) => [s.path, s.windmill_path]),
       ...description.resources.values.map((v) => [v.name, v.windmill_path]),
@@ -223,6 +223,7 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
       [SECRET_PATHS.stagingDeployToken]: `f/foreman/${SECRET_PATHS.stagingDeployToken}`,
       [SECRET_PATHS.cloudflareAccountId]: `f/foreman/${SECRET_PATHS.cloudflareAccountId}`,
       [SECRET_PATHS.d1Token]: `f/foreman/${SECRET_PATHS.d1Token}`,
+      [SECRET_PATHS.r2Token]: `f/foreman/${SECRET_PATHS.r2Token}`,
       ...Object.fromEntries(
         [
           SECRET_PATHS.runnerAppPrivateKey,
@@ -239,6 +240,18 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
         ].map((path) => [path, `f/foreman/${path}`]),
       ),
     });
+  });
+
+  it("names the R2 token's one permission, that only a setup with object storage reads it, and its Windmill path (ADR 0122)", () => {
+    const token = description.resources.secrets.find(
+      (s) => s.path === SECRET_PATHS.r2Token,
+    ) as { holds?: string; written_by?: string; windmill_path?: string } | undefined;
+    expect(SECRET_PATHS.r2Token).toBe("platform/cloudflare/r2-token");
+    expect(token?.windmill_path).toBe("f/foreman/platform/cloudflare/r2-token");
+    expect(token?.holds).toMatch(
+      /Workers R2 Storage Edit only, read only to set up the staging bucket of a project that asks for object storage/,
+    );
+    expect(token?.written_by).toMatch(/Didi, by hand \(ADR 0122\)/);
   });
 
   it("names the D1 token's one permission, that only a project's setup and a deploy's migrations read it, and its Windmill path (D-445, O-160, O-165)", () => {

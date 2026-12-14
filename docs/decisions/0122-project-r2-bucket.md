@@ -1,6 +1,6 @@
 # 0122. An R2 bucket for projects that ask for one
 
-- **Status:** proposed on 2026-12-14 (D-563). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
+- **Status:** proposed on 2026-12-14 (D-563). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it (merged 2026-12-14). Each slice of the build plan is its own pull request. Slice 2, setup and deploy, is built (O-185).
 - **Date:** 2026-12-14
 - **Related:** D-165, D-174, D-435, D-439, D-440, D-445, D-447, O-160, O-161, O-165, [ADR 0118](./0118-one-approval-projects.md) appendices C, D, F and G
 
@@ -35,7 +35,7 @@ Didi chose opt-in (2026-12-14) over a bucket for every project. Most projects do
 3. **One binding name, `BUCKET`.** Fixed, like `DB`. It joins `RESERVED_BINDING_NAMES` (`src/core/deploy-target.ts`) for every project, so no product secret can take the name, whether or not storage is on.
 4. **Bound by name, not inherited.** Unlike D1, an R2 binding names the bucket, not a secret id: `{"type": "r2_bucket", "name": "BUCKET", "bucket_name": "<slug>-staging"}`. So each upload for a project with storage sends it directly. Nothing has to be carried over, and nothing is kept that is not already known from the slug.
 5. **Setup finds before it makes.** In `setUp`, after the database step and before the placeholder: if the request asks for storage, `GET /accounts/{a}/r2/buckets/<slug>-staging`; if not found, `POST /accounts/{a}/r2/buckets` with `{"name", "locationHint": "enam"}`. Answers `found`, `created` or `would_create`, like the database. A request without storage makes no R2 call.
-6. **Deploys.** For a project row with `objectStorage`, every upload with a Worker module adds the binding from point 4. A build in the old layout (assets only) sends no binding, as today. If Cloudflare refuses the upload because the bucket is missing, the deploy is refused as `bucket_missing`, an infrastructure refusal, like `database_binding_missing`.
+6. **Deploys.** For a project row with `objectStorage`, every upload with a Worker module adds the binding from point 4. A build in the old layout (assets only) sends no binding, as today. If Cloudflare refuses the upload because the bucket is missing, the deploy is refused as an infrastructure refusal. Slice 2 keeps it the plain `cloudflare_refused` with Cloudflare's codes until a first real run shows which code means a missing bucket (O-185).
 7. **A third allow-list and credential.** `R2_ALLOWED_CALLS` admits exactly the two bucket calls above, for names ending in `-staging`. They use a new R2 token, read by path like the D1 token. The staging deploy token is not widened: binding a bucket on upload needs only Workers Scripts Write.
 8. **The template is a later slice.** Launchpad's `wrangler.jsonc` stays as it is. A project that ticks the box adds the `r2_buckets` entry for local runs itself, or a later Launchpad slice adds it behind `init-project`. Foreman never takes bindings from the build (ADR 0118 appendix G), so production behaviour does not depend on it.
 
