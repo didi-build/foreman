@@ -203,7 +203,7 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
       row(c.id, "qa-b", PRO, "skipped", { costUsd: 0 }),
       row(a.id, "qa-a", KIMI, "unusable"),
       row(b.id, "qa-a", KIMI, "wrong"),
-      // Out of the Job's time (D-558): counted apart from the cap's skips, never as a run.
+      // Out of the Job's time (D-562): counted apart from the cap's skips, never as a run.
       row(c.id, "qa-a", KIMI, "skipped", { costUsd: 0, reason: "time_reached" }),
     ]);
     expect(s.latest).toMatchObject({

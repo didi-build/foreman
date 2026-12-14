@@ -85,6 +85,9 @@ export const KEYS = [
 export const VIEWS = ["snapshot", "text", "console", "network"] as const;
 export type View = (typeof VIEWS)[number];
 
+/** How often the settle looks at the request count while it waits for the network to be quiet. */
+const QUIET_POLL_MS = 25;
+
 /** The bounds of every part of an answer, and the time each step may take. */
 export const BROWSER_LIMITS = {
   pathChars: 2_000,
@@ -104,6 +107,8 @@ export const BROWSER_LIMITS = {
   navigationMs: 8_000,
   actionMs: 4_000,
   settleMs: 1_000,
+  /** How long no request may be in flight before the network counts as quiet. */
+  quietMs: 500,
   readMs: 3_000,
 } as const;
 
@@ -240,10 +245,17 @@ export interface BrowserSession {
   onGone(listener: () => void): void;
 }
 
+/** The own page's requests that have started and not yet finished or failed. */
+interface Network {
+  inFlight: number;
+  changedAt: number;
+}
+
 interface Current {
   viewport: Viewport;
   context: BrowserContext;
   page: Page;
+  network: Network;
 }
 
 /** Launches Chromium for the site at `siteOrigin`, with its proxy on the closed port. */
@@ -388,6 +400,17 @@ export async function launchBrowserSession(options: {
     });
     const page = await context.newPage();
     own = page;
+    // The own page's requests, for the settle after each step. Playwright emits one `request` for
+    // each, a blocked one included, then exactly one of `requestfinished` or `requestfailed`. A
+    // popup's are not counted: it is closed at once, and a request it leaves never ends.
+    const network: Network = { inFlight: 0, changedAt: Date.now() };
+    const count = (change: 1 | -1) => {
+      network.inFlight = Math.max(0, network.inFlight + change);
+      network.changedAt = Date.now();
+    };
+    page.on("request", () => count(1));
+    page.on("requestfinished", () => count(-1));
+    page.on("requestfailed", () => count(-1));
     page.on("download", (download) => {
       downloadsRefused += 1;
       void download.cancel().catch(() => {});
@@ -396,21 +419,37 @@ export async function launchBrowserSession(options: {
     page.on("filechooser", () => {
       fileChoosersIgnored += 1;
     });
-    return { viewport, context, page };
+    return { viewport, context, page, network };
   }
 
-  const requirePage = (): Page => {
+  const requireCurrent = (): Current => {
     if (current === null) throw new NoPageError("no page is open");
-    return current.page;
+    return current;
   };
+  const requirePage = (): Page => requireCurrent().page;
 
-  async function settle(page: Page): Promise<void> {
+  /**
+   * Waits for the page to load, then for the network to be quiet: no request in flight and none
+   * started or ended for `quietMs`, counted from the settle's own start, so a request the step
+   * started a moment after it returned is still waited for. Playwright's `networkidle` cannot do
+   * this after a step that loads no new document: it resolves at once when the document reached
+   * that state earlier, so a click's own request could end after the answer was read. Each wait
+   * is bounded and its timeout is not an error.
+   */
+  async function settle({ page, network }: Current): Promise<void> {
     await page
       .waitForLoadState("load", { timeout: BROWSER_LIMITS.settleMs * 2 })
       .catch(() => {});
-    await page
-      .waitForLoadState("networkidle", { timeout: BROWSER_LIMITS.settleMs })
-      .catch(() => {});
+    const start = Date.now();
+    const deadline = start + BROWSER_LIMITS.settleMs;
+    for (;;) {
+      const now = Date.now();
+      const quiet =
+        network.inFlight === 0 &&
+        now - Math.max(network.changedAt, start) >= BROWSER_LIMITS.quietMs;
+      if (quiet || now >= deadline) return;
+      await new Promise((resolve) => setTimeout(resolve, QUIET_POLL_MS));
+    }
   }
 
   function pagePath(page: Page): string | null {
@@ -508,7 +547,8 @@ export async function launchBrowserSession(options: {
         await previous?.context.close().catch(() => {});
         current = await newContext(input.viewport);
       }
-      const page = current.page;
+      const opened = current;
+      const page = opened.page;
       let loadError: PageAnswer["loadError"];
       try {
         const response = await page.goto(url.href, {
@@ -519,12 +559,13 @@ export async function launchBrowserSession(options: {
       } catch (error) {
         loadError = error instanceof errors.TimeoutError ? "timeout" : "failed";
       }
-      await settle(page);
+      await settle(opened);
       return answer(page, both, loadError === undefined ? {} : { loadError });
     },
 
     async act(input) {
-      const page = requirePage();
+      const acted = requireCurrent();
+      const page = acted.page;
       if (input.action === "back") {
         const response = await page
           .goBack({ waitUntil: "load", timeout: BROWSER_LIMITS.navigationMs })
@@ -541,7 +582,7 @@ export async function launchBrowserSession(options: {
           );
         }
       }
-      await settle(page);
+      await settle(acted);
       return answer(page, both);
     },
 

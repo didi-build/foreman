@@ -718,6 +718,7 @@ describe.skipIf(!headlessShellInstalled)(
             data: `<!doctype html><title>Sign up</title><h1>Sign up</h1>
 <label>Name <input name="name"></label>
 <button type="button" onclick="document.querySelector('output').textContent = 'Hello, ' + document.querySelector('input').value; fetch('/api/signup', {method: 'POST'})">Send</button>
+<button type="button" onclick="setTimeout(() => fetch('/api/later', {method: 'POST'}), 100)">Send later</button>
 <output></output>
 <a href="/done">Done</a>
 <script>fetch("https://tracker.example.com/pixel?user=someone"); console.error("boot failed");</script>`,
@@ -822,6 +823,23 @@ describe.skipIf(!headlessShellInstalled)(
       ]);
       // The host logged neither the page nor the input.
       expect(hostLines.join("\n")).not.toMatch(/Ada|Sign up|tracker/);
+    });
+
+    it("waits after an action for a request the page starts a moment later", async () => {
+      const browser = createBrowserTools({
+        browserUrl: host.apiUrl,
+        secrets: [TOKEN],
+        log: () => {},
+      });
+      const opened = await browser.run("open_page", { path: "/", viewport: "desktop" });
+      const ref =
+        /button "Send later"[^\n]*?\[ref=([a-z0-9]+)\]/.exec(opened.content)?.[1] ??
+        "none";
+      // The click returns before the page sends its request, 100 ms later. The settle still
+      // waits for it: a step that loads no new document gets the same quiet wait as one that does.
+      const sent = await browser.run("act_on_page", { action: "click", ref });
+      expect(sent.isError).toBe(false);
+      expect(sent.content).toContain("- answered 503: /api/later");
     });
   },
 );

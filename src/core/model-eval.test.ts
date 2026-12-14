@@ -415,7 +415,7 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
     });
   });
 
-  it("holds the ceilings to their bounds, refuses no run or too many runs, and caps the deadline at a day (D-558)", () => {
+  it("holds the ceilings to their bounds, refuses no run or too many runs, and caps the deadline at a day (D-562)", () => {
     const wide = { flexCapacityRetries: 500, maxRejectedModelRequests: 500 };
     const sized = evalSizing(CASES, plan(false), limits, wide);
     expect(sized?.maxModelRequests).toBe(10_000);

@@ -19,7 +19,7 @@
 //   passes the cap by at most one request.
 // - **The minute limit** is also the run's deadline: past it, the request in flight is aborted
 //   and the run ends as `error` (`max_minutes`), as a real run's Job deadline ends it.
-// - **The Job's run time** (D-558). When the Job gives one (`runMinutes`), a run starts only while
+// - **The Job's run time** (D-562). When the Job gives one (`runMinutes`), a run starts only while
 //   its whole minute limit still fits in what is left of it, counted from the week's start. A
 //   run that no longer fits is recorded as `skipped` (`time_reached`) and never starts, so the
 //   Job's deadline never cuts a run off and the result line is always written. Runs usually end
@@ -119,7 +119,7 @@ export interface WeekOptions {
   baseUrls: Readonly<Record<string, string>>;
   capUsd: number;
   spentBeforeUsd: number;
-  /** The minutes the week's runs share, from the Job's sizes (D-558). Unset: no time bound. */
+  /** The minutes the week's runs share, from the Job's sizes (D-562). Unset: no time bound. */
   runMinutes?: number;
   /** The loop's settings that are the same for every run (../claude-api/image.ts). */
   loop: Pick<LoopOptions, "maxOutputTokens" | "effort" | "flexCapacityRetries">;

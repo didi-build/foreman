@@ -724,7 +724,7 @@ describe("the weekly test job (integration: every case through the egress proxy,
     ).toEqual([["error", "max_usd", 2, 3]]);
   });
 
-  it("skips each run whose whole minute limit no longer fits in the Job's run minutes (D-558)", async () => {
+  it("skips each run whose whole minute limit no longer fits in the Job's run minutes (D-562)", async () => {
     // Each model request takes a minute on the run's clock.
     let now = 0;
     const clock = {

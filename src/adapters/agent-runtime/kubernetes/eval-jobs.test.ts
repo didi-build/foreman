@@ -319,7 +319,7 @@ describe("starting the weekly test's Job (adapter: fake cluster, D-432, D-433)",
     const strange = spec();
     strange.entries = [{ ...strange.entries[0]!, provider: "elsewhere" }];
     await expect(jobs().start(strange, KEYS)).rejects.toThrow(EvalJobError);
-    // Run minutes that leave the Job no start time, or are not whole (D-558).
+    // Run minutes that leave the Job no start time, or are not whole (D-562).
     for (const runMinutes of [spec().sizing.deadlineMinutes, 0, 1.5]) {
       const odd = spec();
       odd.sizing = { ...odd.sizing, runMinutes };

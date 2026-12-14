@@ -75,7 +75,7 @@ export const EVAL_START_MINUTES = 10;
 /**
  * The longest deadline a week's Job may have: one day, so the next day's fire reads it. A plan
  * whose runs' minute limits add up to more still starts, with this deadline: the job skips each
- * run that could no longer end inside it (`time_reached`, D-558).
+ * run that could no longer end inside it (`time_reached`, D-562).
  */
 export const EVAL_MAX_DEADLINE_MINUTES = 1_440;
 
@@ -432,14 +432,14 @@ export interface EvalSizing {
   deadlineMinutes: number;
   /**
    * The minutes the job's runs share: the deadline less the Job's start. The job starts a run
-   * only while its whole minute limit still fits in what is left of them (D-558).
+   * only while its whole minute limit still fits in what is left of them (D-562).
    */
   runMinutes: number;
 }
 
 /**
  * The Job's sizes for the plan (see above), or null when it plans no run or more runs than the
- * test job takes. A plan longer than one day is capped at one day (D-558).
+ * test job takes. A plan longer than one day is capped at one day (D-562).
  */
 export function evalSizing(
   cases: readonly EvalCaseRef[],

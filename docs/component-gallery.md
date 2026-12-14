@@ -1,37 +1,36 @@
 # Component gallery
 
-Every Launchpad-derived repo includes a **component gallery**: a `/gallery` route that renders each registered component with its variants and props. Use it while implementing UI from approved specs and while reviewing PRs.
+Every Launchpad-derived repo includes a **component gallery**: a `/gallery` route that renders each registered component with its variants and props. Use it while building UI and while reviewing PRs.
 
 ## Who edits what
 
-| Role          | `design/` (spec files under `design/<area>/<feature>/`)                   | `components/` (gallery implementations)                                                   |
-| ------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Designer**  | Create and update specs from the option Didi approved (no spec approval). | Build or update gallery components from the merged spec.                                  |
-| **Developer** | No edits                                                                  | Yes, only for non-design changes: props or tiny non-design wiring fixes                   |
-| **QA**        | Read specs                                                                | Verify gallery components match the approved spec (no second Didi approval on components) |
+| Role          | `design/` (the brief, and option folders while exploring)                                                                                                           | `components/` and `screens/`                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Designer**  | Explore exactly two options, each in `design/<area>/<feature>/options/<name>/` with its components and screens; keep `design/BRIEF.md` up to date with Didi's pick. | After Didi's pick, move the picked option's components and screens here, then add the states, accessibility, tests and behaviour the screens do not show, without changing how an approved screen renders (ADR 0120). |
+| **Developer** | No edits                                                                                                                                                            | Yes, only for non-design changes: props or tiny non-design wiring fixes                                                                                                                                               |
+| **QA**        | Read only                                                                                                                                                           | Review the code, the new states, accessibility and tests. Never judge an approved screen's look: Foreman locks it pixel for pixel.                                                                                    |
 
-The **`design/` tree is designer-only.** Developers wire components from the gallery into `src/` (or your app tree) and do not change specs.
+The **`design/` tree is designer-only.** Developers wire components from the gallery into `src/` (or your app tree) and do not change `design/`.
 
-For Linear status names and handoffs (design ticket, developer counterpart, Didi's visual approval, QA), see [Design ticket flow](./design-workflow.md).
+For the design item's states and handoffs (the Designer's two options, Didi's pick, the screen lock, QA and the developer item), see [Design item flow](./design-workflow.md).
 
 ## Directories
 
-| Path                       | Purpose                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------- |
-| `design/<area>/<feature>/` | Design specs (`spec.md` per feature); index in [design/README.md](../design/README.md) |
-| `components/`              | Gallery components and `*.gallery.ts` metadata (variants, props, spec link)            |
-| `screens/<feature>/`       | Screen entries, `<screen>.screen.tsx`, which the gallery finds by path (ADR 0120)      |
-| `gallery/`                 | Gallery SPA (registry, layout, styles); not the app under `src/`                       |
+| Path                 | Purpose                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `design/`            | The brief (`design/BRIEF.md`), option folders while a design item explores, and older features' specs (`spec.md`); index in [design/README.md](../design/README.md) |
+| `components/`        | Gallery components and `*.gallery.ts` metadata (variants, props, spec link)                                                                                         |
+| `screens/<feature>/` | Screen entries, `<screen>.screen.tsx`, which the gallery finds by path (ADR 0120)                                                                                   |
+| `gallery/`           | Gallery SPA (registry, layout, styles); not the app under `src/`                                                                                                    |
 
-Gallery metadata may import spec markdown at build time for display; specs remain designer-only at edit time.
+An older feature's gallery entry may import its spec markdown at build time for display.
 
 ## Add a component
 
-1. Add an approved spec at `design/<area>/<feature>/spec.md` and list it in `design/README.md`.
-2. Implement the component under `components/<name>/`.
-3. Add `<name>.gallery.ts` exporting a `GalleryEntry` (see `components/example-button/example-button.gallery.ts`).
-4. Register it in `gallery/registry.ts`.
-5. Run `npm run build` and open `/gallery` locally with `npm run dev:gallery`.
+1. Implement the component under `components/<name>/`. On a design item it comes from the option Didi picked, moved from its option folder (ADR 0120), with no spec.
+2. Add `<name>.gallery.ts` exporting a `GalleryEntry` (see `components/example-button/example-button.gallery.ts`).
+3. Register it in `gallery/registry.ts`.
+4. Run `npm run build` and open `/gallery` locally with `npm run dev:gallery`.
 
 An entry's `specPath` and `specMarkdown` are optional (ADR 0120 section 4): a component approved as part of a screen has no spec. CI's gallery bundle shoots every entry, with a spec or without (D-552).
 
