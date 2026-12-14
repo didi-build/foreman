@@ -19,6 +19,11 @@
 //   passes the cap by at most one request.
 // - **The minute limit** is also the run's deadline: past it, the request in flight is aborted
 //   and the run ends as `error` (`max_minutes`), as a real run's Job deadline ends it.
+// - **The Job's run time** (D-556). When the Job gives one (`runMinutes`), a run starts only while
+//   its whole minute limit still fits in what is left of it, counted from the week's start. A
+//   run that no longer fits is recorded as `skipped` (`time_reached`) and never starts, so the
+//   Job's deadline never cuts a run off and the result line is always written. Runs usually end
+//   far inside their limits, so a skip happens only on a slow week, and only to the last runs.
 // - **The Council** (ADR 0119 slice 6e): each case runs as one discussion through the Messages
 //   API image's own `runDiscussion`, on the cast its task carries (src/eval/inputs.ts), exactly as
 //   a real Council run does: one model call per persona of the cast, then Product's answer, every
@@ -114,6 +119,8 @@ export interface WeekOptions {
   baseUrls: Readonly<Record<string, string>>;
   capUsd: number;
   spentBeforeUsd: number;
+  /** The minutes the week's runs share, from the Job's sizes (D-556). Unset: no time bound. */
+  runMinutes?: number;
   /** The loop's settings that are the same for every run (../claude-api/image.ts). */
   loop: Pick<LoopOptions, "maxOutputTokens" | "effort" | "flexCapacityRetries">;
   clock: LoopClock;
@@ -232,11 +239,20 @@ function recordBase({ case: c, entry }: PlannedRun) {
   };
 }
 
-function skipped(planned: PlannedRun): EvalRunRecord {
+/** A run's limits: its bot file's for its task type, else the bot file's own. */
+function runLimits(o: WeekOptions, c: EvalCase) {
+  const bot = o.bots[c.role];
+  return bot.taskLimits?.[c.taskType] ?? bot.limits;
+}
+
+function skipped(
+  planned: PlannedRun,
+  reason: "cap_reached" | "time_reached",
+): EvalRunRecord {
   return {
     ...recordBase(planned),
     outcome: "skipped",
-    reason: "cap_reached",
+    reason,
     turns: 0,
     tokens: { ...NO_TOKENS },
     costUsd: 0,
@@ -254,7 +270,7 @@ async function runOne(
   const { case: c, entry } = planned;
   const run = o.runs.get(c.id) as CaseRun;
   const bot = o.bots[c.role];
-  const limits = bot.taskLimits?.[c.taskType] ?? bot.limits;
+  const limits = runLimits(o, c);
   const api = bot.providers.find((p) => p.name === entry.provider)?.messagesApi;
   const answerVia = api?.answer ?? "schema";
   const maxUsd = Math.min(limits.maxUsd, leftUsd);
@@ -339,11 +355,18 @@ async function runOne(
 export async function runWeek(o: WeekOptions): Promise<EvalRunRecord[]> {
   const records: EvalRunRecord[] = [];
   let spentUsd = o.spentBeforeUsd;
+  const startedAt = o.clock.now();
+  const fits = (planned: PlannedRun): boolean =>
+    o.runMinutes === undefined ||
+    (o.clock.now() - startedAt) / 60_000 + runLimits(o, planned.case).maxMinutes <=
+      o.runMinutes;
   for (const [i, planned] of o.planned.entries()) {
     const record =
       spentUsd >= o.capUsd
-        ? skipped(planned)
-        : await runOne(o, planned, `${o.runId}-${i + 1}`, o.capUsd - spentUsd);
+        ? skipped(planned, "cap_reached")
+        : !fits(planned)
+          ? skipped(planned, "time_reached")
+          : await runOne(o, planned, `${o.runId}-${i + 1}`, o.capUsd - spentUsd);
     spentUsd = roundUsd(spentUsd + record.costUsd);
     records.push(record);
     o.onRecord?.(record);

@@ -403,6 +403,7 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
       maxModelRequests: 1743 + 387 + 258,
       maxRejectedModelRequests: 36 * 6,
       deadlineMinutes: 30 * 30 + 6 * 20 + 10,
+      runMinutes: 30 * 30 + 6 * 20,
     });
     // With the baseline: Opus on 7 QA cases, Sonnet on 5 Triage and Council cases.
     expect(evalSizing(CASES, plan(true), limits, CAPACITY)).toEqual({
@@ -410,10 +411,11 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
       maxModelRequests: 2388 + 7 * 83 + 5 * 43,
       maxRejectedModelRequests: 48 * 6,
       deadlineMinutes: 40 * 30 + 8 * 20 + 10,
+      runMinutes: 40 * 30 + 8 * 20,
     });
   });
 
-  it("holds the ceilings to their bounds, and refuses no run, too many runs or more than a day", () => {
+  it("holds the ceilings to their bounds, refuses no run or too many runs, and caps the deadline at a day (D-556)", () => {
     const wide = { flexCapacityRetries: 500, maxRejectedModelRequests: 500 };
     const sized = evalSizing(CASES, plan(false), limits, wide);
     expect(sized?.maxModelRequests).toBe(10_000);
@@ -429,7 +431,13 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
       maxMinutes: EVAL_MAX_DEADLINE_MINUTES,
       maxUsd: 1,
     });
-    expect(evalSizing(CASES, plan(false), slow, CAPACITY)).toBeNull();
+    // Longer than a day: the Job still starts, with a day's deadline, and the job skips each run
+    // that no longer fits in its run minutes.
+    expect(evalSizing(CASES, plan(false), slow, CAPACITY)).toMatchObject({
+      runs: 36,
+      deadlineMinutes: EVAL_MAX_DEADLINE_MINUTES,
+      runMinutes: EVAL_MAX_DEADLINE_MINUTES - 10,
+    });
   });
 });
 

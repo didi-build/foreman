@@ -105,14 +105,19 @@ function checkSpec(spec: EvalJobSpec): void {
   checkRunId(spec.jobId);
   if (spec.entries.length === 0) throw new EvalJobError("the plan has no model");
   if (spec.caseIds.length === 0) throw new EvalJobError("the plan has no case");
-  const { maxModelRequests, maxRejectedModelRequests, deadlineMinutes } = spec.sizing;
+  const { maxModelRequests, maxRejectedModelRequests, deadlineMinutes, runMinutes } =
+    spec.sizing;
   if (
     !isWhole(maxModelRequests, 1) ||
     !isWhole(maxRejectedModelRequests, 1) ||
     !isWhole(deadlineMinutes, 1) ||
+    !isWhole(runMinutes, 1) ||
+    runMinutes >= deadlineMinutes ||
     !isWhole(spec.flexCapacityRetries, 0)
   ) {
-    throw new EvalJobError("the Job's sizes must be whole numbers");
+    throw new EvalJobError(
+      "the Job's sizes must be whole numbers, with run minutes inside the deadline",
+    );
   }
   if (!(spec.capUsd > 0) || !(spec.spentBeforeUsd >= 0)) {
     throw new EvalJobError("the cap must be above 0 and the spend at least 0");
@@ -240,6 +245,7 @@ export function evalStage(
               FOREMAN_EVAL_CASES: spec.caseIds.join(","),
               FOREMAN_EVAL_CAP_USD: String(spec.capUsd),
               FOREMAN_EVAL_SPENT_USD: String(spec.spentBeforeUsd),
+              FOREMAN_EVAL_RUN_MINUTES: String(spec.sizing.runMinutes),
               FOREMAN_MODEL_BASE_URLS: JSON.stringify(
                 Object.fromEntries(
                   providers.map((p) => [
