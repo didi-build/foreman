@@ -72,7 +72,11 @@ export const EVAL_MAX_MODEL_REQUESTS = 10_000;
 export const EVAL_MAX_REJECTED_MODEL_REQUESTS = 1_000;
 /** Time the Job takes before its first run: the proxy's start and the cases' loading. */
 export const EVAL_START_MINUTES = 10;
-/** The longest deadline a week's Job may have: one day, so the next day's fire reads it. */
+/**
+ * The longest deadline a week's Job may have: one day, so the next day's fire reads it. A plan
+ * whose runs' minute limits add up to more still starts, with this deadline: the job skips each
+ * run that could no longer end inside it (`time_reached`, D-562).
+ */
 export const EVAL_MAX_DEADLINE_MINUTES = 1_440;
 
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
@@ -424,13 +428,18 @@ export interface EvalSizing {
   maxModelRequests: number;
   /** The answers with 429 the proxy lets through for the whole Job. */
   maxRejectedModelRequests: number;
-  /** The Job's deadline: every run's minute limit and the Job's start. */
+  /** The Job's deadline: every run's minute limit and the Job's start, at most one day. */
   deadlineMinutes: number;
+  /**
+   * The minutes the job's runs share: the deadline less the Job's start. The job starts a run
+   * only while its whole minute limit still fits in what is left of them (D-562).
+   */
+  runMinutes: number;
 }
 
 /**
- * The Job's sizes for the plan (see above), or null when it plans no run, more runs than the
- * test job takes, or more time than one day.
+ * The Job's sizes for the plan (see above), or null when it plans no run or more runs than the
+ * test job takes. A plan longer than one day is capped at one day (D-562).
  */
 export function evalSizing(
   cases: readonly EvalCaseRef[],
@@ -450,14 +459,11 @@ export function evalSizing(
       minutes += EVAL_RUNS_PER_CASE * own.maxMinutes;
     }
   }
-  const deadlineMinutes = minutes + EVAL_START_MINUTES;
-  if (
-    runs === 0 ||
-    runs > EVAL_MAX_RUNS ||
-    deadlineMinutes > EVAL_MAX_DEADLINE_MINUTES
-  ) {
-    return null;
-  }
+  if (runs === 0 || runs > EVAL_MAX_RUNS) return null;
+  const deadlineMinutes = Math.min(
+    minutes + EVAL_START_MINUTES,
+    EVAL_MAX_DEADLINE_MINUTES,
+  );
   return {
     runs,
     maxModelRequests: Math.min(requests, EVAL_MAX_MODEL_REQUESTS),
@@ -466,6 +472,7 @@ export function evalSizing(
       EVAL_MAX_REJECTED_MODEL_REQUESTS,
     ),
     deadlineMinutes,
+    runMinutes: deadlineMinutes - EVAL_START_MINUTES,
   };
 }
 
@@ -486,8 +493,7 @@ export const NOT_STARTED_TEXT: Readonly<Record<NotStartedReason, string>> = {
   cap_spent: "this week's Jobs have spent the weekly cap",
   week_done: "this week's passes have all run",
   no_model: "no model of the plan has a usable catalog price",
-  plan_too_large:
-    "the plan has no case to run, more runs than the test job takes, or more than a day of run time",
+  plan_too_large: "the plan has no case to run, or more runs than the test job takes",
 };
 
 export interface WeekStartInput {

@@ -481,6 +481,7 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
             costUsd: 0.9,
             runs: 36,
             skipped: 0,
+            skippedForTime: 0,
             models: [
               {
                 model: "moonshotai/Kimi-K2.6",
@@ -533,6 +534,32 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
     );
     expect(text).toContain(
       "- Unsteady this week, with mixed outcomes across passes (D-553): qa-truncate-off-by-one on moonshotai/Kimi-K2.6 (2 of 3).",
+    );
+  });
+
+  it("names runs skipped for lack of time apart from the cap's skips (D-562)", () => {
+    const week = modelEvalSummary([], []);
+    const text = renderDailyCheck(
+      check([], {
+        modelTest: {
+          ...week,
+          latest: {
+            weekStart: "2026-12-13",
+            baseline: true,
+            passes: 1,
+            capUsd: 10,
+            costUsd: 0.5,
+            runs: 68,
+            skipped: 0,
+            skippedForTime: 4,
+            models: [],
+            holdout: [],
+          },
+        },
+      }),
+    );
+    expect(text).toContain(
+      "Week of 2026-12-13 (weeks start on Sunday, UTC), with the Claude baseline: 1 pass, 68 runs, 0 skipped at the cap, 4 skipped for lack of time (D-562), $0.50 of the $10.00 cap.",
     );
   });
 });

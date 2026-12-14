@@ -724,6 +724,40 @@ describe("the weekly test job (integration: every case through the egress proxy,
     ).toEqual([["error", "max_usd", 2, 3]]);
   });
 
+  it("skips each run whose whole minute limit no longer fits in the Job's run minutes (D-562)", async () => {
+    // Each model request takes a minute on the run's clock.
+    let now = 0;
+    const clock = {
+      now: () => now,
+      sleep: async (ms: number) => {
+        now += ms;
+      },
+    };
+    proxy.respond = (request) => {
+      now += 60_000;
+      return rightAnswer(request);
+    };
+    const { code, structured } = await run(
+      envFor([entry(A)], {
+        FOREMAN_EVAL_CASES:
+          "council-answer-in-plan,qa-slugify-pass,triage-slugify-plan",
+        FOREMAN_EVAL_RUN_MINUTES: "31",
+      }),
+      { clock },
+    );
+    expect(code).toBe(0);
+    // The Council's 20 minutes fit at the start. Its discussion takes more than one minute, so
+    // QA's and Triage's 30 no longer fit in the 31: neither starts.
+    expect(
+      structured.runs.map((r) => [r.caseId, r.outcome, r.reason, r.costUsd]),
+    ).toEqual([
+      ["council-answer-in-plan", "correct", "as_expected", expect.any(Number)],
+      ["qa-slugify-pass", "skipped", "time_reached", 0],
+      ["triage-slugify-plan", "skipped", "time_reached", 0],
+    ]);
+    expect(structured.totals).toMatchObject({ runs: 1, skipped: 2 });
+  });
+
   it("ends a run that passes its minute limit as max_minutes", async () => {
     proxy.respond = rightAnswer;
     const minutes: number[] = [];
@@ -827,6 +861,10 @@ describe("the weekly test job (integration: every case through the egress proxy,
     await refused(
       envFor([entry(A)], { FOREMAN_EVAL_SPENT_USD: "-1" }),
       "FOREMAN_EVAL_SPENT_USD is not an amount of at least 0",
+    );
+    await refused(
+      envFor([entry(A)], { FOREMAN_EVAL_RUN_MINUTES: "1.5" }),
+      "FOREMAN_EVAL_RUN_MINUTES is not a whole number of minutes",
     );
     expect(proxy.modelRequests).toHaveLength(0);
   });

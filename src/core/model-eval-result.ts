@@ -58,6 +58,7 @@ export const EVAL_REASONS: Readonly<Record<string, EvalOutcome>> = {
   unknown_stop: "error",
   run_error: "error",
   cap_reached: "skipped",
+  time_reached: "skipped",
 };
 
 /**

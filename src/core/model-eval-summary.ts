@@ -8,7 +8,7 @@
 // a model's line is its correct runs of all its runs that week, and a case with both correct and
 // other outcomes on one model that week is named as unsteady. Weeks are compared by each case's
 // majority on a model: right when more than half its started runs were correct. A skipped run
-// counts only for the week's skipped total. Outcomes are compared only at the same case version
+// counts only for the week's skipped totals: at the cap, or out of the Job's time (D-562). Outcomes are compared only at the same case version
 // (ADR 0117: editing a case raises its version).
 //
 // The holdout (D-554) is never named by case: its runs count only as totals per model and role,
@@ -40,9 +40,12 @@ export interface ModelEvalWeek {
   costUsd: number;
   /** The week's finished Jobs, one per pass (D-553). */
   passes: number;
-  /** Runs that started, and runs skipped at the cap, across the week's finished Jobs. */
+  /** Runs that started, and runs skipped, across the week's finished Jobs. */
   runs: number;
+  /** Runs skipped at the cap (`cap_reached`). */
   skipped: number;
+  /** Runs skipped because their minute limit no longer fit in the Job's time (D-562). */
+  skippedForTime: number;
   models: ModelEvalModelLine[];
   /** The holdout's totals per model and role (D-554), never a case id. */
   holdout: ModelEvalHoldoutLine[];
@@ -197,15 +200,17 @@ function weekOf(week: WeekRows): ModelEvalWeek {
     if (row.outcome === "correct") line.correct += 1;
   }
   const latestJob = week.jobs.at(-1) as ModelEvalJob;
-  const skipped = week.rows.filter((r) => r.outcome === "skipped").length;
+  const skippedRows = week.rows.filter((r) => r.outcome === "skipped");
+  const skippedForTime = skippedRows.filter((r) => r.reason === "time_reached").length;
   return {
     weekStart: week.weekStart,
     baseline: week.jobs.some((j) => j.baseline),
     passes: week.jobs.length,
     capUsd: latestJob.capUsd,
     costUsd: roundUsd(week.jobs.reduce((sum, j) => sum + (j.end?.spentUsd ?? 0), 0)),
-    runs: week.rows.length - skipped,
-    skipped,
+    runs: week.rows.length - skippedRows.length,
+    skipped: skippedRows.length - skippedForTime,
+    skippedForTime,
     models,
     holdout,
   };

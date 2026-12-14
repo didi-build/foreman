@@ -39,7 +39,8 @@ export type EvalOutcome = (typeof OUTCOMES)[number];
 /**
  * The reasons of a run that did not reach scoring, each with its outcome. `cap_limit`: the run's
  * dollar limit was what was left of the week's cap, and it reached it. `cap_reached`: the week's
- * spend had reached the cap before the run, so it never started.
+ * spend had reached the cap before the run, so it never started. `time_reached`: the run's whole
+ * minute limit no longer fit in the Job's run time, so it never started (D-562).
  */
 export const RUN_REASONS = {
   provider_error: "error",
@@ -53,6 +54,7 @@ export const RUN_REASONS = {
   unknown_stop: "error",
   run_error: "error",
   cap_reached: "skipped",
+  time_reached: "skipped",
 } as const satisfies Record<string, EvalOutcome>;
 
 /** Every reason code with its outcome: the scores' (src/eval/scoring.ts) and the runs' own. */
