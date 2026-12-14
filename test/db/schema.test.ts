@@ -1427,6 +1427,40 @@ describe.skipIf(!adminUrl)(
       );
     });
 
+    it("records whether a project has object storage, false unless given (migration 0044, ADR 0122)", () => {
+      // The fixture's project, and Foreman's own row, are inserted without it.
+      expect(
+        sql(
+          "select string_agg(slug || ':' || object_storage, ',' order by slug) from factory.projects;",
+        ).out,
+      ).toBe("foreman:false,rehearsal:false");
+      const insert = (id: string, slug: string, value: string) =>
+        sql(
+          `insert into factory.projects (id, slug, name, repo, object_storage, created_at)
+             values ('${id}', '${slug}', 'Garden Notes', 'didi-build/${slug}', ${value}, ${AT});`,
+          "factory_runner",
+        );
+      const made = insert(
+        "00000000-0000-4000-8000-0000000000e1",
+        "garden-notes",
+        "true",
+      );
+      expect(made.ok, made.err).toBe(true);
+      expectRejected(
+        insert("00000000-0000-4000-8000-0000000000e2", "garden-other", "null"),
+        /null value in column "object_storage"/,
+      );
+      expect(
+        sql(
+          "select object_storage from factory.projects where slug = 'garden-notes';",
+          "factory_api",
+        ).out,
+      ).toBe("t");
+      expect(sql("delete from factory.projects where slug = 'garden-notes';").ok).toBe(
+        true,
+      );
+    });
+
     describe("Foreman's own project row (migration 0031, D-441, D-449, O-166)", () => {
       const FOREMAN_ROW = "db/migrations/0031_foreman_project.sql";
       /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
@@ -1579,6 +1613,11 @@ describe.skipIf(!adminUrl)(
         expectRejected(
           insert("00000000-0000-4000-8000-0000000000a4", "null"),
           /null value in column "name"/,
+        );
+        // BUCKET is a binding Foreman sets from ADR 0122 on (migration 0044).
+        expectRejected(
+          insert("00000000-0000-4000-8000-0000000000a7", "'BUCKET'"),
+          /project_secret_names_name_not_bucket/,
         );
         expectRejected(
           insert("00000000-0000-4000-8000-0000000000a5", "'KEY'", "'not-a-uuid'"),

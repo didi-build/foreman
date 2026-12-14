@@ -374,12 +374,14 @@ describe("each entry's main, as Windmill reads it (unit: repo guard, O-121)", ()
   // (O-121), but shows a `string` or `boolean` parameter as its own box.
   const DIDI_FORMS: Record<string, [name: string, type: string, optional: boolean][]> =
     {
-      // O-161: the personal-data box is ticked by default (D-435).
+      // O-161: the personal-data box is ticked by default (D-435); ADR 0122: the object storage
+      // box is unticked by default.
       "f/foreman/new_project": [
         ["slug", "string", false],
         ["displayName", "string", false],
         ["purpose", "string", false],
         ["collectsPersonalData", "boolean", true],
+        ["objectStorage", "boolean", true],
       ],
       "f/foreman/cancel_item": [
         ["nodeId", "DynSelect_cancellableItems", false],

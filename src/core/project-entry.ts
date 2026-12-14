@@ -9,8 +9,11 @@
 // (infra/kubernetes/render.ts) and stops at the first bad one; the New project form will write
 // with them (ADR 0118 appendix C). A file has exactly these fields: `schema` 1; `slug`, which is
 // also the file's name; `displayName` and `purpose`, for people and for Bootstrap; the personal-
-// data answer; the project's agent space `quota`, in full; `deployTarget`; and `createdOn`.
-// Only the slug, the quota and the target reach the cluster or DNS (ADR 0118, Constraints).
+// data answer; the project's agent space `quota`, in full; `deployTarget`; and `createdOn`. One
+// field is optional: `objectStorage`, true or false, whether the project has an R2 bucket (ADR
+// 0122). A file without it reads as false, so files written before it stay valid unchanged; the
+// New project form writes it on every new file. Only the slug, the quota and the target reach the
+// cluster or DNS (ADR 0118, Constraints).
 //
 // The standard size is not here: it is Foreman's own setting, `projectStandardQuota` in
 // infra/kubernetes/settings/production.json (D-436), checked with `parseProjectQuota` below. Each
@@ -71,6 +74,8 @@ export interface ProjectEntry {
   collectsPersonalData: boolean;
   quota: ProjectQuota;
   deployTarget: DeployTargetName;
+  /** Whether the project has an R2 bucket (ADR 0122). Absent reads as false. */
+  objectStorage?: boolean;
   /** The day the project was created, `YYYY-MM-DD`. */
   createdOn: string;
 }
@@ -85,6 +90,9 @@ const ENTRY_FIELDS = [
   "deployTarget",
   "createdOn",
 ] as const;
+
+/** The fields a file may leave out (ADR 0122). */
+const OPTIONAL_ENTRY_FIELDS = ["objectStorage"] as const;
 
 const QUOTA_FIELDS = [
   "pods",
@@ -103,7 +111,7 @@ export const PROJECT_ENTRY_REFUSALS = {
   marker_invalid: `The marker ${PROJECTS_MARKER_FILE} must be exactly {"schema": ${PROJECTS_SCHEMA}}.`,
   not_json: "The project file is not JSON.",
   not_an_object: "The project file is not one JSON object.",
-  fields: `The project file must have exactly the fields ${ENTRY_FIELDS.join(", ")}.`,
+  fields: `The project file must have exactly the fields ${ENTRY_FIELDS.join(", ")}, and may have ${OPTIONAL_ENTRY_FIELDS.join(", ")}.`,
   schema: `schema must be ${PROJECTS_SCHEMA}.`,
   slug: "slug must be 1 to 47 lowercase letters, digits or hyphens, start and end with a letter or digit, and have no two hyphens together.",
   file_name: "The project file's name must be its slug followed by .json.",
@@ -113,6 +121,7 @@ export const PROJECT_ENTRY_REFUSALS = {
   quota: `quota must have exactly the fields ${QUOTA_FIELDS.join(", ")}: whole numbers for pods and persistentVolumeClaims, and quantities such as 6, 500m or 5Gi for the others.`,
   deploy_target: `deployTarget must be ${DEPLOY_TARGETS.join(" or ")}.`,
   created_on: "createdOn must be a calendar date written YYYY-MM-DD.",
+  object_storage: "objectStorage, when present, must be true or false.",
 } as const;
 
 export type ProjectEntryRefusal = keyof typeof PROJECT_ENTRY_REFUSALS;
@@ -130,13 +139,17 @@ const refused = (reason: ProjectEntryRefusal): ProjectEntryResult => ({
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Whether the object has exactly these keys, no more and no fewer. */
+/** Whether the object has exactly these keys, no more and no fewer, besides any optional ones. */
 const hasExactly = (
   value: Record<string, unknown>,
   keys: readonly string[],
+  optional: readonly string[] = [],
 ): boolean => {
   const own = Object.keys(value);
-  return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+  return (
+    keys.every((key) => Object.hasOwn(value, key)) &&
+    own.every((key) => keys.includes(key) || optional.includes(key))
+  );
 };
 
 const isCount = (value: unknown): value is number =>
@@ -209,7 +222,7 @@ export function parseProjectEntry(fileName: string, text: string): ProjectEntryR
     return refused("not_json");
   }
   if (!isObject(value)) return refused("not_an_object");
-  if (!hasExactly(value, ENTRY_FIELDS)) return refused("fields");
+  if (!hasExactly(value, ENTRY_FIELDS, OPTIONAL_ENTRY_FIELDS)) return refused("fields");
   if (value.schema !== PROJECTS_SCHEMA) return refused("schema");
   if (!isProjectEntrySlug(value.slug)) return refused("slug");
   if (fileName !== projectFileName(value.slug)) return refused("file_name");
@@ -220,6 +233,9 @@ export function parseProjectEntry(fileName: string, text: string): ProjectEntryR
   if (quota === null) return refused("quota");
   if (!isDeployTarget(value.deployTarget)) return refused("deploy_target");
   if (!isDate(value.createdOn)) return refused("created_on");
+  const { objectStorage } = value;
+  if (objectStorage !== undefined && typeof objectStorage !== "boolean")
+    return refused("object_storage");
   return {
     ok: true,
     entry: {
@@ -230,6 +246,7 @@ export function parseProjectEntry(fileName: string, text: string): ProjectEntryR
       collectsPersonalData: value.collectsPersonalData,
       quota,
       deployTarget: value.deployTarget,
+      ...(objectStorage === undefined ? {} : { objectStorage }),
       createdOn: value.createdOn,
     },
   };

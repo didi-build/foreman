@@ -45,6 +45,8 @@ export const toProject = (r: Row): Project => ({
   prodRequiresApproval: r.prod_requires_approval as boolean,
   stagingUrl: r.staging_url as string | null,
   deployTarget: r.deploy_target as Project["deployTarget"],
+  // Only a project with a bucket carries the field; absent reads as false (ADR 0122).
+  ...(r.object_storage === true ? { objectStorage: true } : {}),
   createdAt: r.created_at as Date,
 });
 

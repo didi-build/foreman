@@ -29,6 +29,7 @@ import {
   NEW_PROJECT_REFUSALS,
   NEW_PROJECT_STEPS,
   NOT_REACHED_TEXT,
+  OBJECT_STORAGE_STEPS,
   plannedProject,
   projectFileText,
   settingsCommitMessage,
@@ -61,6 +62,7 @@ const entryFor = (createdOn = "2026-11-21", change: Partial<ProjectEntry> = {}) 
   collectsPersonalData: true,
   quota: { ...STANDARD_QUOTA },
   deployTarget: "cloudflare" as const,
+  objectStorage: false,
   createdOn,
   ...change,
 });
@@ -252,6 +254,8 @@ describe("the New project form's input (unit, D-435, O-161)", () => {
         { collectsPersonalData: undefined as unknown as boolean },
         "invalid_personal_data",
       ],
+      [{ objectStorage: "yes" as unknown as boolean }, "invalid_object_storage"],
+      [{ objectStorage: null as unknown as boolean }, "invalid_object_storage"],
     ];
     for (const [change, reason] of cases) {
       const f = await setup();
@@ -294,6 +298,110 @@ describe("the New project form's input (unit, D-435, O-161)", () => {
       expect(message).not.toContain(SLUG);
       expect(message).not.toMatch(/\$\{/);
     }
+  });
+});
+
+describe("a project with object storage (unit, ADR 0122)", () => {
+  const WITH_STORAGE: NewProjectInput = { ...INPUT, objectStorage: true };
+
+  it("asks the target for the bucket, writes the answer into the file and the row, and shows the bucket's line", async () => {
+    const f = await setup();
+    const result = await f.create(WITH_STORAGE);
+    expect(result.outcome).toBe("created");
+    expect(f.target.setUps).toEqual([
+      {
+        slug: SLUG,
+        displayName: INPUT.displayName,
+        purpose: INPUT.purpose,
+        objectStorage: true,
+      },
+    ]);
+    expect(result.steps.map((l) => l.step)).toEqual([...OBJECT_STORAGE_STEPS]);
+    expect(result.steps[1]).toEqual({
+      step: "bucket",
+      outcome: "created",
+      text: "Created the R2 bucket garden-notes-staging, in Eastern North America, bound to the Worker as BUCKET (ADR 0122).",
+    });
+    expect(f.settings.creates[0]?.text).toBe(
+      projectFileText(entryFor("2026-11-21", { objectStorage: true })),
+    );
+    expect(f.settings.creates[0]?.text).toContain('"objectStorage": true');
+    const [row] = await f.store.listProjects();
+    expect(row?.objectStorage).toBe(true);
+    expect(row).toMatchObject(plannedProject(SLUG, "Garden Notes", true));
+    // Run again with the same answer: everything found, nothing made twice.
+    const again = await f.create(WITH_STORAGE);
+    expect(again.outcome).toBe("completed");
+    expect(again.steps[1]).toMatchObject({ step: "bucket", outcome: "found" });
+    expect(f.settings.creates).toHaveLength(1);
+  });
+
+  it("without the box, asks for no bucket, shows no bucket line, and writes false", async () => {
+    for (const input of [INPUT, { ...INPUT, objectStorage: false }]) {
+      const f = await setup();
+      const result = await f.create(input);
+      expect(f.target.setUps[0]).not.toHaveProperty("objectStorage");
+      expect(result.steps.map((l) => l.step)).toEqual([...NEW_PROJECT_STEPS]);
+      expect(f.settings.creates[0]?.text).toContain('"objectStorage": false');
+      const [row] = await f.store.listProjects();
+      expect(row).not.toHaveProperty("objectStorage");
+    }
+  });
+
+  it("in dry run says it would create the bucket", async () => {
+    const f = await setup({ live: false });
+    const result = await f.create(WITH_STORAGE);
+    expect(result.outcome).toBe("dry_run");
+    expect(result.steps[1]).toMatchObject({ step: "bucket", outcome: "would_create" });
+    expect(result.wouldWrite).toMatchObject({ objectStorage: true });
+  });
+
+  it("stops at the bucket when the target refuses it, and reaches nothing after", async () => {
+    const f = await setup();
+    f.next.setUp = {
+      outcome: "refused",
+      step: "bucket",
+      database: "created",
+      reason: "bucket_credential_unavailable",
+      text: "the R2 credential is not available",
+    };
+    const result = await f.create(WITH_STORAGE);
+    expect(result).toMatchObject(refusal("setup_refused"));
+    expect(result.steps[0]).toMatchObject({ step: "database", outcome: "created" });
+    expect(result.steps[1]).toEqual({
+      step: "bucket",
+      outcome: "refused",
+      text: NEW_PROJECT_REFUSALS.setup_refused,
+    });
+    for (const later of OBJECT_STORAGE_STEPS.slice(2))
+      expect(result.steps.find((l) => l.step === later)).toEqual({
+        step: later,
+        outcome: "not_reached",
+        text: NOT_REACHED_TEXT,
+      });
+    expect(f.settings.creates).toEqual([]);
+  });
+
+  it("refuses when an earlier file or row holds the other answer, so a name is never reused with another setting", async () => {
+    const f = await setup();
+    f.settings.files.set(SLUG, {
+      text: projectFileText(entryFor("2026-11-19", { objectStorage: false })),
+      commit: "a".repeat(40),
+    });
+    expect(await f.create(WITH_STORAGE)).toMatchObject(refusal("settings_file_taken"));
+    // A file written before the field, with no key, reads as false and matches an unticked run.
+    const g = await setup();
+    const before: ProjectEntry = entryFor("2026-11-19");
+    delete before.objectStorage;
+    g.settings.files.set(SLUG, {
+      text: projectFileText(before),
+      commit: "a".repeat(40),
+    });
+    expect((await g.create(INPUT)).outcome).toBe("completed");
+    const h = await setup();
+    await h.create(INPUT);
+    h.settings.files.clear();
+    expect(await h.create(WITH_STORAGE)).toMatchObject(refusal("record_taken"));
   });
 });
 
@@ -466,6 +574,7 @@ describe("creating a project (unit, ADR 0118 appendix C, O-161)", () => {
         '    "persistentVolumeClaims": 3',
         "  },",
         '  "deployTarget": "cloudflare",',
+        '  "objectStorage": false,',
         '  "createdOn": "2026-11-21"',
         "}",
         "",

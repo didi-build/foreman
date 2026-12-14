@@ -193,6 +193,23 @@ describe("a project file (unit: ADR 0118 appendix A, O-157)", () => {
     }
   });
 
+  it("takes objectStorage as an optional true or false, and reads a file without it as before (ADR 0122)", () => {
+    for (const objectStorage of [true, false]) {
+      const entry = { ...REHEARSAL, objectStorage };
+      expect(parse(entry)).toEqual({ ok: true, entry });
+    }
+    // A file written before the field has no key at all, and keeps none.
+    const without = parse(REHEARSAL);
+    expect(without.ok && "objectStorage" in without.entry).toBe(false);
+    for (const objectStorage of ["true", 1, null, {}, []]) {
+      expect(refusalOf({ ...REHEARSAL, objectStorage }), String(objectStorage)).toBe(
+        "object_storage",
+      );
+    }
+    // Another optional-looking key is still an extra field.
+    expect(refusalOf({ ...REHEARSAL, objectstorage: true })).toBe("fields");
+  });
+
   it("takes createdOn as a real calendar date written YYYY-MM-DD", () => {
     for (const good of ["2026-11-13", "2028-02-29", "2026-12-31", "2000-01-01"]) {
       expect(refusalOf({ ...REHEARSAL, createdOn: good }), good).toBe(null);

@@ -9,6 +9,7 @@
 // deploy it is asked for and answers what the test sets (the release waiting by default), and
 // refuses setup and secrets as the real one does. No network, no Cloudflare and no GitHub.
 import type {
+  BucketStep,
   ClusterDeploy,
   ClusterDeployTarget,
   DeployTarget,
@@ -69,10 +70,19 @@ export function createFakeStagingTarget(): FakeStagingTarget {
     },
     async setUp(request) {
       setUps.push({ ...request });
-      if (setUpSlugs.has(request.slug)) {
+      // A bucket line only for a request with object storage, as the real target (ADR 0122).
+      const made = setUpSlugs.has(request.slug);
+      const step: BucketStep = made
+        ? "found"
+        : request.dryRun
+          ? "would_create"
+          : "created";
+      const bucket = request.objectStorage ? { bucket: step } : {};
+      if (made) {
         return {
           outcome: request.dryRun ? "dry_run" : "set_up",
           database: "found",
+          ...bucket,
           placeholder: "kept",
         };
       }
@@ -80,11 +90,17 @@ export function createFakeStagingTarget(): FakeStagingTarget {
         return {
           outcome: "dry_run",
           database: "would_create",
+          ...bucket,
           placeholder: "would_upload",
         };
       }
       setUpSlugs.add(request.slug);
-      return { outcome: "set_up", database: "created", placeholder: "uploaded" };
+      return {
+        outcome: "set_up",
+        database: "created",
+        ...bucket,
+        placeholder: "uploaded",
+      };
     },
     async putSecret(slug, name) {
       secretNames.set(slug, (secretNames.get(slug) ?? new Set()).add(name));

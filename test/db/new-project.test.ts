@@ -2,7 +2,7 @@
 // form on the real Postgres store as the factory_runner role, with the fake deploy target and
 // fakes of the settings, the workflow starts, the repositories, the DNS lookup and
 // BOOTSTRAP_TOKEN's access and Bootstrap's runs: the project row round-trips exactly with its
-// display name and `deploy_target` (migration 0028), two runs at once give one row and no
+// display name, `deploy_target` (migration 0028) and `object_storage` (migration 0044), two runs at once give one row and no
 // refusal, and an insert the slug's unique constraint refuses (a run whose row was not visible
 // yet) is read as the row this form recorded, which holds the constraint's name
 // `projects_slug_key` to the one the core expects. Synthetic data only.
@@ -104,6 +104,26 @@ describe.skipIf(!adminUrl)(
         "select name, deploy_target from factory.projects where slug = 'garden-notes'",
       );
       expect(row.rows).toEqual([{ name: "Garden Notes", deploy_target: "cloudflare" }]);
+    });
+
+    it("records object storage when the box is ticked, and reads it back only then (migration 0044, ADR 0122)", async () => {
+      const result = await form().create({
+        ...input("tool-shed"),
+        objectStorage: true,
+      });
+      expect(result.outcome).toBe("created");
+      expect(await store.getProjectBySlug("tool-shed")).toEqual({
+        id: expect.stringMatching(/^77000000-/) as string,
+        ...plannedProject("tool-shed", "Garden Notes", true),
+        createdAt: T0,
+      });
+      const row = await pool.query(
+        "select slug, object_storage from factory.projects where slug in ('garden-notes', 'tool-shed') order by slug",
+      );
+      expect(row.rows).toEqual([
+        { slug: "garden-notes", object_storage: false },
+        { slug: "tool-shed", object_storage: true },
+      ]);
     });
 
     it("gives one row and no refusal for two runs at once", async () => {
