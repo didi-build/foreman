@@ -14,7 +14,8 @@
 // (`createCaptureReads`, ./option-capture.ts), the screen lock on a design item's head in a state
 // whose move reads `visual_comparison` (Finishing design and In QA review) when one is due (ADR
 // 0120 slices 4 and 5b, D-546, D-550, ./screen-locks.ts), which is never due for an item whose
-// approved option has no screens, and the advance into In QA review when the advance check says its
+// approved option has no screens, with its result or its refusal then shown on the pull request
+// (ADR 0121, D-557), and the advance into In QA review when the advance check says its
 // guards pass now (`createAdvances`, `advanceItem` in ./reconcile-steps.ts), and then a builder's
 // done report asked while CI was still pending on that head, asked again now CI has a result
 // (D-506, `waitingReportPass` in ./builder-runs.ts). They are the same checks and steps, in the
@@ -94,7 +95,7 @@ async function afterCiEnds(
     if (capture !== undefined) step.optionCapture = capture;
     const lock = await attempt(
       () => locks.due(nodeId),
-      () => screenLockPass(deps, [nodeId]),
+      () => screenLockPass(deps, "ingest", [nodeId]),
     );
     if (lock !== undefined) step.screenLock = lock;
     const advance = await attempt(

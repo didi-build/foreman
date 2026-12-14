@@ -3,8 +3,10 @@
 // `visual_comparison`, two locks of the same head that race record it once, since the item's row
 // is locked before the check, and the row read back from Postgres is the shape
 // `readVisualComparison` reads. The merge guard of QA review reads it: a lock that matches lets
-// QA's independent pass through, and one that differs refuses the merge. Synthetic images in a
-// fake screenshot port; no network.
+// QA's independent pass through, and one that differs refuses the merge. Two lock and post steps
+// that race on one head post one comment on the pull request, since only the step that records
+// posts (ADR 0121 slice 1, D-557). Synthetic images in a fake screenshot port and recording
+// stand-ins for the image write and the comment post; no network.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -12,10 +14,13 @@ import {
   applyMigrations,
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
+import { FakeQaReports } from "../../src/adapters/github/qa-reports-fake.ts";
+import { FakeScreenLockImages } from "../../src/adapters/github/screen-lock-images-fake.ts";
 import { pngCodec } from "../../src/adapters/screenshots/png.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { readVisualComparison } from "../../src/core/guards/evidence.ts";
 import { createLibrary } from "../../src/core/library.ts";
+import { createScreenLockReports } from "../../src/core/screen-lock-report.ts";
 import { createScreenLocks, screenLockRef } from "../../src/core/screen-lock.ts";
 import type { Store } from "../../src/core/store.ts";
 import { paintBox } from "../../src/core/visual-diff.ts";
@@ -168,6 +173,50 @@ describe.skipIf(!adminUrl)(
         pass: false,
         detail: `visual comparison failed on head ${BUILD}`,
       });
+    });
+
+    it("posts one comment when two lock and post steps race on one head: only the one that records posts (D-557)", async () => {
+      const s = await setup("8f900000-0000-4000-8000", "lock-d");
+      const [home, settings] = LOCKED as [string, string];
+      s.t.putHead([
+        {
+          screen: home,
+          raster: paintBox(
+            s.t.approved(home),
+            { x: 10, y: 10, width: 2, height: 2 },
+            [0, 0, 0, 255],
+          ),
+        },
+        { screen: settings },
+      ]);
+      const images = new FakeScreenLockImages();
+      const comments = new FakeQaReports();
+      const reports = createScreenLockReports({
+        store,
+        screenLockImages: images,
+        qaReports: comments,
+        png: pngCodec,
+      });
+      const step = async () => {
+        const seen = await s.locks.see(s.t.nodeId);
+        return { step: seen.step.step, report: await reports.show(seen, "ingest") };
+      };
+      const steps = await Promise.all([step(), step()]);
+      expect(steps.sort((a, b) => a.step.localeCompare(b.step))).toEqual([
+        { step: "already_recorded", report: null },
+        {
+          step: "recorded",
+          report: {
+            step: "posted",
+            pullRequest: 7,
+            images: { written: true, commitSha: images.writes[0]?.commitSha },
+            comment: { posted: true },
+          },
+        },
+      ]);
+      expect(await s.rows()).toHaveLength(1);
+      expect(images.writes).toHaveLength(1);
+      expect(comments.comments.map((c) => c.pullRequest)).toEqual([7]);
     });
   },
 );

@@ -1,10 +1,12 @@
 // Test support for the flows (build plan M3.1, M3.2): the reconcile fixture's store, contracts,
 // guards, clock, ids and fake GitHub, plus a fake agent runtime, a fake task source, a fake read
 // of CI's `qa-site` builds, generated state API tokens and a Windmill execution count the test
-// sets, and the discussion record a Council run's image gives for the discussion its task carried
-// (ADR 0119 slice 6e). Fake data only; nothing reaches Windmill, a cluster, a model or GitHub.
+// sets, the discussion record a Council run's image gives for the discussion its task carried
+// (ADR 0119 slice 6e), and recording stand-ins for QA's posts and the screen lock's images (D-513,
+// D-557). Fake data only; nothing reaches Windmill, a cluster, a model or GitHub.
 import { randomBytes } from "node:crypto";
 import { FakeQaReports } from "../../src/adapters/github/qa-reports-fake.ts";
+import { FakeScreenLockImages } from "../../src/adapters/github/screen-lock-images-fake.ts";
 
 import type {
   AgentRunStatus,
@@ -259,6 +261,7 @@ export function flowDepsFor(
   const repoMaps = createFakeRepoMaps();
   const qaSites = createFakeQaSites();
   const qaReports = new FakeQaReports();
+  const screenLockImages = new FakeScreenLockImages();
   const repoScans = createFakeRepoScans();
   const projectSettings = createFakeProjectSettings();
   const projectWorkflows = createFakeProjectWorkflows();
@@ -283,6 +286,7 @@ export function flowDepsFor(
     repoMaps,
     qaSites,
     qaReports,
+    screenLockImages,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -328,6 +332,7 @@ export function flowDepsFor(
     repoMaps,
     qaSites,
     qaReports,
+    screenLockImages,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -361,6 +366,7 @@ export async function createFlowFixture(
     repoMaps,
     qaSites,
     qaReports,
+    screenLockImages,
     repoScans,
     projectSettings,
     projectWorkflows,
@@ -401,6 +407,7 @@ export async function createFlowFixture(
     repoMaps,
     qaSites,
     qaReports,
+    screenLockImages,
     repoScans,
     projectSettings,
     projectWorkflows,

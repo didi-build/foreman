@@ -6,8 +6,9 @@
 // screen, each recorded as `differs` with one fixed finding; the refusals that record nothing (a
 // screen rendered twice, another renderer, D-279, an unreadable or invalid bundle, a PNG that does
 // not check out); no bundle yet; an item whose approved option has no screens, which gets nothing;
-// once per head; the fingerprint computed from the decoded pixels; the switches; and the readers
-// that already act on a `visual_comparison` (D-252), which read the lock's row unchanged.
+// once per head; the fingerprint computed from the decoded pixels; the switches; the readers that
+// already act on a `visual_comparison` (D-252), which read the lock's row unchanged; and what
+// `see` hands the comment on the pull request, with the same step and row (ADR 0121).
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 
@@ -26,6 +27,7 @@ import {
   PIXEL_EXACT,
   screenLockRef,
   type LockDifference,
+  type SeenScreen,
 } from "../src/core/screen-lock.ts";
 import { rasterFingerprint, type Renderer } from "../src/core/screenshot-manifest.ts";
 import type { Json } from "../src/core/store.ts";
@@ -93,6 +95,20 @@ function withTextChunk(png: Uint8Array): Uint8Array {
   const at = 33;
   return Buffer.concat([png.subarray(0, at), length, body, crc, png.subarray(at)]);
 }
+
+/** A raster as a short value to compare: its size and its pixels' SHA-256. */
+const pixelsOf = (raster: Raster | null) =>
+  raster === null
+    ? null
+    : { width: raster.width, height: raster.height, sha256: sha256(raster.data) };
+
+/** What the lock saw of each screen, with each image as `pixelsOf` gives it. */
+const sightOf = (screens: readonly SeenScreen[] | undefined) =>
+  screens?.map((s) => ({
+    ...s,
+    head: pixelsOf(s.head),
+    approved: pixelsOf(s.approved),
+  }));
 
 /** One pixel of a raster in another colour. */
 const onePixel = (raster: Raster): Raster =>
@@ -724,6 +740,104 @@ describe("the screen lock (unit: memory store, fake screenshot port, ADR 0120 sl
       expect(t.screenshots.reads).toEqual([]);
       expect(await rows()).toEqual([]);
     }
+  });
+
+  it("sees what the comment on the pull request shows, with the same step and record as lock, which reads no more than before (ADR 0121)", async () => {
+    const head = solidRaster(375, 900, [250, 250, 250, 255]);
+    const put = (t: LockSetup) =>
+      t.putHead([
+        { screen: HOME, raster: head },
+        { screen: SETTINGS, at: { name: "b", path: OTHER_PATH } },
+      ]);
+    const locked = await setup();
+    put(locked.t);
+    const step = await locked.locks.lock(locked.t.nodeId);
+    expect(step).toMatchObject({ step: "recorded", outcome: "differs" });
+    // Another size and a missing render need no approved image for the record.
+    expect(locked.t.screenshots.reads).toEqual([`${REPO}@${BUILD}:screens`]);
+
+    const seeing = await setup();
+    put(seeing.t);
+    const seen = await seeing.locks.see(seeing.t.nodeId);
+    expect(seen.step).toEqual(step);
+    expect((await seeing.rows())[0]!.payload).toEqual(
+      (await locked.rows())[0]!.payload,
+    );
+    // The approved images come from the capture commit's bundle, read once.
+    expect(seeing.t.screenshots.reads).toEqual([
+      `${REPO}@${BUILD}:screens`,
+      `${REPO}@${HEAD}:screens`,
+    ]);
+    expect([seen.sight?.headSha, seen.sight?.repo]).toEqual([BUILD, REPO]);
+    expect(sightOf(seen.sight?.screens)).toEqual([
+      {
+        screen: HOME,
+        render: "phone",
+        difference: "size_differs",
+        changedArea: null,
+        head: pixelsOf(head),
+        approved: pixelsOf(seeing.t.approved(HOME)),
+      },
+      {
+        screen: SETTINGS,
+        render: "phone",
+        difference: "not_rendered",
+        changedArea: null,
+        head: null,
+        approved: pixelsOf(seeing.t.approved(SETTINGS)),
+      },
+    ]);
+
+    // Other pixels: both images and the area; a match keeps no image.
+    const pixels = await setup();
+    const changed = onePixel(pixels.t.approved(HOME));
+    pixels.t.putHead([{ screen: HOME, raster: changed }, { screen: SETTINGS }]);
+    expect(sightOf((await pixels.locks.see(pixels.t.nodeId)).sight?.screens)).toEqual([
+      {
+        screen: HOME,
+        render: "phone",
+        difference: "pixels_differ",
+        changedArea: { x: 200, y: 300, width: 1, height: 1 },
+        head: pixelsOf(changed),
+        approved: pixelsOf(pixels.t.approved(HOME)),
+      },
+      {
+        screen: SETTINGS,
+        render: "phone",
+        difference: null,
+        changedArea: null,
+        head: null,
+        approved: null,
+      },
+    ]);
+
+    // The approved bundle no longer readable: no approved image, the same record.
+    const gone = await setup();
+    gone.t.screenshots.put(REPO, HEAD, "screens", { manifest: {}, files: new Map() });
+    put(gone.t);
+    const goneSeen = await gone.locks.see(gone.t.nodeId);
+    expect(goneSeen.step).toEqual(step);
+    expect(goneSeen.sight?.screens.map((s) => [s.difference, s.approved])).toEqual([
+      ["size_differs", null],
+      ["not_rendered", null],
+    ]);
+
+    // A refusal: the head and the repository, no screens; a wait: nothing seen.
+    const refused = await setup();
+    expect(await refused.locks.see(refused.t.nodeId)).toEqual({
+      step: { nodeId: refused.t.nodeId, step: "bundle_missing" },
+      sight: null,
+    });
+    refused.t.putHead(refused.t.approvedScreens(), { renderer: null });
+    expect(await refused.locks.see(refused.t.nodeId)).toEqual({
+      step: {
+        nodeId: refused.t.nodeId,
+        step: "refused",
+        reason: "renderer_unknown",
+        text: LOCK_REFUSAL_TEXT.renderer_unknown,
+      },
+      sight: { headSha: BUILD, repo: REPO, screens: [] },
+    });
   });
 
   it("never quotes a path, a file, a URL or an id in a refusal or a finding", () => {
