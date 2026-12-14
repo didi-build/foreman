@@ -198,6 +198,8 @@ Didi adds a project with one form, `f/foreman/new_project`, and running it is th
 
 The throwaway project stays until a removal path exists (ADR 0118, Consequences): its file, namespace, Worker, database, record and repository. Choose its name knowing that.
 
+**Object storage.** The form's last box, `objectStorage`, is unticked by default. Tick it for a project that needs file storage: the setup then makes the R2 bucket `<slug>-staging` after the database (its own `bucket` line), the file says `"objectStorage": true`, the row records it, and every staging deploy binds the bucket as `BUCKET` (ADR 0122). It needs the R2 token (step 21). Choose it when you create the project: turning it on later is not built yet (N-131).
+
 **What the form does, in order** (each step found before it is made, so a run again after a failure does the rest and makes nothing twice):
 
 1. **Checks, before any effect.** The short name is 1 to 47 lowercase letters, digits or hyphens, starts and ends with a letter or digit, and has no two hyphens together; `foreman` is refused. The display name (at most 60 characters) and the purpose (at most 200) are one line each. The kill switch refuses before anything is read; dry run only reads. Then the form reads Foreman's standard size (`projectStandardQuota` in `infra/kubernetes/settings/production.json` on main) and checks that each piece is absent or as an earlier run of this form made it: the file `projects/<slug>.json` with exactly these values, the store's row, the repository (public and generated from `didi-build/launchpad` under exactly this name), and, while the file is absent, no public DNS record for `<slug>.didi.build`. Anything else refuses with fixed text and nothing is made.
@@ -860,7 +862,8 @@ A project that asks for object storage gets an R2 bucket `<slug>-staging`, bound
 1. **Create the token** (new-credentials gate). In Cloudflare, Manage account, Account API tokens, Create token, Custom token: name it `foreman-r2`, give it one permission, Account, Workers R2 Storage, Edit, on the Foreman account only, with no IP filter or end date. Cloudflare gives this permission per account, so it can reach every bucket, Foreman's state bucket included; Foreman's code can only read one bucket by a name ending in `-staging` and create one, and nothing else (`R2_ALLOWED_CALLS`).
 2. **Store it** in Windmill as a secret variable at `f/foreman/platform/cloudflare/r2-token`, beside the D1 token.
 3. **Approve the Windmill deploy** of the slice that reads it, as for any change to the flows.
-4. **Check it on the first project that asks.** The setup's result says `bucket: created`, and the Worker answers with `env.BUCKET` at `<slug>.didi.build/api` once the product uses it. Until the opt-in box is on the New project form (ADR 0122 slice 3), no project asks.
+4. **Approve the migrations job** that adds `object_storage` to the projects table (`0044_project_object_storage.sql`, step 9a), with slice 3's Windmill deploy.
+5. **Check it on the first project that asks.** Run the New project form with the object storage box ticked ("Adding a project"): its `bucket` line says created, and the Worker answers with `env.BUCKET` at `<slug>.didi.build/api` once the product uses it.
 
 Record the result with the date in D-563.
 

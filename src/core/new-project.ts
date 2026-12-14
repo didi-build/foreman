@@ -1,13 +1,15 @@
 // Didi's New project form (ADR 0118 appendix C, D-434, D-435, D-442 to D-447, O-161). The called
-// flow `f/foreman/new_project` (flows/new-project.ts) takes four boxes, the short name (slug), the
-// display name, a one-line purpose and the personal-data answer (ticked by default, D-435), and
-// running it is Didi's one approval (D-434). Everything else is fixed: a public repository
+// flow `f/foreman/new_project` (flows/new-project.ts) takes five boxes, the short name (slug), the
+// display name, a one-line purpose, the personal-data answer (ticked by default, D-435) and the
+// object storage answer (unticked by default, ADR 0122), and running it is Didi's one approval
+// (D-434). Everything else is fixed: a public repository
 // (D-348), the standard size (D-436) and the Cloudflare target (D-441).
 //
 // Checks, before any effect:
 // 1. The input. The slug follows the project file's rule (`isProjectEntrySlug`, ./project-entry.ts)
 //    and is not `foreman`, Foreman's own (appendix G). The display name and purpose are trimmed,
-//    then follow the file's rules. The personal-data answer is a box.
+//    then follow the file's rules. The personal-data answer is a box, and so is the object storage
+//    answer, which reads as unticked when the input leaves it out.
 // 2. The switches, read as the other Didi forms read them: the kill switch refuses before anything
 //    is read, and dry run goes on with the reads only and says what each step would do.
 // 3. Reads only: Foreman's standard size from `foreman`'s main (check 4 of the appendix, read first
@@ -21,8 +23,9 @@
 // Effects, in order, each found before it is made, so running the form again after a partial
 // failure does the rest and makes nothing twice:
 // 1. and 2. The deploy target's `setUp` (O-160): the D1 database `<slug>-staging` with the hint
-//    `enam` (D-447), then the placeholder Worker, kept when a Worker exists (D-438). First, because
-//    the route needs the Worker (O-112, O-140).
+//    `enam` (D-447), then, only with object storage ticked, the R2 bucket `<slug>-staging` (its
+//    own `bucket` line, ADR 0122), then the placeholder Worker, kept when a Worker exists (D-438).
+//    First, because the route needs the Worker (O-112, O-140).
 // 3. The settings file `projects/<slug>.json`, through a write that can only create (D-442,
 //    D-443): no `sha`, so GitHub never replaces a file. When GitHub does not create it, the file
 //    is read again and kept only when it holds these values.
@@ -30,7 +33,8 @@
 //    holds the file (D-443, D-444). Starting them again is harmless: a plan with nothing to do
 //    applies nothing. The form does not wait for them.
 // 5. The repository from `didi-build/launchpad`, with the purpose as its description (D-346).
-// 6. The store's row: the display name as `name`, the Cloudflare target, staging at
+// 6. The store's row: the display name as `name`, the Cloudflare target, the object storage
+//    answer (migration 0044), staging at
 //    `https://<slug>.didi.build` and no production (D-345), in one transaction that reads both
 //    switches again.
 // 7. Bootstrap (D-358, O-114): the repository gets `BOOTSTRAP_TOKEN`'s access, then Bootstrap is
@@ -188,6 +192,8 @@ export interface NewProjectInput {
   /** One line: the repository's description, which Bootstrap reads, and the placeholder's text. */
   purpose: string;
   collectsPersonalData: boolean;
+  /** Whether the project gets an R2 bucket (ADR 0122). Left out reads as false. */
+  objectStorage?: boolean;
   /** The Windmill run's id, named in the settings commit's message. Left out when not a UUID. */
   runId?: string | null;
 }
@@ -202,7 +208,20 @@ export const NEW_PROJECT_STEPS = [
   "record",
   "bootstrap",
 ] as const;
-export type NewProjectStep = (typeof NEW_PROJECT_STEPS)[number];
+/**
+ * The steps for a project with object storage: the bucket's line after the database's (ADR 0122).
+ * A project without it shows no bucket line at all.
+ */
+export const OBJECT_STORAGE_STEPS = [
+  "database",
+  "bucket",
+  ...NEW_PROJECT_STEPS.slice(1),
+] as const;
+export type NewProjectStep = (typeof OBJECT_STORAGE_STEPS)[number];
+
+/** The steps a run shows, by its object storage answer. */
+export const stepsFor = (objectStorage: boolean): readonly NewProjectStep[] =>
+  objectStorage ? OBJECT_STORAGE_STEPS : NEW_PROJECT_STEPS;
 
 export type StepOutcome =
   | "created"
@@ -241,6 +260,8 @@ export const NEW_PROJECT_REFUSALS = {
   invalid_purpose: `The purpose must be one line of 1 to ${DESCRIPTION_MAX_CHARS} characters, with no control or format character: nothing was read or created.`,
   invalid_personal_data:
     "The personal-data answer must be the box, ticked or not: nothing was read or created.",
+  invalid_object_storage:
+    "The object storage answer must be the box, ticked or not: nothing was read or created.",
   kill_switch: "The kill switch is on: nothing was read, created, written or started.",
   standard_quota_unreadable:
     "Foreman's standard size (projectStandardQuota in infra/kubernetes/settings/production.json on didi-build/foreman's main) could not be read through GitHub, or is not a quota in full: nothing was created.",
@@ -340,6 +361,13 @@ const STEP_TEXTS: Record<
     would_create: (s) =>
       `Would create the D1 database ${s}-staging, in Eastern North America (D-447).`,
   },
+  bucket: {
+    created: (s) =>
+      `Created the R2 bucket ${s}-staging, in Eastern North America, bound to the Worker as BUCKET (ADR 0122).`,
+    found: (s) => `Found the R2 bucket ${s}-staging an earlier run made: reused.`,
+    would_create: (s) =>
+      `Would create the R2 bucket ${s}-staging, in Eastern North America, bound to the Worker as BUCKET (ADR 0122).`,
+  },
   placeholder: {
     created: (s) =>
       `Uploaded the placeholder Worker ${s}-staging: a page at / and an answer at /api/health (D-438).`,
@@ -410,10 +438,14 @@ export function projectFileText(entry: ProjectEntry): string {
 /** Every project the form records deploys to Cloudflare (D-435, D-441). */
 export const NEW_PROJECT_TARGET = "cloudflare" satisfies DeployTargetName;
 
-/** The row the form records (D-345, D-441), apart from its id and time. */
+/**
+ * The row the form records (D-345, D-441), apart from its id and time. Object storage is in it
+ * only when ticked, as a row read back carries it (ADR 0122).
+ */
 export function plannedProject(
   slug: string,
   displayName: string,
+  objectStorage = false,
 ): Omit<Project, "id" | "createdAt"> {
   return {
     slug,
@@ -427,6 +459,7 @@ export function plannedProject(
     prodRequiresApproval: true,
     stagingUrl: projectStagingUrl(slug),
     deployTarget: NEW_PROJECT_TARGET,
+    ...(objectStorage ? { objectStorage: true } : {}),
   };
 }
 
@@ -449,13 +482,19 @@ function fileMatches(slug: string, text: string, planned: ProjectEntry): boolean
     e.purpose === planned.purpose &&
     e.collectsPersonalData === planned.collectsPersonalData &&
     e.deployTarget === planned.deployTarget &&
+    (e.objectStorage ?? false) === (planned.objectStorage ?? false) &&
     sameQuota(e.quota, planned.quota)
   );
 }
 
 /** Whether a store row is exactly the one this form records for these values. */
-function rowMatches(row: Project, slug: string, displayName: string): boolean {
-  const planned = plannedProject(slug, displayName);
+function rowMatches(
+  row: Project,
+  slug: string,
+  displayName: string,
+  objectStorage: boolean,
+): boolean {
+  const planned = plannedProject(slug, displayName, objectStorage);
   return (
     row.slug === planned.slug &&
     row.name === planned.name &&
@@ -465,7 +504,8 @@ function rowMatches(row: Project, slug: string, displayName: string): boolean {
     JSON.stringify(row.privilegedPathsExtra) === "[]" &&
     row.prodRequiresApproval === true &&
     row.stagingUrl === planned.stagingUrl &&
-    row.deployTarget === planned.deployTarget
+    row.deployTarget === planned.deployTarget &&
+    (row.objectStorage ?? false) === objectStorage
   );
 }
 
@@ -477,6 +517,7 @@ function checkInput(input: NewProjectInput):
       displayName: string;
       purpose: string;
       personalData: boolean;
+      objectStorage: boolean;
     }
   | { ok: false; reason: NewProjectRefusal } {
   const slug: unknown = input?.slug;
@@ -491,7 +532,18 @@ function checkInput(input: NewProjectInput):
   const personalData: unknown = input?.collectsPersonalData;
   if (typeof personalData !== "boolean")
     return { ok: false, reason: "invalid_personal_data" };
-  return { ok: true, slug, displayName: name, purpose, personalData };
+  const storageIn: unknown = input?.objectStorage;
+  const storage = storageIn === undefined ? false : storageIn;
+  if (typeof storage !== "boolean")
+    return { ok: false, reason: "invalid_object_storage" };
+  return {
+    ok: true,
+    slug,
+    displayName: name,
+    purpose,
+    personalData,
+    objectStorage: storage,
+  };
 }
 
 /** What the checks found already there: each absent, or as an earlier run of this form made it. */
@@ -523,6 +575,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
   async function check(
     slug: string,
     displayName: string,
+    objectStorage: boolean,
     planned: (quota: ProjectQuota) => ProjectEntry,
   ): Promise<Found | { refusal: NewProjectRefusal }> {
     let quota: ProjectQuota;
@@ -540,7 +593,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
     if (file !== null && !fileMatches(slug, file.text, planned(quota)))
       return { refusal: "settings_file_taken" };
     const record = await store.getProjectBySlug(slug);
-    if (record !== null && !rowMatches(record, slug, displayName))
+    if (record !== null && !rowMatches(record, slug, displayName, objectStorage))
       return { refusal: "record_taken" };
     let facts: RepositoryFacts | null;
     try {
@@ -606,13 +659,16 @@ export function createNewProjectForm(deps: NewProjectDeps) {
   async function record(
     slug: string,
     displayName: string,
+    objectStorage: boolean,
   ): Promise<"created" | "found" | { refusal: NewProjectRefusal }> {
     const existing = async (
       read: Pick<Store, "getProjectBySlug">,
     ): Promise<"found" | { refusal: NewProjectRefusal } | null> => {
       const row = await read.getProjectBySlug(slug);
       if (row === null) return null;
-      return rowMatches(row, slug, displayName) ? "found" : { refusal: "record_taken" };
+      return rowMatches(row, slug, displayName, objectStorage)
+        ? "found"
+        : { refusal: "record_taken" };
     };
     type Recorded = "created" | "found" | { refusal: NewProjectRefusal };
     try {
@@ -625,7 +681,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         if (there !== null) return there;
         await tx.insertProject({
           id: ids.next(),
-          ...plannedProject(slug, displayName),
+          ...plannedProject(slug, displayName, objectStorage),
           createdAt: clock.now(),
         });
         return "created";
@@ -656,7 +712,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       // 1. The input.
       const checked = checkInput(input);
       if (!checked.ok) return early(checked.reason);
-      const { slug, displayName, purpose, personalData } = checked;
+      const { slug, displayName, purpose, personalData, objectStorage } = checked;
 
       // 2. The switches.
       if ((await store.getSetting("kill_switch"))?.value === true)
@@ -672,9 +728,10 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         collectsPersonalData: personalData,
         quota,
         deployTarget: NEW_PROJECT_TARGET,
+        objectStorage,
         createdOn: clock.now().toISOString().slice(0, 10),
       });
-      const found = await check(slug, displayName, planned);
+      const found = await check(slug, displayName, objectStorage, planned);
       if ("refusal" in found) {
         return {
           ...early(found.refusal),
@@ -698,9 +755,8 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         extra: Pick<NewProjectResult, "githubStatus" | "cloudflare"> = {},
       ): NewProjectResult => {
         steps.push({ step, outcome: "refused", text: NEW_PROJECT_REFUSALS[reason] });
-        for (const later of NEW_PROJECT_STEPS.slice(
-          NEW_PROJECT_STEPS.indexOf(step) + 1,
-        ))
+        const shown = stepsFor(objectStorage);
+        for (const later of shown.slice(shown.indexOf(step) + 1))
           steps.push({ step: later, outcome: "not_reached", text: NOT_REACHED_TEXT });
         return {
           outcome: "refused",
@@ -717,9 +773,12 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       const setUpLines = (setUp: ProjectSetUp): NewProjectResult | null => {
         const database = setUp.database;
         if (database !== undefined) line("database", database);
+        if (setUp.bucket !== undefined) line("bucket", setUp.bucket);
         if (setUp.outcome === "refused") {
           return stop(
-            setUp.step === "placeholder" ? "placeholder" : "database",
+            setUp.step === "placeholder" || setUp.step === "bucket"
+              ? setUp.step
+              : "database",
             "setup_refused",
             {
               ...(setUp.detail ? { cloudflare: setUp.detail } : {}),
@@ -740,6 +799,8 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       const bootstrapLink = `${repositoryLink}/actions/workflows/${BOOTSTRAP_WORKFLOW_FILE}`;
       const commitLink = (commit: string) =>
         `https://github.com/${PROJECTS_REPOSITORY}/commit/${commit}`;
+      // The setup asks for a bucket only with the box ticked; otherwise its request is as before.
+      const storageAsked = objectStorage ? { objectStorage: true } : {};
       // The target the row this form records names: Cloudflare (D-441, O-166).
       const setUpTarget = projectTargetOf(deps.targets, {
         deployTarget: NEW_PROJECT_TARGET,
@@ -758,6 +819,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
           displayName,
           purpose,
           dryRun: true,
+          ...storageAsked,
         });
         const stopped = setUpLines(setUp);
         if (stopped) return stopped;
@@ -794,7 +856,12 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       }
 
       // 1 and 2. The database, then the placeholder Worker (O-160).
-      const setUp = await setUpTarget.setUp({ slug, displayName, purpose });
+      const setUp = await setUpTarget.setUp({
+        slug,
+        displayName,
+        purpose,
+        ...storageAsked,
+      });
       const stopped = setUpLines(setUp);
       if (stopped) return stopped;
 
@@ -871,7 +938,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       links.repository = repositoryLink;
 
       // 6. The store's row.
-      const recorded = await record(slug, displayName);
+      const recorded = await record(slug, displayName, objectStorage);
       if (typeof recorded === "object") return stop("record", recorded.refusal);
       line("record", recorded);
 

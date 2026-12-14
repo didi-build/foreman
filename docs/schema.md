@@ -16,21 +16,24 @@ These three are proposals that need Didi's confirmation with the rest of the sch
 
 ## projects
 
-| Column                 | Type        | Notes                                                        |
-| ---------------------- | ----------- | ------------------------------------------------------------ |
-| id                     | uuid pk     |                                                              |
-| slug                   | text unique | Short name, for example `we-met`                             |
-| name                   | text        |                                                              |
-| repo                   | text        | `owner/name`                                                 |
-| linear_project_id      | text null   |                                                              |
-| gallery_path_override  | text null   | The standard path comes from Launchpad. Set only to override |
-| privileged_paths_extra | jsonb       | Additions to the Launchpad default list                      |
-| prod_requires_approval | boolean     | Confirmed by a check, not assumed. Used by the merge guard   |
-| staging_url            | text null   |                                                              |
-| deploy_target          | text        | `cloudflare` or `cluster`, `cloudflare` by default (0028)    |
-| created_at             | timestamptz |                                                              |
+| Column                 | Type        | Notes                                                         |
+| ---------------------- | ----------- | ------------------------------------------------------------- |
+| id                     | uuid pk     |                                                               |
+| slug                   | text unique | Short name, for example `we-met`                              |
+| name                   | text        |                                                               |
+| repo                   | text        | `owner/name`                                                  |
+| linear_project_id      | text null   |                                                               |
+| gallery_path_override  | text null   | The standard path comes from Launchpad. Set only to override  |
+| privileged_paths_extra | jsonb       | Additions to the Launchpad default list                       |
+| prod_requires_approval | boolean     | Confirmed by a check, not assumed. Used by the merge guard    |
+| staging_url            | text null   |                                                               |
+| deploy_target          | text        | `cloudflare` or `cluster`, `cloudflare` by default (0028)     |
+| object_storage         | boolean     | Whether the project has an R2 bucket, false by default (0044) |
+| created_at             | timestamptz |                                                               |
 
 Where each project's product runs, `deploy_target` (migration 0028, D-441, O-161), is the target the runner routes the project's deploy, setup and secrets to (ADR 0118 slice 9, O-166). The New project form records `cloudflare` for every project. Foreman's own row, on the `cluster` target, comes from migration 0031 (O-166): slug `foreman`, name `Foreman`, repo `didi-build/foreman`, no Linear project or gallery override, no extra privileged paths, `prod_requires_approval` true, no `staging_url` (Foreman has no staging, D-449), and a random id. The migration inserts it only while no row has the slug `foreman` and no other row names `didi-build/foreman`, and never changes a row it finds: one that differs gets a NOTICE naming what differs. No runner code updates a project row.
+
+Whether a project has object storage, `object_storage` (migration 0044, ADR 0122, O-186), is the New project form's box: when true, the project's setup makes the R2 bucket `<slug>-staging` and every staging deploy binds it as `BUCKET`. Every row recorded before the migration is false. `project_secret_names.name` also refuses `BUCKET` from 0044 on, as the form does.
 
 ## nodes
 

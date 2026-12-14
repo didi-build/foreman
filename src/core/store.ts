@@ -24,7 +24,8 @@ export interface Project {
   deployTarget: DeployTargetName;
   /**
    * Whether the project asked for object storage (ADR 0122): its staging deploys bind the R2
-   * bucket `<slug>-staging` as `BUCKET`. Absent reads as false.
+   * bucket `<slug>-staging` as `BUCKET`. Migration 0044 records it; a row read back carries the
+   * field only when true, and absent reads as false.
    */
   objectStorage?: boolean;
   createdAt: Date;
