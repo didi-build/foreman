@@ -58,9 +58,11 @@
 //    pixel-exact check of the approved screens at the head of each design item in a state whose
 //    move reads `visual_comparison` (Finishing design and In QA review) with none yet; it does
 //    nothing for an item whose approved option has no screens (ADR 0120 slices 4 and 5b, D-546,
-//    D-550, ./screen-locks.ts). Then each builder's done report made while CI was still pending
-//    on its head is asked again now CI has a result (D-506, ./builder-runs.ts): its move on a
-//    green head, or on a red one its counted refusal and the fix round.
+//    D-550, ./screen-locks.ts). A result it records is shown on the pull request; a refusal is
+//    not, since the ingest flow showed it (ADR 0121, D-557). Then each builder's done report made
+//    while CI was still pending on its head is asked again now CI has a result (D-506,
+//    ./builder-runs.ts): its move on a green head, or on a red one its counted refusal and the
+//    fix round.
 // 15. Last, the builder runs pass starts the fix round of each item a failed QA round, a staging
 //    check, a refused done report or an answered escalation sent back, the next step's run of each
 //    item a forward move handed on (Didi's approval into Finishing design; D-502), resumes a
@@ -347,7 +349,7 @@ export async function runLivePasses(
   const docsSites = await docsSitePass(deps);
   const optionCaptures = await optionCapturePass(deps);
   const visualAnswers = await visualAnswerPass(deps);
-  const screenLocks = await screenLockPass(deps);
+  const screenLocks = await screenLockPass(deps, "backstop");
   const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);

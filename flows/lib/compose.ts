@@ -3,9 +3,10 @@
 // task types and the bot files at the bundle's spec version, the guards, a clock and an id source,
 // the runner's GitHub client over the runner App's narrow tokens (D-381), the agent runtime, the
 // repo map's Job (and its scan mode), each run's task, the site QA's browser reads from CI (ADR
-// 0119 slice 5c), the staging check, the staging deploy (CI's
-// builds and the deploy adapter's target, O-116), the ports for `BOOTSTRAP_TOKEN`'s access, the New
-// project form's settings, workflow starts and DNS lookup (O-161), and the GitHub Apps' token
+// 0119 slice 5c), QA's posts and the screen lock's images on the pull request (D-513, D-557), the
+// staging check, the staging deploy (CI's builds and the deploy adapter's target, O-116), the
+// ports for `BOOTSTRAP_TOKEN`'s access, the New project form's settings, workflow starts and DNS
+// lookup (O-161), and the GitHub Apps' token
 // ports, each App's key and id read on its first token (O-125), and the Set project secret form's
 // short-lived secret variable, read and deleted with the job's own token (O-163). Flows take these
 // as `FlowDeps` and hold no rule of their own (architecture section 2.4); tests build `FlowDeps`
@@ -96,6 +97,11 @@ import {
 import { createRunnerGitHub } from "../../src/adapters/github/runner-github.ts";
 import { createRunnerAppTokens } from "../../src/adapters/github/runner-read-tokens.ts";
 import {
+  createScreenLockImageTokens,
+  type ScreenLockImageTokens,
+} from "../../src/adapters/github/screen-lock-image-tokens.ts";
+import { createGitHubScreenLockImages } from "../../src/adapters/github/screen-lock-images.ts";
+import {
   createSettingsWriteTokens,
   type SettingsWriteTokens,
 } from "../../src/adapters/github/settings-write-tokens.ts";
@@ -132,6 +138,7 @@ import type { QaSite, QaSites } from "../../src/core/qa-site.ts";
 import type { RepoMaps } from "../../src/core/repo-map.ts";
 import type { ShortLivedVariables } from "../../src/core/set-project-secret.ts";
 import type { RepoScans } from "../../src/core/scan.ts";
+import type { ScreenLockImages } from "../../src/core/screen-lock-report.ts";
 import type { StagingChecker } from "../../src/core/staging.ts";
 import type {
   ClusterDeployTarget,
@@ -277,6 +284,13 @@ export interface FlowDeps extends ReconcileDeps {
    * `checks: write` or `pull_requests: write` (src/adapters/github/qa-report-tokens.ts, D-522).
    */
   qaReports: QaReportPoster;
+  /**
+   * The screen lock's images for its comment on the pull request (ADR 0121, D-557): one commit
+   * per post on `refs/foreman/screen-lock/<pull request>`, written with the runner App's own image
+   * token, `contents: write` for one repository (src/adapters/github/screen-lock-image-tokens.ts).
+   * The comment itself goes through `qaReports.postComment`.
+   */
+  screenLockImages: ScreenLockImages;
   /**
    * The Scanner's stage 1 scan of a project's repository (D-300, O-92): the repo map Job in its
    * scan mode, with the same isolation and the same one `contents: read` token.
@@ -444,6 +458,8 @@ export interface GitHubAppTokens {
   installation: InstallationTokens;
   /** The QA App's tokens for showing a verdict on the pull request (D-160, D-513). */
   qaReport: QaReportTokens;
+  /** The runner App's screen lock image token: one repository, `contents: write` (D-557). */
+  screenLockImages: ScreenLockImageTokens;
 }
 
 /** The two HTTP ports the Apps' tokens use: the installation lookup and the mint. */
@@ -554,6 +570,10 @@ export function windmillGitHubAppTokens(
       http: http.get,
       post: http.post,
     }),
+    screenLockImages: {
+      mint: async (repository) =>
+        createScreenLockImageTokens(await runner()).mint(repository),
+    },
   };
 }
 
@@ -582,6 +602,21 @@ export function runnerGitHub(
 /** CI's screenshot bundles as workflow artifacts (D-242, D-267). */
 export function runnerScreenshotBundles(tokens: RunnerAppTokens): ScreenshotBundles {
   return createGitHubScreenshotBundles({ tokens, http: createGitHubHttp() });
+}
+
+/**
+ * The screen lock's images on the pull request's own reference (ADR 0121, D-557), each post with
+ * its own `contents: write` token for the one repository.
+ */
+export function runnerScreenLockImages(
+  tokens: ScreenLockImageTokens,
+): ScreenLockImages {
+  return createGitHubScreenLockImages({
+    tokens,
+    http: createGitHubHttp(),
+    post: createGitHubPostHttp(),
+    write: createGitHubWriteHttp(),
+  });
 }
 
 /** CI's `qa-site` build of a preview check's run, for QA's browser (O-174, D-267). */
@@ -824,6 +859,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
       tokens: apps.qaReport,
       post: createGitHubPostHttp(),
     }),
+    screenLockImages: runnerScreenLockImages(apps.screenLockImages),
     repoScans: runnerRepoScans(clusterParts, apps.runner),
     projectSettings: runnerProjectSettings(apps.runner, apps.settingsWrite),
     projectWorkflows: runnerProjectWorkflows(apps.workflowStart),

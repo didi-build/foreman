@@ -1,13 +1,14 @@
-// The HTTP port for the runner's `PUT` and `DELETE` writes to GitHub's REST API: adding a
+// The HTTP port for the runner's `PUT`, `PATCH` and `DELETE` writes to GitHub's REST API: adding a
 // repository to an organization secret's selected repositories (`PUT`) and removing it
-// (`DELETE`), both without a body (D-358, O-114), and the squash merge (`PUT` with a JSON body,
-// ./runner-github.ts, D-381). Tests pass a fake, so no test reaches the network. The token is sent
-// only in the `Authorization` header and never kept or logged.
+// (`DELETE`), both without a body (D-358, O-114), the squash merge (`PUT` with a JSON body,
+// ./runner-github.ts, D-381), and moving the screen lock's image reference (`PATCH`,
+// ./screen-lock-images.ts, D-557). Tests pass a fake, so no test reaches the network. The token is
+// sent only in the `Authorization` header and never kept or logged.
 import type { GitHubPostResponse } from "./post-http.ts";
 import { GitHubReadError, readBoundedBody } from "./runner-app-tokens.ts";
 
 export interface GitHubWriteRequest {
-  method: "PUT" | "DELETE";
+  method: "PUT" | "PATCH" | "DELETE";
   /** A path on `api.github.com`, starting with `/`. Never a full URL. */
   path: string;
   /** Sent as a bearer token. */
