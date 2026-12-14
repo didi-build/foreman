@@ -220,7 +220,7 @@ On 2026-12-12 Didi compared Foreman with an autonomous ML-experiment agent (Sagn
 2. **Two sets (D-554).** (Built: `set` in `src/eval/cases.ts`, `caseSet` in both result checks with `open` for an image from before D-554, migration 0043's `case_set`, the summary's `holdout` totals, CI's `holdout-separation` job over `scripts/lib/holdout-separation.mjs`, and section 4b of `AGENTS.md`.) `set` in `case.yaml`, required, with `open` on the twelve v1 cases. The test job's result line carries each run's set, a migration adds `case_set` to `model_eval_results`, the summary splits the sets, and the daily line shows holdout totals only. A check on the pull request's diff refuses a pull request that changes both a holdout case and a bot file, persona or check the set reads. A rule in `AGENTS.md` keeps agents that change instructions out of the holdout cases.
 3. **The first six holdout cases.** In their own pull request, for Didi to review and merge. It needs D-556 below first.
 
-### Fitting a larger set into one day (D-556, 2026-12-14)
+### Fitting a larger set into one day (D-556, decided by Didi on 2026-12-14)
 
 The Job's deadline is the sum of every planned run's minute limit plus 10 minutes, and until now a plan past one day (1,440 minutes) was refused (`plan_too_large`). Twelve cases already took 1,370 minutes in a baseline week. With the six holdout cases (18 in all) a baseline week needs about 2,010 minutes and a week without Claude about 1,510, so the weekly test would stop starting. Most runs end far inside their limits, so the sum of limits overstates the real time several times over.
 
