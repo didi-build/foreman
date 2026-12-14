@@ -126,14 +126,21 @@ describe.skipIf(!adminUrl)(
         "applied",
         expect.stringMatching(/^(noop|rejected)$/),
       ]);
+      // The losing start is refused at one of three points, by when it reads the item: before
+      // its start the item already moved (`state_changed`); its start check read the item in
+      // Ready for dev, then found it moved by the winner's first run when it checked the move's
+      // guards (`not_started`, `noop`); or admission found the winner's run (`not_admitted`,
+      // `item_has_active_run`). None of them counts as a failed start.
       const starts = passes
         .flatMap((p) => mineOf(p.dispatched))
         .map((d) =>
-          d.result?.outcome === "not_admitted" ? d.result.reason : d.result?.outcome,
+          d.result?.outcome === "not_admitted" || d.result?.outcome === "not_started"
+            ? d.result.reason
+            : d.result?.outcome,
         );
       expect(starts.filter((o) => o === "started")).toHaveLength(1);
       expect(starts.filter((o) => o !== "started")).toEqual([
-        expect.stringMatching(/^(item_has_active_run|state_changed)$/),
+        expect.stringMatching(/^(item_has_active_run|state_changed|noop)$/),
       ]);
 
       const third = await reconcileFlow(deps);
