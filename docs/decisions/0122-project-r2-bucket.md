@@ -1,6 +1,6 @@
 # 0122. An R2 bucket for projects that ask for one
 
-- **Status:** proposed on 2026-12-14 (D-563). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
+- **Status:** accepted on 2026-12-14, when the pull request that added it merged (PR 334). Proposed on 2026-12-14 (D-563). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
 - **Date:** 2026-12-14
 - **Related:** D-165, D-174, D-435, D-439, D-440, D-445, D-447, O-160, O-161, O-165, [ADR 0118](./0118-one-approval-projects.md) appendices C, D, F and G
 
