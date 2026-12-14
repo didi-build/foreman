@@ -1,19 +1,23 @@
-# Design specs
+# Design
 
-This folder holds design specs for Launchpad-derived repos. Specs are organized by area and feature, not by ticket.
+This folder is designer-only (see [Who edits what](../docs/component-gallery.md#who-edits-what)). It holds the design brief, the two options of a design item in progress, and older features' specs. The flow is in [docs/design-workflow.md](../docs/design-workflow.md).
 
 ## Layout
 
 ```
-design/<area>/<feature>/
-  spec.md      purpose, variants, copy, and decisions
+design/
+  BRIEF.md                          the design brief, when the project has one
+  <area>/<feature>/options/<name>/  one option of a design item in progress
+    components/                     the option's new or changed components
+    screens/<screen>.screen.tsx     the option's screens
+  <area>/<feature>/spec.md          an older feature's spec
 ```
 
-- To change a feature later, edit its existing `spec.md` in place. Git history is the record; do not add per-ticket copies.
+- Option folders exist only while a design item is in progress. After Didi's pick, Foreman removes the options not picked, the Designer moves the picked one into `components/` and `screens/`, and no option folder remains at the merge (ADR 0120).
+- A new design item writes no spec. An older feature's `spec.md` stays as its history; git history is the record, so do not add copies.
 - No ticket numbers in folder or file names.
-- Spec PRs touch only files under `design/`. See [docs/component-gallery.md](../docs/component-gallery.md) for who may edit specs versus gallery components.
 
-## Features
+## Older features' specs
 
 | Area    | Feature        | Spec                                                             |
 | ------- | -------------- | ---------------------------------------------------------------- |
