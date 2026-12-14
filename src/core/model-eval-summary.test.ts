@@ -116,6 +116,7 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
       costUsd: 0.27,
       runs: 4,
       skipped: 1,
+      skippedForTime: 0,
       holdout: [],
       models: [
         {
@@ -202,8 +203,16 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
       row(c.id, "qa-b", PRO, "skipped", { costUsd: 0 }),
       row(a.id, "qa-a", KIMI, "unusable"),
       row(b.id, "qa-a", KIMI, "wrong"),
+      // Out of the Job's time (D-562): counted apart from the cap's skips, never as a run.
+      row(c.id, "qa-a", KIMI, "skipped", { costUsd: 0, reason: "time_reached" }),
     ]);
-    expect(s.latest).toMatchObject({ passes: 3, runs: 7, skipped: 1, costUsd: 0.3 });
+    expect(s.latest).toMatchObject({
+      passes: 3,
+      runs: 7,
+      skipped: 1,
+      skippedForTime: 1,
+      costUsd: 0.3,
+    });
     expect(s.latest?.models).toEqual([
       expect.objectContaining({ model: PRO, correct: 4, total: 5 }),
       expect.objectContaining({ model: KIMI, correct: 0, total: 2 }),

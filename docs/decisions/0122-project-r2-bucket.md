@@ -1,6 +1,6 @@
 # 0122. An R2 bucket for projects that ask for one
 
-- **Status:** proposed on 2026-12-14 (D-562). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
+- **Status:** proposed on 2026-12-14 (D-563). Didi chose to build it and chose opt-in on 2026-12-14. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
 - **Date:** 2026-12-14
 - **Related:** D-165, D-174, D-435, D-439, D-440, D-445, D-447, O-160, O-161, O-165, [ADR 0118](./0118-one-approval-projects.md) appendices C, D, F and G
 
@@ -57,7 +57,7 @@ Didi chose opt-in (2026-12-14) over a bucket for every project. Most projects do
 
 ## Build plan
 
-1. **This ADR** and the decision-log entries (D-562, N-131, N-132).
+1. **This ADR** and the decision-log entries (D-563, N-131, N-132).
 2. **Setup and deploy** (`foreman`): the adapter's bucket step, `R2_ALLOWED_CALLS`, the R2 credential, the binding on upload, `BUCKET` reserved, `ProjectSetUpRequest.objectStorage` and the `bucket` step result. Didi after: creates the R2 token and stores it in Windmill.
 3. **Opt-in** (`foreman`): the `objectStorage` field in `project-entry.ts`, the migration and `Project.objectStorage`, and the New project form's box, passed to `setUp` and recorded.
 4. **Template, optional** (`launchpad`): an `r2_buckets` entry for local runs when the project opts in.

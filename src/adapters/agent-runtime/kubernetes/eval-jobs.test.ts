@@ -230,7 +230,7 @@ describe("starting the weekly test's Job (adapter: fake cluster, D-432, D-433)",
     }
   });
 
-  it("gives the Job the plan, the cases, the cap, the spend so far and each provider's address on the proxy", async () => {
+  it("gives the Job the plan, the cases, the cap, the spend so far, its run minutes and each provider's address on the proxy", async () => {
     const s = spec();
     await jobs().start(s, KEYS);
     const job = fake.get<Job>("Job", NS, n.job) as Job;
@@ -242,6 +242,7 @@ describe("starting the weekly test's Job (adapter: fake cluster, D-432, D-433)",
         "council-answer-in-plan,qa-truncate-pass,triage-truncate-plan",
       FOREMAN_EVAL_CAP_USD: "10",
       FOREMAN_EVAL_SPENT_USD: "0",
+      FOREMAN_EVAL_RUN_MINUTES: String(s.sizing.deadlineMinutes - 10),
       FOREMAN_FLEX_CAPACITY_RETRIES: "3",
       HTTPS_PROXY: `http://${proxyIp}:8080`,
     });
@@ -318,6 +319,12 @@ describe("starting the weekly test's Job (adapter: fake cluster, D-432, D-433)",
     const strange = spec();
     strange.entries = [{ ...strange.entries[0]!, provider: "elsewhere" }];
     await expect(jobs().start(strange, KEYS)).rejects.toThrow(EvalJobError);
+    // Run minutes that leave the Job no start time, or are not whole (D-562).
+    for (const runMinutes of [spec().sizing.deadlineMinutes, 0, 1.5]) {
+      const odd = spec();
+      odd.sizing = { ...odd.sizing, runMinutes };
+      await expect(jobs().start(odd, KEYS)).rejects.toThrow(/sizes must be whole/);
+    }
     expect(fake.calls).toEqual([]);
     expect(() =>
       evalProviders({ entries: spec().entries, keyPaths: {} }, bots),

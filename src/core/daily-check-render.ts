@@ -444,7 +444,7 @@ function modelTestPart(t: ModelEvalSummary): CheckDocument["modelTest"] {
   }
   const text = [
     `Week of ${week.weekStart} (weeks start on Sunday, UTC)${week.baseline ? ", with the Claude baseline" : ""}: ` +
-      `${plural(week.passes, "pass", "passes")}, ${plural(week.runs, "run")}, ${week.skipped} skipped at the cap, ${cents(week.costUsd)} of the ${usd(week.capUsd)} cap.`,
+      `${plural(week.passes, "pass", "passes")}, ${plural(week.runs, "run")}, ${week.skipped} skipped at the cap, ${week.skippedForTime > 0 ? `${week.skippedForTime} skipped for lack of time (D-562), ` : ""}${cents(week.costUsd)} of the ${usd(week.capUsd)} cap.`,
   ];
   for (const m of week.models) {
     items.push([
