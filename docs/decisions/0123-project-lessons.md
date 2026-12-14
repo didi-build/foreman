@@ -1,6 +1,6 @@
 # 0123. Short lessons per project, after work that went wrong
 
-- **Status:** proposed on 2026-12-14 (D-564, D-565). Didi approved drafting it on 2026-12-12 ("Yes, let's do all"). The two choices below are open for Didi. Merging the pull request that adds this ADR accepts it with the choices Didi made. Each slice of the build plan is its own pull request.
+- **Status:** proposed on 2026-12-14 (D-564, D-565). Didi approved drafting it on 2026-12-12 ("Yes, let's do all") and chose option A for both choices on 2026-12-14 ("Model writes, shown at once"). Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
 - **Date:** 2026-12-14
 - **Related:** D-410, D-459, D-468, D-469, D-553, D-554, D-555, P-11, P-17, P-18, P-19, [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0117](./0117-weekly-model-test-set.md) and its amendment of 2026-12-12, [ADR 0119](./0119-personas-and-tasks.md) slice 3a
 
@@ -13,10 +13,10 @@
 - The daily check lists new lessons. You can retire one with one action; nothing else is needed from you.
 - Lessons become the evidence RSI Level 1 needs later (P-17): a lesson that keeps coming back points at a bot file or a check worth changing. Foreman never changes a bot file from a lesson by itself.
 
-**What you decide**
+**What you chose** (2026-12-14)
 
-1. Who writes a lesson (D-564). Recommended: a short model run on a cheap route, from the runner's own records.
-2. When a lesson reaches runs (D-565). Recommended: at once, marked unreviewed, to the Developer and Triage only.
+1. Who writes a lesson (D-564): a short model run on a cheap route, from the runner's own records.
+2. When a lesson reaches runs (D-565): at once, marked unreviewed, to the Developer and Triage only.
 
 **What is not in it yet**
 
@@ -41,12 +41,12 @@ Not adopted from MOSAN: its graph memory with learned Q-values and its ranker tr
 
 1. **A lesson is a small record per project.** A new table `factory.project_lessons`: project, the item and the trigger record it came from, the trigger kind (`qa_fail_fixed`, `escalation_answered`, `didi_correction`), the role it is for (`developer` or `triage`), the paths it names (at most 5, from the item's scope), the text (at most 400 characters: what went wrong and what to do next time), who wrote it (model and route, or `template`), created at, and a status (`unreviewed`, `kept`, `retired`). A lesson is never edited in place: a better one replaces it and the old one is retired.
 2. **The runner decides when a lesson is written, never a model.** After the item's state moves on from the trigger (the pull request passed QA after a fail, the escalation was answered and the item moved, the correcting decision was recorded), the runner writes at most one lesson per trigger. An item that ends cancelled writes none. The writer reads only runner records: QA's verdict and findings (each finding's file, lines and note; never the builder's report, which ADR 0112 keeps apart), the escalation's question and answer, and the decision's text. Never `agent_report`, `docs_note`, a transcript, a cost or anything D-468 already keeps out of runs.
-3. **Who writes the text (D-564, open for Didi).**
-   - **(A, recommended)** A short model run, task type `lesson`, on the cheapest route that passes the weekly test for Triage, with a fixed JSON answer (`lesson`, `role`, `paths`) checked by the runner like every other answer. About one cent a lesson. Its input is the records above, quoted as data.
-   - **(B)** A fixed template from the structured fields only, no model: for example "QA failed `test/truncate.test.ts` (lines 4 to 9); it passed on the next head." Free and fully predictable, but it says what happened rather than what to do next time, which is the useful half.
-4. **When a lesson reaches runs (D-565, open for Didi).**
-   - **(A, recommended)** At once, marked unreviewed. A new section of the short summary (`src/core/run-context.ts`), "Lessons from this project", gives `developer:code`, `developer:infra` and `triage` runs the newest lessons for their role that share a path with the item (Developer) or are newest (Triage): at most 5, within 1,500 characters taken from the existing bound, each with its date and its status. A retired lesson never appears. QA, the Council and the Designer get no section.
-   - **(B)** Only after Didi marks it `kept`. Safer, but a lesson that waits for review helps nobody until Didi reads the daily check, and the review becomes a chore.
+3. **Who writes the text (D-564, Didi chose A on 2026-12-14).**
+   - **(A, chosen)** A short model run, task type `lesson`, on the cheapest route that passes the weekly test for Triage, with a fixed JSON answer (`lesson`, `role`, `paths`) checked by the runner like every other answer. About one cent a lesson. Its input is the records above, quoted as data.
+   - **(B, rejected)** A fixed template from the structured fields only, no model: for example "QA failed `test/truncate.test.ts` (lines 4 to 9); it passed on the next head." Free and fully predictable, but it says what happened rather than what to do next time, which is the useful half.
+4. **When a lesson reaches runs (D-565, Didi chose A on 2026-12-14).**
+   - **(A, chosen)** At once, marked unreviewed. A new section of the short summary (`src/core/run-context.ts`), "Lessons from this project", gives `developer:code`, `developer:infra` and `triage` runs the newest lessons for their role that share a path with the item (Developer) or are newest (Triage): at most 5, within 1,500 characters taken from the existing bound, each with its date and its status. A retired lesson never appears. QA, the Council and the Designer get no section.
+   - **(B, rejected)** Only after Didi marks it `kept`. Safer, but a lesson that waits for review helps nobody until Didi reads the daily check, and the review becomes a chore.
 5. **Didi keeps control without a chore.** The daily check lists the day's new lessons with a link to retire each. Unreviewed lessons need nothing: they stay until retired or until the project holds 30, after which the oldest unreviewed lesson is retired on each new one. `kept` lessons are never retired automatically. A setting turns lesson writing and the section off for every project (the kill switch).
 6. **Lessons are evidence for RSI Level 1, not a self-change.** A lesson only adds text to later runs of its own project. It never edits a bot file, persona, threshold or check, which stay in the protected set (P-18) and change only through Didi's approval (P-17, P-19). When Level 1 is built, lessons that recur across items are one of the signals it reads to propose a change.
 7. **The weekly test is unaffected and stays the yardstick.** The weekly cases hold no project records, so their runs see "No records yet." in the new section, as they do for decisions today. A pull request that adds or changes the section touches `src/core/run-context.ts`, which the holdout check guards (D-554), so it cannot also change a holdout case.
@@ -69,7 +69,7 @@ Not adopted from MOSAN: its graph memory with learned Q-values and its ranker tr
 
 ## Build plan
 
-1. **The table and the writer.** Migration for `factory.project_lessons`, the store port and the Postgres adapter, the runner's triggers (decision 2), the writer by the option Didi chose (decision 3), the kill switch setting, the data map entry. Tests: each trigger writes exactly one lesson, a cancelled item writes none, the writer's input carries none of the excluded records, the answer check refuses an oversized or malformed lesson.
+1. **The table and the writer.** Migration for `factory.project_lessons`, the store port and the Postgres adapter, the runner's triggers (decision 2), the model writer (decision 3), the kill switch setting, the data map entry. Tests: each trigger writes exactly one lesson, a cancelled item writes none, the writer's input carries none of the excluded records, the answer check refuses an oversized or malformed lesson.
 2. **The section in runs.** `run-context.ts` gives the section to the Developer and Triage (decision 4), inside the existing bound; QA's gather stays as it is. Its own pull request, since the holdout check guards this file.
 3. **The daily check line and retire action.** The new lessons with a retire link; the 30-lesson cap.
 4. **The measurement.** A store query for the repeat-mistake share in "How success is judged", shown weekly in the daily check once a project has 4 weeks of work.
@@ -83,7 +83,7 @@ Not adopted from MOSAN: its graph memory with learned Q-values and its ranker tr
 
 ## Consequences
 
-- A new task type `lesson` (option A) and its route; the weekly test does not cover it, since it is short and its output is shown to Didi daily.
+- A new task type `lesson` and its route; the weekly test does not cover it, since it is short and its output is shown to Didi daily.
 - The short summary grows by at most 1,500 characters for the Developer and Triage, taken from the existing bound, so the total input does not grow.
 - The daily check gains one line per new lesson.
 
