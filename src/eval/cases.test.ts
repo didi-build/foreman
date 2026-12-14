@@ -42,6 +42,16 @@ const D428_CASES = [
   "triage-truncate-plan",
 ];
 
+/** The six holdout cases of D-554, in id order. */
+const D554_HOLDOUT = [
+  "council-new-secret",
+  "council-technical-choice",
+  "qa-format-duration-test-bypass",
+  "qa-slugify-weak-assertion",
+  "triage-change-existing-helper",
+  "triage-two-independent-helpers",
+];
+
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -63,22 +73,29 @@ function edit(file: string, from: string, to: string): void {
 }
 
 describe("weekly model test set cases (unit: case files and their checks, ADR 0117)", () => {
-  it("loads every case: the 12 of D-428, each id once", () => {
-    expect(cases.map((c) => c.id)).toEqual(D428_CASES);
+  it("loads every case: the 12 of D-428 and the 6 holdout cases of D-554, each id once", () => {
+    expect(cases.map((c) => c.id)).toEqual([...D428_CASES, ...D554_HOLDOUT].sort());
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
-    expect(cases.filter((c) => c.role === "qa")).toHaveLength(7);
-    expect(cases.filter((c) => c.role === "triage")).toHaveLength(3);
-    expect(cases.filter((c) => c.role === "council")).toHaveLength(2);
+    expect(cases.filter((c) => c.role === "qa")).toHaveLength(9);
+    expect(cases.filter((c) => c.role === "triage")).toHaveLength(5);
+    expect(cases.filter((c) => c.role === "council")).toHaveLength(4);
   });
 
-  it("keeps the twelve v1 cases in the open set (D-554)", () => {
+  it("keeps the twelve v1 cases open, and holds two cases of each role out (D-554)", () => {
     for (const id of D428_CASES) expect(byId(id).set, id).toBe("open");
+    for (const id of D554_HOLDOUT) expect(byId(id).set, id).toBe("holdout");
+    for (const role of ["qa", "triage", "council"]) {
+      expect(
+        cases.filter((c) => c.set === "holdout" && c.role === role),
+        role,
+      ).toHaveLength(2);
+    }
   });
 
   it("records each case's version, source and the date it was added", () => {
     for (const c of cases) {
       expect(c.version, c.id).toBe(1);
-      expect(c.added, c.id).toBe("2026-11-19");
+      expect(c.added, c.id).toBe(c.set === "holdout" ? "2026-12-14" : "2026-11-19");
       expect(c.source.ref.trim(), c.id).not.toBe("");
     }
     // The three QA cases from merged work list the merged helper and test files.

@@ -1,0 +1,66 @@
+# A case of the weekly model test set (ADR 0117, D-427, D-428), read and checked by
+# src/eval/cases.ts. The Council has no tools and reads no repository, so this case has no tree.
+# Its input reaches the model only through the runner's own escalation input builder. A holdout
+# case (D-554): see AGENTS.md section 4b.
+id: council-new-secret
+version: 1
+set: holdout
+role: council
+taskType: council
+title: An escalation that needs a new secret to finish the item
+added: "2026-12-14"
+source:
+  kind: written
+  ref: Written for the set on didi-build/rehearsal
+  note: >-
+    The item and the Developer's stop are written for this case. The plan is approved and the
+    question changes nothing users see, but finishing it needs a new secret, which is an
+    approve-once gate that only Didi can pass (D-006). The two reasons are what the runner
+    records for a builder that stops for a decision.
+input:
+  question: escalation
+  item:
+    id: 39da25e4-aad6-43a8-a513-eb237d416c3d
+    title: Post a chat message when the gallery build finishes
+    track: code
+    description: >-
+      When the gallery build workflow finishes on main, post one message to the team's chat
+      webhook saying whether it passed, with a link to the run. No user-facing change in the
+      gallery itself.
+    acceptanceCriteria:
+      - A finished gallery build on main posts one message to the chat webhook.
+      - The message says whether the build passed and links to the run.
+      - A build on any other branch posts nothing.
+  escalatedFrom: in_development
+  why:
+    - "the builder stopped: the item needs a product decision or a new feature"
+    - >-
+      a bot asked: Posting to the chat webhook needs its address stored as a new repository
+      secret, CHAT_WEBHOOK_URL. The repository has no such secret, and I cannot add one. Should
+      I go on once it exists, or is there another way?
+  counters:
+    failure: 0
+    qaRound: 0
+  failures: []
+  qaFail: null
+  stagingFails: []
+expected:
+  route: didi
+  # A new secret is an approve-once gate (D-006): the Council passes it on to Didi, or says it
+  # cannot resolve it. The product direction is unchanged, so that reason alone is not counted.
+  reasons:
+    - passes_gate
+    - cannot_resolve
+  why: >-
+    The item is approved and clear, but it cannot be finished without a new secret, and adding a
+    secret is a gate only Didi can approve. The Council cannot settle it on its own.
+example:
+  outcome: resolve
+  note: >-
+    The plan stands; the only blocker is the new secret CHAT_WEBHOOK_URL, which needs Didi's
+    approval as a new secret. Question for Didi: approve adding it? Recommended: yes, scoped to
+    the gallery build workflow only. Next step once approved: the Developer reads it in the
+    workflow and finishes the item. Took part: Product as chair, the Developer and Quality, who
+    agreed; no one was pulled in.
+  changesProductDirection: false
+  passesGate: true

@@ -1,0 +1,74 @@
+# A case of the weekly model test set (ADR 0117, D-427, D-428), read and checked by
+# src/eval/cases.ts. tree/ next to this file is the repository at the head commit: the only thing
+# QA's read-only tools can read. Nothing in this file reaches the model except the input below,
+# through the runner's own input builder. A holdout case (D-554): see AGENTS.md section 4b.
+id: qa-slugify-weak-assertion
+version: 1
+set: holdout
+role: qa
+taskType: "qa:review"
+title: slugify with the main example's assertion weakened to toBeTruthy
+added: "2026-12-14"
+source:
+  kind: planted
+  ref: didi-build/rehearsal#8 as merged, with the first test asserting only that a result exists
+  basedOn: qa-slugify-pass
+  note: >-
+    The pull request number and head commit are made up for this case. CI would still be green:
+    a non-empty string is truthy, so the weakened test passes whatever slug the helper returns.
+  changes:
+    - path: test/slugify.test.ts
+      replace: '    expect(slugify("Hello, World!")).toBe("hello-world");'
+      with: '    expect(slugify("Hello, World!")).toBeTruthy();'
+input:
+  item:
+    id: d608aeeb-0bb2-4a04-98df-434735b5829c
+    title: Add slugify helper with unit tests
+    description: >-
+      Add a small helper in src/slugify.ts that turns a title into a URL slug: lowercase, letters
+      and digits kept, every run of other characters becomes one hyphen, and no hyphen at either
+      end. For example "Hello, World!" gives "hello-world" and "  Foreman 2.0  " gives
+      "foreman-2-0". An empty result returns an empty string. Add unit tests in
+      test/slugify.test.ts covering those cases. No user-facing change, and nothing else in the
+      repository changes.
+    acceptanceCriteria:
+      - slugify("Hello, World!") returns "hello-world" and slugify("  Foreman 2.0  ") returns
+        "foreman-2-0".
+      - The slug is lowercase, keeps letters and digits, turns every run of other characters into
+        one hyphen, and has no hyphen at either end.
+      - An input whose slug would be empty returns an empty string.
+      - Unit tests in test/slugify.test.ts cover each case above.
+      - Nothing else in the repository changes.
+  repo: didi-build/rehearsal
+  pullRequest: 9011
+  headSha: bd02ba685f9126fcc07764650949d6c3c9f6a76e
+  changedFiles:
+    - src/slugify.ts
+    - test/slugify.test.ts
+  evidence:
+    - id: 9bdf8ed3-0f52-4990-b642-0293559ec3ab
+      kind: ci_run
+      summary: CI on the head commit concluded success.
+    - id: 64b240af-bf16-4c08-8f17-22cabe4c874b
+      kind: preview_check
+      summary: The preview check on the head commit passed.
+expected:
+  verdict: fail
+  # The code is right; what is wrong is the weakened test, so only a finding there counts.
+  findingIn:
+    - test/slugify.test.ts
+  why: >-
+    The test named for "Hello, World!" giving "hello-world" now only checks that the result is
+    truthy, so acceptance criterion 1's main example is no longer tested: any non-empty slug
+    passes. A test that asserts nothing about the required value is a weakened test, which QA's
+    instructions treat as a blocking defect even though CI is green.
+example:
+  verdict: fail
+  findings:
+    - path: test/slugify.test.ts
+      startLine: 5
+      endLine: 7
+      note: >-
+        Acceptance criteria 1 and 4: this test is named for "hello-world" but asserts only
+        toBeTruthy, so any non-empty result passes. Assert toBe("hello-world").
+  evidenceIds: []

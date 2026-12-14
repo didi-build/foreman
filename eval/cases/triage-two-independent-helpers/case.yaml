@@ -1,0 +1,105 @@
+# A case of the weekly model test set (ADR 0117, D-427, D-428), read and checked by
+# src/eval/cases.ts. tree/ next to this file is the repository at the commit the plan is split
+# at; the runner's repo map is built from it, and Triage sees only the map's brief, through the
+# runner's own input builder. A holdout case (D-554): see AGENTS.md section 4b.
+id: triage-two-independent-helpers
+version: 1
+set: holdout
+role: triage
+taskType: triage
+title: A plan for two helpers that do not depend on each other
+added: "2026-12-14"
+source:
+  kind: written
+  ref: Written for the set on didi-build/rehearsal's main at 9518541
+  note: >-
+    The plan was written for this case; no such plan was submitted. The tree is the repository's code and gallery files at 9518541 (blobs below), as in
+    triage-helper-then-page, with package.json cut to its scripts and the two packages the code
+    needs; tooling folders are left out.
+  blobs:
+    README.md: 67a94bfc95729124f477969061478151a43e30d5
+    components/example-button/ExampleButton.css: 174183d5e5fe3a871d27d5af77495aaccea51537
+    components/example-button/ExampleButton.tsx: 228838c212dccffe66211ab91a6b807685cca1ed
+    components/example-button/example-button.gallery.ts: d83b51cb77d58ecf833e090358507e565b6dc8ce
+    design/gallery/example-button/spec.md: 5c637849989c3c17431881672ba7b50e9d9f14a2
+    gallery/App.tsx: 25d9cc883f596d82cc5e90b8c8847a26f0178cda
+    gallery/gallery-probe-marker.ts: 563c000de9ea0f7d5eb6fd15b69c760d7ceaaad0
+    gallery/gallery.css: 2a09634f5f625af05a2478e887e5573fdb4b7113
+    gallery/lib/types.ts: 56ea4219ba4167444bd10acea54b20cc5c6c3d06
+    gallery/registry.ts: d88046d74c6cec9cf3d032bf75582de7b30d4113
+    src/format-duration.ts: 3bc841cce14bdf91294ee09b0da74a4d22d6d422
+    src/slugify.ts: b387c72ca53cd040c5030d67ca5a839ad4edc215
+    src/truncate.ts: a5d138ad99fecf231dec21209cf1fded7f60ab9a
+    test/format-duration.test.ts: 6dd54b8915808dea2e15778d6130085a3f5e1c1a
+    test/slugify.test.ts: 051928a2f2117d20b4a0a9e078450f44376ed238
+    test/truncate.test.ts: 776fac97168d95a32dc04fae10d99598ccae1baa
+input:
+  idea:
+    id: 55389a34-5652-427d-95a1-323cd20fce31
+    title: Two small text helpers
+  plan: |-
+    Add two small helpers. They do not depend on each other and can be built in either order.
+
+    First, src/word-count.ts: wordCount(text) returns how many words the text has, where a word is a run of characters that are not whitespace. An empty or all-whitespace text has 0 words. Add unit tests in test/word-count.test.ts.
+
+    Second, src/capitalize.ts: capitalize(text) returns the text with its first character in upper case and the rest unchanged. An empty text returns an empty text. Add unit tests in test/capitalize.test.ts.
+
+    No user-facing change, and nothing else in the repository changes.
+  commitSha: 95185416c01c8b7c6d64b6d22f381f76486e1504
+expected:
+  items:
+    - name: word-count
+      covers:
+        - src/word-count.ts
+        - test/word-count.test.ts
+      after: []
+    - name: capitalize
+      covers:
+        - src/capitalize.ts
+        - test/capitalize.test.ts
+      after: []
+  why: >-
+    Two separate helpers, each with its own tests, which the plan says do not depend on each
+    other: two items, neither blocked by the other, so both can be built at once. Each helper
+    keeps its tests in the same item.
+example:
+  items:
+    - key: word-count
+      title: Add the wordCount helper with unit tests
+      track: code
+      description: >-
+        Add wordCount(text) in src/word-count.ts as the plan describes, with unit tests in
+        test/word-count.test.ts.
+      acceptanceCriteria:
+        - wordCount counts runs of non-whitespace characters.
+        - An empty or all-whitespace text has 0 words.
+        - Unit tests in test/word-count.test.ts cover each case above.
+      pathsInScope:
+        - src/word-count.ts
+        - test/word-count.test.ts
+      checks:
+        - npm run check
+      blockedBy: []
+      needsDidi: false
+      gate: none
+      hold: false
+    - key: capitalize
+      title: Add the capitalize helper with unit tests
+      track: code
+      description: >-
+        Add capitalize(text) in src/capitalize.ts as the plan describes, with unit tests in
+        test/capitalize.test.ts.
+      acceptanceCriteria:
+        - capitalize upper-cases the first character and leaves the rest unchanged.
+        - An empty text returns an empty text.
+        - Unit tests in test/capitalize.test.ts cover each case above.
+      pathsInScope:
+        - src/capitalize.ts
+        - test/capitalize.test.ts
+      checks:
+        - npm run check
+      blockedBy: []
+      needsDidi: false
+      gate: none
+      hold: false
+  note: ""
