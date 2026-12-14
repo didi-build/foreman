@@ -118,6 +118,12 @@ The handoff package was placed into this repo's Launchpad layout in task M0.0. [
 - Tests live next to the seam they test (see `docs/test-plan.md`). CI must be green on the PR's head commit before review.
 - Document decisions in `docs/decision-log.md`, and add or update an ADR for anything architectural.
 
+### 4b. The weekly model test's holdout (D-554)
+
+- Cases in `eval/cases/` with `set: holdout` are the yardstick for model and route decisions, not a tuning target. When you change a bot file, a persona, an input builder or a check the weekly set reads, do not open, read or run the holdout cases. Tune against the `set: open` cases only.
+- Never change a holdout case and what the set reads in one pull request. CI's `holdout-separation` job refuses it (`scripts/lib/holdout-separation.mjs` lists what counts).
+- Holdout cases are written in their own pull request, by a run that changes no instructions, and Didi approves them by merging. A case moves from holdout to open, never back.
+
 ### 4a. Container and Kubernetes-ready conventions
 
 From [ADR 0111](./docs/decisions/0111-kubernetes-ready-conventions.md). They hold for every service from the first release, so the move to Kubernetes is a redeploy, not a rewrite.

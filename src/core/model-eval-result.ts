@@ -14,6 +14,7 @@ import { MAX_PULL_INS } from "./discussion-record.ts";
 import type { EvalPlanEntry, EvalRole } from "./model-eval.ts";
 import { PERSONAS, type PersonaId } from "./personas.ts";
 import type {
+  EvalCaseSet,
   Json,
   ModelEvalJob,
   ModelEvalResult,
@@ -93,6 +94,7 @@ const FACT_PATH =
   /^(?=.{1,200}$)(?!(?:.*\/)?\.{1,2}(?:\/|$))(?:[A-Za-z0-9_.@+-]+\/)*[A-Za-z0-9_.@+-]+$/;
 const ERROR_TYPE = /^[a-z0-9_]{0,64}$/;
 const ROLES: readonly EvalRole[] = ["qa", "triage", "council"];
+const CASE_SETS: readonly EvalCaseSet[] = ["open", "holdout"];
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
 const SERVED: readonly ServedTier[] = [...TIERS, "mixed"];
 const TOKEN_FIELDS = [
@@ -120,6 +122,8 @@ export type EvalFacts =
 export interface EvalRunRecord {
   caseId: string;
   caseVersion: number;
+  /** The set the case was in (D-554); a test image from before D-554 gives none: `open`. */
+  caseSet?: EvalCaseSet;
   role: EvalRole;
   model: string;
   provider: string;
@@ -298,7 +302,12 @@ const RECORD_FIELDS = [
 ] as const;
 
 function readRecord(value: unknown, at: string): EvalRunRecord {
-  const r = object(value, at, RECORD_FIELDS, ["providerError", "facts", "rejection"]);
+  const r = object(value, at, RECORD_FIELDS, [
+    "caseSet",
+    "providerError",
+    "facts",
+    "rejection",
+  ]);
   const role = oneOf(r.role, `${at}.role`, ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, EVAL_OUTCOMES);
   const reason = matching(r.reason, `${at}.reason`, /^[a-z_]{1,40}$/);
@@ -330,6 +339,9 @@ function readRecord(value: unknown, at: string): EvalRunRecord {
     minutes: amount(r.minutes, `${at}.minutes`),
   };
   if (record.caseVersion < 1) fail(`${at}.caseVersion`, "is not a count in its bound");
+  if (r.caseSet !== undefined) {
+    record.caseSet = oneOf(r.caseSet, `${at}.caseSet`, CASE_SETS);
+  }
   if ((reason === "provider_error") !== (r.providerError !== undefined)) {
     fail(
       `${at}.providerError`,
@@ -461,6 +473,7 @@ export function resultRows(
     seq: i + 1,
     caseId: r.caseId,
     caseVersion: r.caseVersion,
+    caseSet: r.caseSet ?? "open",
     role: r.role,
     model: r.model,
     provider: r.provider,

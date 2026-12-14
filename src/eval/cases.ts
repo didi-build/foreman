@@ -148,9 +148,15 @@ export type CouncilExpected =
   /** It goes to Didi, for one of these reasons. */
   | { route: "didi"; reasons: DidiReason[]; why: string };
 
+/** The two sets of the weekly cases (D-554): the tuning target and the holdout for decisions. */
+export const CASE_SETS = ["open", "holdout"] as const;
+export type CaseSet = (typeof CASE_SETS)[number];
+
 interface CaseCommon {
   id: string;
   version: number;
+  /** Which set the case is in (D-554). Changing it leaves the version as it is. */
+  set: CaseSet;
   title: string;
   added: string;
   source: CaseSource;
@@ -627,6 +633,7 @@ export function loadCase(dir: string): EvalCase {
   const f = r.object(raw, "", [
     "id",
     "version",
+    "set",
     "role",
     "taskType",
     "title",
@@ -647,6 +654,7 @@ export function loadCase(dir: string): EvalCase {
   const common: CaseCommon = {
     id,
     version: r.wholeNumber(f.version, "version", 1),
+    set: r.oneOf(f.set, "set", CASE_SETS),
     title: r.text(f.title, "title"),
     added: r.matching(f.added, "added", DATE, "a date as YYYY-MM-DD"),
     source: readSource(r, f.source),

@@ -90,6 +90,11 @@ export const EVAL_RESULT_LOG_BYTES = 1024 * 1024;
 export interface EvalRunRecord {
   caseId: string;
   caseVersion: number;
+  /**
+   * The set the case was in when it ran (D-554). The job always gives it; an image from before
+   * D-554 gives none, and both checks read that as `open`.
+   */
+  caseSet?: EvalCaseSet;
   role: EvalRole;
   model: string;
   provider: string;
@@ -266,6 +271,8 @@ function list(value: unknown, at: string, max: number): unknown[] {
 }
 
 const ROLES: readonly EvalRole[] = ["qa", "triage", "council"];
+export type EvalCaseSet = "open" | "holdout";
+const CASE_SETS: readonly EvalCaseSet[] = ["open", "holdout"];
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
 const SERVED: readonly ServedTier[] = [...TIERS, "mixed"];
 const TOKEN_FIELDS = ["uncachedInput", "cachedInput", "cacheWriteInput", "output"];
@@ -338,7 +345,7 @@ function checkRecord(value: unknown, at: string): EvalRunRecord {
       "serviceTierServed",
       "minutes",
     ],
-    ["providerError", "facts", "rejection"],
+    ["caseSet", "providerError", "facts", "rejection"],
   );
   const role = oneOf(r.role, `${at}.role`, ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, OUTCOMES);
@@ -371,6 +378,9 @@ function checkRecord(value: unknown, at: string): EvalRunRecord {
     minutes: amount(r.minutes, `${at}.minutes`),
   };
   if (record.caseVersion < 1) fail(`${at}.caseVersion`, "is not a count in its bound");
+  if (r.caseSet !== undefined) {
+    record.caseSet = oneOf(r.caseSet, `${at}.caseSet`, CASE_SETS);
+  }
   if ((reason === "provider_error") !== (r.providerError !== undefined)) {
     fail(
       `${at}.providerError`,

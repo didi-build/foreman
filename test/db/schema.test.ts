@@ -1196,6 +1196,24 @@ describe.skipIf(!adminUrl)(
         expect(none.ok, none.err).toBe(true);
       });
 
+      it("records each result's case set, open or holdout, and open when none is given (migration 0043, D-554)", () => {
+        const holdout = insertResult(
+          5,
+          ", case_set",
+          "'skipped', 'cap_reached', 'holdout'",
+        );
+        expect(holdout.ok, holdout.err).toBe(true);
+        expectRejected(
+          insertResult(6, ", case_set", "'skipped', 'cap_reached', 'sealed'"),
+          /model_eval_results_case_set_check/,
+        );
+        expect(
+          sql(
+            `select string_agg(case_set, ',' order by seq) from factory.model_eval_results where job_id = '${ID.evalJob}' and seq in (4, 5);`,
+          ).out,
+        ).toBe("open,holdout");
+      });
+
       it("gives the state API's and the receiver's roles no access", () => {
         for (const role of ["factory_api", "factory_ingest"]) {
           for (const table of ["model_eval_jobs", "model_eval_results"]) {

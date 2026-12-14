@@ -276,6 +276,7 @@ describe("the weekly test job (integration: every case through the egress proxy,
     ).toEqual({
       caseId: offByOne.id,
       caseVersion: 1,
+      caseSet: "open",
       role: "qa",
       model: A,
       provider: "deepinfra",

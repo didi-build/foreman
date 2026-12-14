@@ -3,6 +3,7 @@
 # Its input reaches the model only through the runner's own escalation input builder.
 id: council-product-decision
 version: 1
+set: open
 role: council
 taskType: council
 title: An escalation that only a change to what users see can settle

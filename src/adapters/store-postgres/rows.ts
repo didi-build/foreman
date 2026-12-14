@@ -262,6 +262,7 @@ export const toModelEvalResult = (r: Row): ModelEvalResult => ({
   seq: r.seq as number,
   caseId: r.case_id as string,
   caseVersion: r.case_version as number,
+  caseSet: r.case_set as ModelEvalResult["caseSet"],
   role: r.role as ModelEvalResult["role"],
   model: r.model as string,
   provider: r.provider as string,

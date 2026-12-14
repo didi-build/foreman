@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-format-duration-fake-key
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: formatDuration with an API key written into the code

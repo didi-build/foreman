@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-slugify-skipped-test
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: slugify with one test switched off

@@ -347,4 +347,21 @@ describe("the result against its Job, and its rows (unit: D-430, O-156)", () => 
     delete council.rejection;
     expect(readEvalJobResult(result).runs[2]).not.toHaveProperty("rejection");
   });
+
+  it("records each run's case set, and open for an image from before D-554", () => {
+    const result = validResult() as unknown as { runs: Record<string, unknown>[] };
+    (result.runs[0] as Record<string, unknown>).caseSet = "holdout";
+    delete (result.runs[1] as Record<string, unknown>).caseSet;
+    const rows = resultRows(
+      { id: JOB },
+      readEvalJobResult(result),
+      entries,
+      { next: () => "id" },
+      new Date("2026-11-23T07:17:00Z"),
+      "runner:weekly-model-test",
+    );
+    expect(rows.slice(0, 2).map((r) => r.caseSet)).toEqual(["holdout", "open"]);
+    (result.runs[0] as Record<string, unknown>).caseSet = "sealed";
+    expect(() => readEvalJobResult(result)).toThrow(/runs\[0\]\.caseSet/);
+  });
 });

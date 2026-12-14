@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-slugify-pass
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: slugify as merged in didi-build/rehearsal#8

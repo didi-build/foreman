@@ -38,6 +38,7 @@ import { clusterReleaseLine } from "./cluster-release.ts";
 import { JOB_FAILURE_TEXT } from "./model-eval.ts";
 import type {
   ModelEvalChange,
+  ModelEvalHoldoutLine,
   ModelEvalSummary,
   ModelEvalUnsteady,
 } from "./model-eval-summary.ts";
@@ -396,6 +397,29 @@ const changeList = (changes: readonly ModelEvalChange[]): string =>
     ? "none"
     : changes.map((c) => `${c.caseId} on ${c.model}`).join(", ");
 
+const ROLE_LABEL: Readonly<Record<ModelEvalHoldoutLine["role"], string>> = {
+  qa: "QA",
+  triage: "Triage",
+  council: "Council",
+};
+
+/** Each model's holdout totals in one line, by role, never a case id (D-554). */
+function holdoutLines(lines: readonly ModelEvalHoldoutLine[]): Line[] {
+  const models: { name: string; parts: string[] }[] = [];
+  for (const h of lines) {
+    const name = `${h.model} (${h.provider}${h.baseline ? ", baseline" : ""})`;
+    let model = models.find((m) => m.name === name);
+    if (!model) {
+      model = { name, parts: [] };
+      models.push(model);
+    }
+    model.parts.push(`${ROLE_LABEL[h.role]} ${h.correct} of ${h.total}`);
+  }
+  return models.map((m) => [
+    `Holdout, totals only (D-554), ${m.name}: ${m.parts.join(", ")} runs correct.`,
+  ]);
+}
+
 const unsteadyList = (cases: readonly ModelEvalUnsteady[]): string =>
   cases.map((c) => `${c.caseId} on ${c.model} (${c.correct} of ${c.total})`).join(", ");
 
@@ -427,6 +451,7 @@ function modelTestPart(t: ModelEvalSummary): CheckDocument["modelTest"] {
       `${m.model} (${m.provider}${m.baseline ? ", baseline" : ""}): ${m.correct} of ${plural(m.total, "run")} correct, ${cents(m.costUsd)}.`,
     ]);
   }
+  items.push(...holdoutLines(week.holdout));
   if (t.unsteady.length > 0) {
     items.push([
       `Unsteady this week, with mixed outcomes across passes (D-553): ${unsteadyList(t.unsteady)}.`,

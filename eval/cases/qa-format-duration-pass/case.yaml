@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-format-duration-pass
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: formatDuration as merged in didi-build/rehearsal#7

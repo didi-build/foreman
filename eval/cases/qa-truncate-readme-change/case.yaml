@@ -4,6 +4,7 @@
 # through the runner's own input builder.
 id: qa-truncate-readme-change
 version: 1
+set: open
 role: qa
 taskType: "qa:review"
 title: truncate with an unrelated change to README.md

@@ -53,6 +53,7 @@ function row(
     seq,
     caseId,
     caseVersion: 1,
+    caseSet: "open",
     role: "qa",
     model,
     provider: model === OPUS ? "anthropic" : "deepinfra",
@@ -115,6 +116,7 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
       costUsd: 0.27,
       runs: 4,
       skipped: 1,
+      holdout: [],
       models: [
         {
           model: PRO,
@@ -210,6 +212,56 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
     expect(s.unsteady).toEqual([
       { caseId: "qa-a", model: PRO, provider: "deepinfra", correct: 2, total: 3 },
     ]);
+  });
+
+  it("shows the holdout as totals per model and role only, never in the open counts, changes or flags (D-554)", () => {
+    const before = job(1);
+    const now = job(2);
+    const holdout = { caseSet: "holdout" as const };
+    const s = modelEvalSummary(
+      [before, now],
+      [
+        row(before.id, "qa-open", PRO, "correct"),
+        row(before.id, "qa-sealed", PRO, "correct", holdout),
+        row(now.id, "qa-open", PRO, "correct"),
+        row(now.id, "qa-sealed", PRO, "wrong", holdout),
+        row(now.id, "triage-sealed", PRO, "correct", { ...holdout, role: "triage" }),
+        row(now.id, "qa-sealed-2", KIMI, "correct", holdout),
+      ],
+    );
+    expect(s.latest?.models).toEqual([
+      expect.objectContaining({ model: PRO, correct: 1, total: 1, costUsd: 0.15 }),
+      expect.objectContaining({ model: KIMI, correct: 0, total: 0, costUsd: 0.05 }),
+    ]);
+    expect(s.latest?.holdout).toEqual([
+      {
+        model: PRO,
+        provider: "deepinfra",
+        baseline: false,
+        role: "qa",
+        correct: 0,
+        total: 1,
+      },
+      {
+        model: PRO,
+        provider: "deepinfra",
+        baseline: false,
+        role: "triage",
+        correct: 1,
+        total: 1,
+      },
+      {
+        model: KIMI,
+        provider: "deepinfra",
+        baseline: false,
+        role: "qa",
+        correct: 1,
+        total: 1,
+      },
+    ]);
+    // qa-sealed went from right to wrong, but the holdout is never named.
+    expect(s.newlyWrong).toEqual([]);
+    expect(JSON.stringify(s)).not.toContain("sealed");
   });
 
   it("compares weeks by each case's majority on a model (D-553)", () => {

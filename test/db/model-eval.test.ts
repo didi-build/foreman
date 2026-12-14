@@ -59,6 +59,7 @@ const result = (
   seq,
   caseId: "qa-truncate-pass",
   caseVersion: 1,
+  caseSet: "open",
   role: "qa",
   model: "deepseek-ai/DeepSeek-V4-Pro-0813",
   provider: "deepinfra",

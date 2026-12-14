@@ -101,6 +101,7 @@ const result = (
   seq: 1,
   caseId: "qa-a",
   caseVersion: 1,
+  caseSet: "open",
   role: "qa",
   model: "claude-opus-5-5",
   provider: "anthropic",
