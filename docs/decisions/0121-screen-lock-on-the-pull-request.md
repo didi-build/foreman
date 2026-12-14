@@ -1,8 +1,8 @@
 # 0121. Show the screen lock's result on the pull request, with the images
 
-- **Status:** proposed on 2026-12-10 (D-553). Merging the pull request that adds this ADR accepts it, with the three choices in the summary as Didi answers them. Each slice of the build plan is its own pull request.
+- **Status:** proposed on 2026-12-10 (D-556). Didi answered the three choices on 2026-12-14: A for all three ("A, A, A"), so a comment in the conversation, the images committed to a side reference, and the QA App's comment permission. Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
 - **Date:** 2026-12-10
-- **Related:** N-123, D-160, D-348, D-365, D-513, D-522, D-546, D-550, D-551, D-553, O-89, O-108, [ADR 0120](./0120-design-track-built-screens.md) section 6.6 and build plan item 7
+- **Related:** N-123, D-160, D-348, D-365, D-513, D-522, D-546, D-550, D-551, D-556, O-89, O-108, [ADR 0120](./0120-design-track-built-screens.md) section 6.6 and build plan item 7
 
 ## Summary for Didi
 
@@ -43,7 +43,7 @@ If you agree with all three recommendations, answer "A".
 
 ## Decision
 
-As recommended in the summary. If Didi picks a B, that part changes as the summary describes, and the rest stays.
+As recommended in the summary: Didi chose A for all three choices on 2026-12-14.
 
 ### 1. When Foreman posts
 

@@ -172,6 +172,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
         previousWeekStart: null,
         newlyWrong: [],
         newlyRight: [],
+        unsteady: [],
         replaceCandidates: [],
         running: null,
         failed: null,

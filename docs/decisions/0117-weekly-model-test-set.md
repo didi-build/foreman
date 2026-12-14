@@ -1,8 +1,8 @@
 # 0117. The weekly model test set
 
-- **Status:** decided by Didi on 2026-11-19 (D-427 to D-430, D-432 for where the run executes, and D-433 for its own namespace and keys). The first slice built the cases, their loader and their checks. Slice 2a built the test job's image (`src/agent-images/eval/`, O-155). Slice 2b starts the Job, and adds the results tables, the setting, the schedule and the daily line (O-156, "The wiring" below). Since ADR 0119's slice 6e, the Council's cases run as the Council discussion real runs hold (O-181, "The Council's discussion" below).
+- **Status:** decided by Didi on 2026-11-19 (D-427 to D-430, D-432 for where the run executes, and D-433 for its own namespace and keys). The first slice built the cases, their loader and their checks. Slice 2a built the test job's image (`src/agent-images/eval/`, O-155). Slice 2b starts the Job, and adds the results tables, the setting, the schedule and the daily line (O-156, "The wiring" below). Since ADR 0119's slice 6e, the Council's cases run as the Council discussion real runs hold (O-181, "The Council's discussion" below). Amended by Didi on 2026-12-12 with repeated passes each week and a sealed holdout set (D-553 to D-555, "Amendment of 2026-12-12" below).
 - **Date:** 2026-11-19
-- **Related:** D-204, D-206, D-207, D-209, D-249, D-369, D-423, D-425, D-427, D-428, D-429, D-430, D-431, D-432, D-433, O-152, O-154, O-155, O-156, [ADR 0101](./0101-repo-layout-and-tooling.md), [ADR 0106](./0106-agent-execution-environment.md), [ADR 0107](./0107-agent-dispatch-adapters.md), [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0114](./0114-model-evaluation-routing-and-tiers.md) section 7, `spikes/visual-model-test/` (removed by ADR 0120 slice 6a, D-551)
+- **Related:** D-204, D-206, D-207, D-209, D-249, D-369, D-423, D-425, D-427, D-428, D-429, D-430, D-431, D-432, D-433, D-531, D-553, D-554, D-555, O-152, O-154, O-155, O-156, [ADR 0101](./0101-repo-layout-and-tooling.md), [ADR 0106](./0106-agent-execution-environment.md), [ADR 0107](./0107-agent-dispatch-adapters.md), [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0114](./0114-model-evaluation-routing-and-tiers.md) section 7, `spikes/visual-model-test/` (removed by ADR 0120 slice 6a, D-551)
 
 ## Context
 
@@ -182,4 +182,45 @@ A case changes only by a pull request Didi merges. Editing a case's input, tree 
 - **Where the weekly run executes.** Decided by D-432: as a Kubernetes Job behind the egress proxy, like the repo map Job and the agent runs. The proxy adds the model key to each request, so no Foreman code holds a key, and every model call keeps the proxy's request ceiling, 429 counting and served-tier reading (D-423). Rejected: a Windmill script holding the key and calling DeepInfra directly, which would widen the flow import boundary (ADR 0101, build plan M3.1) and be the first model call outside the proxy. Slice 2a builds the Job's image; slice 2b starts it.
 - **QA's missing diff.** Fixed by D-431 (O-154): QA's real input now carries the changed files and the diff at the head commit, and the set's QA inputs carry them through the same builder. The rest of ADR 0112's default context (the files the changed files import, related tests, the spec and ADRs) QA still reaches through its read-only tools.
 - **Recorded texts.** The work items of the QA cases are written for the set from the pull requests and the plans, since the items Triage made are in Foreman's database and were not read. The truncate plan was given with its middle part left out, and the case uses it that way. A later version of those cases should use the texts exactly as Foreman recorded them.
-- **One run per case.** Whether one run per model and case is steady enough to compare models week to week, or each case needs three runs as the vision model test uses.
+- **One run per case.** Settled by D-553: each week runs the set three times, one Job per pass (see the amendment below).
+
+## Amendment of 2026-12-12: repeated passes and a sealed holdout (D-553 to D-555)
+
+### Context
+
+On 2026-12-12 Didi compared Foreman with an autonomous ML-experiment agent (Sagnelli et al., "An autonomous agentic framework for cross-campaign generalization and sensor shift adaptation", Mach. Learn.: Sci. Technol. 7 (2026) 055009). That paper tunes its agent over 1,370 trials against a working set. It reports its final result once, on a "lockbox" of data held back before any run began, over five seeds. Didi took two lessons for this set from it:
+
+- **One run is noise.** Models are not deterministic, so one run per case and model gives a coin flip per case. D-531 (migration 0040) moved Triage to Kimi K2.6 on 10 of 12 correct against 6 of 12, which took four weekly runs of three cases. That evidence was sound, but it took a month to collect, and a single week could not have shown it.
+- **The yardstick and the tuning target are the same twelve cases.** The bot files and the runner's checks are changed with these cases in view, and the same cases judge whether a model is good enough for a route. Over time the set measures how well the instructions fit these twelve cases more than how well a model does the work. That is adaptive overfitting, the problem the paper's lockbox exists to prevent.
+
+### Decision
+
+1. **Repeated passes (D-553).** Each week runs the set `passesPerWeek` times, 3 from migration 0042. Each pass is its own Job, sized as a week's Job is today. The daily fire that reads a finished pass starts the next one, so passes usually run on different days and spread the Flex load. Claude's baseline runs only in the month's first pass, as `baselineDue` already works, so the baseline stays at about 2 USD a month. The open models' cost goes from about 0.30 to about 0.90 USD a week, about 6 USD a month in all, inside the 10 USD weekly cap (D-204), which still holds across the week's passes. A week whose cap is reached stops starting passes, as today.
+
+   The daily line counts every run of the week: per model, "28 of 36 runs correct". It names each case with mixed outcomes on a model within the week as unsteady ("qa-truncate-off-by-one on Kimi K2.6: 2 of 3"). The week-to-week comparison uses each case's majority on a model, right when more than half its runs that week were correct. The 8-week flag needs every run correct.
+
+2. **Two sets: open and holdout (D-554).** Each case says which set it is in: `set: open` or `set: holdout` in `case.yaml`. Changing a case's set leaves its version unchanged, since its input and expectation stay the same.
+
+   - **The open set is the tuning target.** Anyone changing a bot file, a persona, an input builder or a runner check the set reads may read the open cases, run them and change their wording to fit. The daily line names open cases as it does today.
+   - **The holdout is the yardstick for decisions.** It is read only when Foreman decides something on the set's evidence: a model or route switch (as D-531 did, and D-209's QA independence check), and later an RSI Level 1 promotion (P-17).
+   - **The daily line never names a holdout case.** It shows the holdout as totals only, per model and role ("holdout, QA: 5 of 6 runs correct"). The results table keeps every case id, so Didi can audit, but the line read every day gives nothing to tune against.
+   - **One pull request never changes both.** A pull request that changes a bot file, a persona or a check the set reads does not add or change a holdout case, and the reverse. A check on the pull request's diff enforces it (slice 2). Holdout cases are written in their own pull request, by a run that changes no instructions, and Didi approves them by merging, as D-428 already asks for every case.
+   - **The twelve v1 cases stay open.** They have been in view while the bot files were reviewed and tuned (D-512, D-531 and others), so they would not be a fair holdout. The holdout starts with new cases: two per role, six in all, of the same kinds (planted QA defects of a kind no open case has, Triage plans, Council questions), from rehearsal and foreman-app history.
+   - **A case may move from holdout to open, never back.** Once a holdout case has been studied to fix a miss, it has become a tuning target, so it moves to open. Each move is a pull request that names the reason. A new holdout case replaces it.
+   - **Each result records the set the case was in when it ran.** So a later move does not rewrite earlier weeks.
+
+   **What sealing means here.** Every agent that works in this repository can read `eval/cases/`, so the holdout is sealed by rules and checks, not by secrecy: the agent rule in `AGENTS.md`, the pull request check, and a daily line without case ids. Should that ever prove too weak, the next step is to keep the holdout cases outside this repository and give them to the test job's image only at build time. That is not built now.
+
+3. **How a decision cites the set (D-555).** A change made on the set's evidence (a route migration, a QA independence check, later an RSI promotion) records both sets' results from the weeks it read: the open set shows that the change helps where it was tuned, and the holdout shows that the gain holds on cases nobody tuned against. If a change's open-set gain does not show on the holdout, that is a reason to stop and ask Didi, not to merge.
+
+### Slices
+
+1. **Repeated passes (D-553).** `passesPerWeek` in the `model_eval` setting, optional and 1 when missing, so the code and the migration can land in either order. Migration 0042 sets it to 3. `planWeekStart` starts a Job while the week has fewer finished Jobs than passes. The summary and the daily line count every run, name unsteady cases, compare weeks by majority, and flag only all-correct cases.
+2. **Two sets (D-554).** `set` in `case.yaml`, required, with `open` on the twelve v1 cases. The test job's result line carries each run's set, a migration adds `case_set` to `model_eval_results`, the summary splits the sets, and the daily line shows holdout totals only. A check on the pull request's diff refuses a pull request that changes both a holdout case and a bot file, persona or check the set reads. A rule in `AGENTS.md` keeps agents that change instructions out of the holdout cases.
+3. **The first six holdout cases.** In their own pull request, for Didi to review and merge.
+
+### How success is judged
+
+- `npm run check` covers each slice: passes and the summary's counting (slice 1), the `set` field, the result line, the split and the pull request check (slice 2), and the new cases loading and their example answers scoring correct (slice 3).
+- After the first week with three passes, the daily line names any unsteady cases. Those would have been single coin flips before.
+- The next route or model decision that cites the set (for example D-209's QA independence switch) records open and holdout results side by side.

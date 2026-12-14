@@ -1,6 +1,7 @@
-// Seam: unit, plain functions (ADR 0117, D-428, D-430, O-156). The weekly model test's summary
-// for the daily check: per model correct of total and cost, the changes since the week before,
-// the 8-week flag, a running Job and a failed one. Synthetic Jobs and results only.
+// Seam: unit, plain functions (ADR 0117, D-428, D-430, D-553, O-156). The weekly model test's
+// summary for the daily check: per model correct of total runs and cost across the week's passes,
+// unsteady cases, the changes since the week before by majority, the 8-week flag, a running Job
+// and a failed one. Synthetic Jobs and results only.
 import { describe, expect, it } from "vitest";
 
 import { modelEvalSummary, REPLACE_AFTER_WEEKS } from "./model-eval-summary.ts";
@@ -87,6 +88,7 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
       previousWeekStart: null,
       newlyWrong: [],
       newlyRight: [],
+      unsteady: [],
       replaceCandidates: [],
       running: null,
       failed: null,
@@ -108,6 +110,7 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
     expect(s.latest).toEqual({
       weekStart: sunday(1),
       baseline: true,
+      passes: 1,
       capUsd: 10,
       costUsd: 0.27,
       runs: 4,
@@ -168,25 +171,88 @@ describe("the weekly model test's summary (unit: D-428, D-430, O-156)", () => {
     ]);
   });
 
-  it("counts a case's latest started run when a week has two Jobs", () => {
-    const first = job(1, { end: { ...job(1).end!, spentUsd: 0.1 } });
-    const second = job(1, {
-      id: "job-1b",
-      startedAt: new Date(`${sunday(1)}T09:00:00Z`),
-      end: { ...job(1).end!, spentUsd: 0.2 },
+  /** A week's pass `p` (from 0): its own Job, started a day after the one before. */
+  const pass = (
+    n: number,
+    p: number,
+    overrides: Partial<ModelEvalJob> = {},
+  ): ModelEvalJob =>
+    job(n, {
+      id: `job-${n}-${p}`,
+      startedAt: new Date(
+        new Date(`${sunday(n)}T07:17:00Z`).getTime() + p * 86_400_000,
+      ),
+      ...overrides,
     });
+
+  it("counts every started run of the week's passes, and names the unsteady cases (D-553)", () => {
+    const passes = [0, 1, 2].map((p) =>
+      pass(1, p, { end: { ...job(1).end!, spentUsd: 0.1 } }),
+    );
+    const [a, b, c] = passes as [ModelEvalJob, ModelEvalJob, ModelEvalJob];
+    const s = modelEvalSummary(passes, [
+      row(a.id, "qa-a", PRO, "wrong"),
+      row(a.id, "qa-b", PRO, "correct"),
+      row(b.id, "qa-a", PRO, "correct"),
+      row(b.id, "qa-b", PRO, "correct"),
+      row(c.id, "qa-a", PRO, "correct"),
+      // Skipped at the cap: counted as skipped only.
+      row(c.id, "qa-b", PRO, "skipped", { costUsd: 0 }),
+      row(a.id, "qa-a", KIMI, "unusable"),
+      row(b.id, "qa-a", KIMI, "wrong"),
+    ]);
+    expect(s.latest).toMatchObject({ passes: 3, runs: 7, skipped: 1, costUsd: 0.3 });
+    expect(s.latest?.models).toEqual([
+      expect.objectContaining({ model: PRO, correct: 4, total: 5 }),
+      expect.objectContaining({ model: KIMI, correct: 0, total: 2 }),
+    ]);
+    // Kimi got qa-a wrong both times: steady, if wrong.
+    expect(s.unsteady).toEqual([
+      { caseId: "qa-a", model: PRO, provider: "deepinfra", correct: 2, total: 3 },
+    ]);
+  });
+
+  it("compares weeks by each case's majority on a model (D-553)", () => {
+    const before = [0, 1, 2].map((p) => pass(1, p));
+    const now = [0, 1, 2].map((p) => pass(2, p));
+    const runs = (
+      jobs: ModelEvalJob[],
+      caseId: string,
+      outcomes: ModelEvalResult["outcome"][],
+    ): ModelEvalResult[] => outcomes.map((o, i) => row(jobs[i]!.id, caseId, PRO, o));
     const s = modelEvalSummary(
-      [first, second],
+      [...before, ...now],
       [
-        row(first.id, "qa-a", PRO, "wrong"),
-        row(second.id, "qa-a", PRO, "correct"),
-        row(second.id, "qa-b", PRO, "skipped"),
+        // 2 of 3, then 1 of 3: newly wrong.
+        ...runs(before, "qa-a", ["correct", "correct", "wrong"]),
+        ...runs(now, "qa-a", ["wrong", "correct", "wrong"]),
+        // 1 of 3, then 3 of 3: newly right.
+        ...runs(before, "qa-b", ["wrong", "wrong", "correct"]),
+        ...runs(now, "qa-b", ["correct", "correct", "correct"]),
+        // 2 of 3 both weeks, with a different miss: no change.
+        ...runs(before, "qa-c", ["wrong", "correct", "correct"]),
+        ...runs(now, "qa-c", ["correct", "correct", "error"]),
+        // Half right is not a majority: 1 of 2, after 2 of 2, is newly wrong.
+        ...runs(before, "qa-d", ["correct", "correct"]),
+        ...runs(now, "qa-d", ["correct", "wrong"]),
       ],
     );
-    expect(s.latest?.models).toEqual([
-      expect.objectContaining({ model: PRO, correct: 1, total: 1 }),
-    ]);
-    expect(s.latest?.costUsd).toBe(0.3);
+    expect(s.newlyWrong.map((c) => c.caseId)).toEqual(["qa-a", "qa-d"]);
+    expect(s.newlyRight.map((c) => c.caseId)).toEqual(["qa-b"]);
+  });
+
+  it("flags a case for replacement only when every run of the 8 weeks was right (D-428, D-553)", () => {
+    const weeks = Array.from({ length: REPLACE_AFTER_WEEKS }, (_, i) =>
+      [0, 1, 2].map((p) => pass(i + 1, p)),
+    );
+    const rows = weeks.flatMap((week, w) =>
+      week.flatMap((j, p) => [
+        row(j.id, "qa-easy", PRO, "correct"),
+        // One miss in one pass of one week.
+        row(j.id, "qa-mostly", PRO, w === 3 && p === 1 ? "wrong" : "correct"),
+      ]),
+    );
+    expect(modelEvalSummary(weeks.flat(), rows).replaceCandidates).toEqual(["qa-easy"]);
   });
 
   it("flags a case every tested model got right in each of the last 8 weeks with results (D-428)", () => {

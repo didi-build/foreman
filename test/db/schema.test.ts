@@ -46,6 +46,7 @@ import {
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
   SEEDED_MODEL_EVAL,
+  MIGRATED_MODEL_EVAL,
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
   seededRunPrice,
@@ -1207,7 +1208,13 @@ describe.skipIf(!adminUrl)(
       });
 
       it("seeds the setting: the weekly cap, D-429's models and baseline, and the weekly test's own key paths", () => {
-        expect(evalSetting()).toEqual(SEEDED_MODEL_EVAL);
+        // 0027's own write, from its log row; 0042 has since added three passes a week (D-553).
+        const seeded = sql(
+          "select new_value::text from factory.settings_log where key = 'model_eval' and old_value is null order by id limit 1;",
+        );
+        expect(seeded.ok, seeded.err).toBe(true);
+        expect(JSON.parse(seeded.out)).toEqual(SEEDED_MODEL_EVAL);
+        expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
         const problems: string[] = [];
         const read = parseModelEvalSettings(evalSetting(), problems);
         expect(problems).toEqual([]);
@@ -1306,9 +1313,50 @@ describe.skipIf(!adminUrl)(
           ).toEqual(catalog.models[KIMI]);
         } finally {
           sql(
-            `update factory.settings set value = '${JSON.stringify(SEEDED_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
+            `update factory.settings set value = '${JSON.stringify(MIGRATED_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
           );
           setByHand("model_catalog", before.model_catalog ?? null);
+        }
+      });
+    });
+
+    describe("three passes a week for the weekly model test (migration 0042, D-553)", () => {
+      const PASSES = "db/migrations/0042_model_eval_passes.sql";
+      const evalSetting = (): Json =>
+        JSON.parse(
+          sql("select value::text from factory.settings where key = 'model_eval';").out,
+        ) as Json;
+      const setEval = (value: Json): void => {
+        const set = sql(
+          `update factory.settings set value = '${JSON.stringify(value)}'::jsonb, updated_by = 'didi', updated_at = ${AT} where key = 'model_eval';`,
+        );
+        expect(set.ok, set.err).toBe(true);
+      };
+      const migrate = (): string => {
+        const again = sql(readFileSync(PASSES, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+
+      it("adds three passes to the seeded setting, which the runner reads", () => {
+        expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
+        const problems: string[] = [];
+        expect(parseModelEvalSettings(evalSetting(), problems)?.passesPerWeek).toBe(3);
+        expect(problems).toEqual([]);
+      });
+
+      it("changes nothing when it runs again, and keeps an operator's own number of passes", () => {
+        try {
+          expect(migrate()).not.toContain("NOTICE");
+          expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
+          setEval({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
+          migrate();
+          expect(evalSetting()).toEqual({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
+          setEval(SEEDED_MODEL_EVAL);
+          migrate();
+          expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
+        } finally {
+          setEval(MIGRATED_MODEL_EVAL);
         }
       });
     });

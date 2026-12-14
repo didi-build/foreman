@@ -36,7 +36,11 @@ import {
 import type { CancelHow } from "./cancel.ts";
 import { clusterReleaseLine } from "./cluster-release.ts";
 import { JOB_FAILURE_TEXT } from "./model-eval.ts";
-import type { ModelEvalChange, ModelEvalSummary } from "./model-eval-summary.ts";
+import type {
+  ModelEvalChange,
+  ModelEvalSummary,
+  ModelEvalUnsteady,
+} from "./model-eval-summary.ts";
 import type { CloseStatus } from "./pr-close.ts";
 import { SCAN_CHECKS } from "./scan.ts";
 import { STALL_WAIT_TEXT, type StallWait } from "./stalls.ts";
@@ -392,7 +396,10 @@ const changeList = (changes: readonly ModelEvalChange[]): string =>
     ? "none"
     : changes.map((c) => `${c.caseId} on ${c.model}`).join(", ");
 
-/** The weekly model test in a few short lines (D-430, D-428, O-156). */
+const unsteadyList = (cases: readonly ModelEvalUnsteady[]): string =>
+  cases.map((c) => `${c.caseId} on ${c.model} (${c.correct} of ${c.total})`).join(", ");
+
+/** The weekly model test in a few short lines (D-430, D-428, D-553, O-156). */
 function modelTestPart(t: ModelEvalSummary): CheckDocument["modelTest"] {
   const items: Line[] = [];
   if (t.running) {
@@ -413,11 +420,16 @@ function modelTestPart(t: ModelEvalSummary): CheckDocument["modelTest"] {
   }
   const text = [
     `Week of ${week.weekStart} (weeks start on Sunday, UTC)${week.baseline ? ", with the Claude baseline" : ""}: ` +
-      `${plural(week.runs, "run")}, ${week.skipped} skipped at the cap, ${cents(week.costUsd)} of the ${usd(week.capUsd)} cap.`,
+      `${plural(week.passes, "pass", "passes")}, ${plural(week.runs, "run")}, ${week.skipped} skipped at the cap, ${cents(week.costUsd)} of the ${usd(week.capUsd)} cap.`,
   ];
   for (const m of week.models) {
     items.push([
-      `${m.model} (${m.provider}${m.baseline ? ", baseline" : ""}): ${m.correct} of ${m.total} correct, ${cents(m.costUsd)}.`,
+      `${m.model} (${m.provider}${m.baseline ? ", baseline" : ""}): ${m.correct} of ${plural(m.total, "run")} correct, ${cents(m.costUsd)}.`,
+    ]);
+  }
+  if (t.unsteady.length > 0) {
+    items.push([
+      `Unsteady this week, with mixed outcomes across passes (D-553): ${unsteadyList(t.unsteady)}.`,
     ]);
   }
   if (t.previousWeekStart === null) {
