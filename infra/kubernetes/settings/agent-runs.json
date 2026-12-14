@@ -1,7 +1,7 @@
 {
   "agentImages": {
     "opencode": "ghcr.io/didi-build/foreman-agent-opencode@sha256:798ca628ca5097a503a6684b53a1c32ddab6f6cf8fab5263c6548166c5aed465",
-    "claude-api": "ghcr.io/didi-build/foreman-agent-claude-api@sha256:96d99415bafc2674005784439e4876273b221a3a0262d1be2c81ae72ae78e15a"
+    "claude-api": "ghcr.io/didi-build/foreman-agent-claude-api@sha256:3ce14afeaa40d410105fc2d57b0cbc67da06056ad79ddd97713ab2e39e3d1ab0"
   },
   "runSettings": {
     "fetchImage": "ghcr.io/didi-build/foreman-qa-fetch@sha256:9c5f6e6da938bda1fe568aa91257cdd6e1cbe16f58e968fa0543e472e88e2a87",
