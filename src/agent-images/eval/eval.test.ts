@@ -317,14 +317,14 @@ describe("the weekly test job (integration: every case through the egress proxy,
       pullIns: [],
     });
 
-    // The totals: 39 requests at 0.0012 each.
+    // The totals: 61 requests at 0.0012 each.
     expect(structured.totals).toEqual({
-      spentUsd: 0.0468,
-      runs: 24,
+      spentUsd: 0.0732,
+      runs: 36,
       skipped: 0,
       models: [
-        { model: A, provider: "deepinfra", runs: 12, correct: 12, costUsd: 0.0276 },
-        { model: B, provider: "deepinfra", runs: 12, correct: 4, costUsd: 0.0192 },
+        { model: A, provider: "deepinfra", runs: 18, correct: 18, costUsd: 0.042 },
+        { model: B, provider: "deepinfra", runs: 18, correct: 5, costUsd: 0.0312 },
       ],
     });
 
@@ -338,7 +338,7 @@ describe("the weekly test job (integration: every case through the egress proxy,
       "costUsd",
     ]);
     expect(last.finalText).toBe("");
-    expect(last.costUsd).toBe(0.0468);
+    expect(last.costUsd).toBe(0.0732);
     expect(Object.keys(structured)).toEqual([
       "evalResult",
       "runId",
@@ -354,7 +354,7 @@ describe("the weekly test job (integration: every case through the egress proxy,
       spentBeforeUsd: 0,
     });
     // One log line per run before it, each with fixed facts only.
-    expect(lines).toHaveLength(25);
+    expect(lines).toHaveLength(37);
     expect(JSON.parse(lines[0] as string)).toMatchObject({
       message: "run ended",
       caseId: cases[0]?.id,
