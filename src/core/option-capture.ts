@@ -196,7 +196,7 @@ export const CAPTURE_REFUSAL_TEXT: Readonly<Record<CaptureRefusal, string>> = {
   too_many_options: `more than ${MAX_CAPTURED_OPTIONS} options were rendered for the item's feature`,
   screens_bundle_unreadable: "CI's screens screenshots could not be read",
   screens_bundle_invalid: "CI's screens screenshot manifest is not valid",
-  screen_options_not_two: `the item's feature needs exactly ${SCREEN_OPTIONS} options with screens, and CI rendered screens for another number of options`,
+  screen_options_not_two: `the item's feature needs exactly ${SCREEN_OPTIONS} options, each with at least one screen file in its option folder, and this pull request has screens for another number of options`,
   screen_file_changed: "an option's screen image does not match CI's manifest",
 };
 

@@ -11,7 +11,7 @@ This file is the single source of truth for how agents work in this repository. 
 
 ## Engineering standards
 
-- **`design/` is designer-only.** Developers edit `components/` only for props or tiny non-design wiring fixes; Designers build gallery components from approved specs under `design/<area>/<feature>/spec.md` (see `docs/component-gallery.md` and `docs/decisions/0004-component-gallery.md`).
+- **`design/` is designer-only.** Developers edit `components/` only for props or tiny non-design wiring fixes. Designers explore exactly two options as real components and screens under `design/<area>/<feature>/options/<name>/`; after the pick they move the picked option's code into `components/` and `screens/`, and every option folder is removed before the merge (ADR 0120). See `docs/component-gallery.md`.
 - Prefer clean, modular boundaries; small extensions over clever hacks; readable names; minimal duplication.
 - Follow this repo’s docs and config over your general habits.
 - Mark unknowns as unknown. Do not guess requirements or infrastructure.
