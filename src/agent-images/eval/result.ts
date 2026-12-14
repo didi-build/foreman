@@ -40,7 +40,7 @@ export type EvalOutcome = (typeof OUTCOMES)[number];
  * The reasons of a run that did not reach scoring, each with its outcome. `cap_limit`: the run's
  * dollar limit was what was left of the week's cap, and it reached it. `cap_reached`: the week's
  * spend had reached the cap before the run, so it never started. `time_reached`: the run's whole
- * minute limit no longer fit in the Job's run time, so it never started (D-556).
+ * minute limit no longer fit in the Job's run time, so it never started (D-557).
  */
 export const RUN_REASONS = {
   provider_error: "error",

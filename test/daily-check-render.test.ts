@@ -537,7 +537,7 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
     );
   });
 
-  it("names runs skipped for lack of time apart from the cap's skips (D-556)", () => {
+  it("names runs skipped for lack of time apart from the cap's skips (D-557)", () => {
     const week = modelEvalSummary([], []);
     const text = renderDailyCheck(
       check([], {
@@ -559,7 +559,7 @@ describe("the daily check's project setup lines (unit, D-358, O-114)", () => {
       }),
     );
     expect(text).toContain(
-      "Week of 2026-12-13 (weeks start on Sunday, UTC), with the Claude baseline: 1 pass, 68 runs, 0 skipped at the cap, 4 skipped for lack of time (D-556), $0.50 of the $10.00 cap.",
+      "Week of 2026-12-13 (weeks start on Sunday, UTC), with the Claude baseline: 1 pass, 68 runs, 0 skipped at the cap, 4 skipped for lack of time (D-557), $0.50 of the $10.00 cap.",
     );
   });
 });
