@@ -51,6 +51,7 @@ import {
   SEEDED_ROUTING_POLICY,
   seededRunPrice,
   SONNET_CACHE_MODEL_CATALOG,
+  QA_VISUAL_REMOVED_ROUTING_POLICY,
   TRIAGE_KIMI_ROUTING_POLICY,
   TRIAGE_SONNET_ROUTING_POLICY,
   WEEKLY_TEST_MODEL_CATALOG,
@@ -406,15 +407,15 @@ describe.skipIf(!adminUrl)(
           new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
         });
         // 0038 has since added QA's visual comparison to both settings (D-525), 0039 moved the
-        // Designer (D-527), 0040 Triage (D-531) and 0041 removed what 0038 added (D-551); each
-        // left the close task types as 0019 made them.
+        // Designer (D-527), 0040 Triage (D-531), 0041 removed what 0038 added (D-551) and 0045
+        // moved Triage to Standard (D-566); each left the close task types as 0019 made them.
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's, then 0039's, then
-        // 0040's, then 0041's.
+        // 0040's, then 0041's, then 0045's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1",
         );
       });
 
@@ -2667,6 +2668,10 @@ describe.skipIf(!adminUrl)(
       };
 
       it("routes Triage to Kimi K2.6 at Flex, priced at Flex, and logs one change of the policy only", () => {
+        expect(TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage).toEqual({
+          candidates: [{ provider: "deepinfra", model: KIMI, tier: "flex" }],
+          onCapacity: "wait",
+        });
         const choice = route("triage", "triage");
         if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
         expect(choice.route).toEqual({
@@ -2674,10 +2679,11 @@ describe.skipIf(!adminUrl)(
           provider: "deepinfra",
           model: KIMI,
           family: "kimi",
-          tier: "flex",
+          // 0045 has since moved Triage to Standard (D-566), and 0041 removed QA's visual route
+          // (D-551), each under a new policy version.
+          tier: "standard",
           failFast: false,
           onCapacity: "wait",
-          // 0041 has since removed QA's visual route (D-551), under a new policy version.
           policyVersion: SEEDED_ROUTING_POLICY.version,
           catalogVersion: "2026-12-06.1",
           price: kimiRunPrice(),
@@ -2729,10 +2735,23 @@ describe.skipIf(!adminUrl)(
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
         const before = settings();
-        const count = logged();
-        expect(migrate()).not.toContain("NOTICE");
-        expect(settings()).toEqual(before);
-        expect(logged()).toBe(count);
+        // As 0040 left Triage's entry: 0045 has since moved it to Standard (D-566).
+        const asLeft = {
+          ...(before.model_routing_policy as Policy),
+          taskTypes: {
+            ...(before.model_routing_policy as Policy).taskTypes,
+            triage: TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage,
+          },
+        };
+        try {
+          setByHand("model_routing_policy", asLeft);
+          const count = logged();
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings()).toEqual({ ...before, model_routing_policy: asLeft });
+          expect(logged()).toBe(count);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
       });
 
       it("leaves an operator's own Triage entry with a NOTICE, and one already on Kimi K2.6 with none", () => {
@@ -2744,7 +2763,14 @@ describe.skipIf(!adminUrl)(
           taskTypes: { ...policy.taskTypes, triage: own },
         };
         // Already the entry 0040 sets, under the operator's version: left with no NOTICE.
-        const same = { ...policy, version: "operator.2" };
+        const same = {
+          ...policy,
+          version: "operator.2",
+          taskTypes: {
+            ...policy.taskTypes,
+            triage: TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage,
+          },
+        };
         try {
           setByHand("model_routing_policy", byHand);
           const notices = migrate();
@@ -2770,7 +2796,7 @@ describe.skipIf(!adminUrl)(
             version: "operator.1+d531",
             taskTypes: {
               ...ownPolicy.taskTypes,
-              triage: SEEDED_ROUTING_POLICY.taskTypes.triage,
+              triage: TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage,
             },
           });
           expect(settings().model_catalog).toEqual(before.model_catalog);
@@ -2847,10 +2873,10 @@ describe.skipIf(!adminUrl)(
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // Every other task type is as 0040 left it.
+        // Every other task type is as 0040 left it; 0045 has since moved Triage to Standard (D-566).
         const { "qa:visual": removed, ...kept } = TRIAGE_KIMI_ROUTING_POLICY.taskTypes;
         expect(removed).toEqual(QA_VISUAL_ROUTING_POLICY.taskTypes["qa:visual"]);
-        expect((s.model_routing_policy as Policy).taskTypes).toEqual(kept);
+        expect(QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes).toEqual(kept);
         expect(s.model_output_token_needs).not.toHaveProperty("qa:visual");
         // Neither visual task type has a route now: the Council's never had one (D-270).
         expect(route("qa", "qa:visual").routed).toBe(false);
@@ -2866,7 +2892,9 @@ describe.skipIf(!adminUrl)(
             "model_routing_policy",
             "old_value ->> 'version' = '2026-12-07.1'",
           ),
-        ).toEqual([{ old: TRIAGE_KIMI_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY }]);
+        ).toEqual([
+          { old: TRIAGE_KIMI_ROUTING_POLICY, new: QA_VISUAL_REMOVED_ROUTING_POLICY },
+        ]);
         expect(
           migrationChanges(
             "model_output_token_needs",
@@ -2947,6 +2975,138 @@ describe.skipIf(!adminUrl)(
             "model_output_token_needs",
             before.model_output_token_needs ?? null,
           );
+        }
+      });
+    });
+
+    describe("Triage on Kimi K2.6 at DeepInfra Standard (migration 0045, D-566)", () => {
+      const MOVE = "db/migrations/0045_triage_kimi_standard.sql";
+      const logged = (): string =>
+        sql(
+          "select count(*) from factory.settings_log where key in ('model_routing_policy', 'model_catalog', 'model_output_token_needs');",
+        ).out;
+      /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
+      const migrate = (): string => {
+        const again = sql(readFileSync(MOVE, "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+      /** Each migration change of `key` that `where` picks, as its value before and after. */
+      const migrationChanges = (key: string, where: string) => {
+        const read = sql(
+          `select coalesce(json_agg(json_build_object('old', old_value, 'new', new_value) order by id), '[]') from factory.settings_log where key = '${key}' and changed_by = 'migration' and ${where};`,
+        );
+        expect(read.ok, read.err).toBe(true);
+        return JSON.parse(read.out) as { old: Json; new: Json }[];
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+      /** `policy` with Triage on the entry 0040 set, under `version`. */
+      const onFlex = (policy: Policy, version: string): Policy => ({
+        ...policy,
+        version,
+        taskTypes: {
+          ...policy.taskTypes,
+          triage: TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage,
+        },
+      });
+
+      it("routes Triage to Kimi K2.6 at Standard, priced at Standard, and logs one change of the policy only", () => {
+        const choice = route("triage", "triage");
+        if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
+        expect(choice.route).toEqual({
+          taskType: "triage",
+          provider: "deepinfra",
+          model: KIMI,
+          family: "kimi",
+          tier: "standard",
+          failFast: false,
+          onCapacity: "wait",
+          policyVersion: "2026-12-15.1",
+          catalogVersion: "2026-12-06.1",
+          price: kimiRunPrice(),
+        });
+        // A Triage run of about 14,000 input and 2,000 output tokens at Standard: 0.0105 + 0.007.
+        const triageRun = {
+          uncachedInput: 14_000,
+          cachedInput: 0,
+          cacheWriteInput: 0,
+          output: 2_000,
+        };
+        expect(runCostUsd(choice.route.price, triageRun, "standard")).toBe(0.0175);
+        const s = settings();
+        expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
+        // Every other task type is as 0041 left it.
+        const { triage: before, ...rest } = QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes;
+        const { triage: after, ...kept } = (s.model_routing_policy as Policy).taskTypes;
+        expect(before).toEqual(TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage);
+        expect(after).toEqual(SEEDED_ROUTING_POLICY.taskTypes.triage);
+        expect(kept).toEqual(rest);
+        // One change of the policy, from the value 0041 left; no change of the catalog.
+        expect(
+          migrationChanges(
+            "model_routing_policy",
+            "old_value ->> 'version' = '2026-12-10.1'",
+          ),
+        ).toEqual([
+          { old: QA_VISUAL_REMOVED_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY },
+        ]);
+        expect(
+          migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
+        ).toEqual([]);
+      });
+
+      it("changes nothing and prints no NOTICE when it runs again", () => {
+        const before = settings();
+        const count = logged();
+        expect(migrate()).not.toContain("NOTICE");
+        expect(settings()).toEqual(before);
+        expect(logged()).toBe(count);
+      });
+
+      it("leaves an operator's own Triage entry with a NOTICE", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: {
+            ...policy.taskTypes,
+            triage: {
+              candidates: [
+                { provider: "anthropic", model: "claude-sonnet-5-5", tier: "standard" },
+              ],
+              onCapacity: "wait",
+            },
+          },
+        };
+        try {
+          setByHand("model_routing_policy", byHand);
+          expect(migrate()).toContain("model_routing_policy.taskTypes.triage");
+          expect(settings().model_routing_policy).toEqual(byHand);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("moves the entry 0040 set under an operator's own policy version, marked", () => {
+        const before = settings();
+        const ownPolicy = onFlex(before.model_routing_policy as Policy, "operator.1");
+        try {
+          setByHand("model_routing_policy", ownPolicy);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual({
+            ...ownPolicy,
+            version: "operator.1+d566",
+            taskTypes: {
+              ...ownPolicy.taskTypes,
+              triage: SEEDED_ROUTING_POLICY.taskTypes.triage,
+            },
+          });
+          expect(settings().model_catalog).toEqual(before.model_catalog);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
         }
       });
     });

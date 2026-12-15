@@ -147,7 +147,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040 and 0041, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040, 0041 and 0045, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551, D-566)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -166,7 +166,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-12-10.1",
+    policyVersion: "2026-12-15.1",
     catalogVersion: "2026-12-06.1",
   };
 
@@ -277,14 +277,14 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
   );
 
   // Triage since 0040 (D-531), the open model with the most correct Triage answers in the weekly
-  // model test (D-249).
-  it("routes triage (triage) to Kimi K2.6 on DeepInfra at Flex, which passes every hard rule", () => {
+  // model test (D-249), at Standard since 0045 (D-566), as Flex dropped its runs mid-run.
+  it("routes triage (triage) to Kimi K2.6 on DeepInfra at Standard, which passes every hard rule", () => {
     expect(routed(chooseRoute(seeded("triage", "triage")))).toEqual({
       taskType: "triage",
       provider: "deepinfra",
       model: KIMI,
       family: "kimi",
-      tier: "flex",
+      tier: "standard",
       ...versions,
       price: kimiRunPrice(),
     });

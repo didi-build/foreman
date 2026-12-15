@@ -193,16 +193,32 @@ export const TRIAGE_KIMI_ROUTING_POLICY = {
 /**
  * The routing policy as migration 0041 leaves it (D-551): the entry 0038 added for QA's visual
  * comparison is removed, since ADR 0120 slice 6a removed that run; every other entry is as 0040
- * left it. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
- * test/db/schema.test.ts check it is equal.
+ * left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const QA_VISUAL_REMOVED_ROUTING_POLICY = {
   ...TRIAGE_KIMI_ROUTING_POLICY,
   version: "2026-12-10.1",
   taskTypes: {
     ...TRIAGE_SONNET_ROUTING_POLICY.taskTypes,
     designer: deepInfraFlex(MINIMAX),
     triage: deepInfraFlex(KIMI),
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0045 leaves it (D-566): Triage stays on Kimi K2.6 on DeepInfra,
+ * at Standard instead of Flex; every other entry is as 0041 left it. This is what a migrated store
+ * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...QA_VISUAL_REMOVED_ROUTING_POLICY,
+  version: "2026-12-15.1",
+  taskTypes: {
+    ...QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes,
+    triage: {
+      candidates: [{ provider: "deepinfra", model: KIMI, tier: "standard" }],
+      onCapacity: "wait",
+    },
   },
 } satisfies Json;
 
