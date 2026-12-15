@@ -36,16 +36,16 @@ Each component has a corresponding `.gallery.ts` file that defines its presentat
 ## Gallery Entry Format
 
 ```typescript
-import type { GalleryEntry } from '../types';
+import type { GalleryEntry } from "../types";
 
 export const galleryEntry: GalleryEntry = {
-  title: 'Component Title',
-  description: 'Brief description of the component',
+  title: "Component Title",
+  description: "Brief description of the component",
   component: MyComponent,
   examples: [
     // Example configurations
   ],
-  specPath: '../design/category/component/spec.md'
+  specPath: "../design/category/component/spec.md",
 };
 ```
 
