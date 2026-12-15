@@ -473,7 +473,7 @@ describe.skipIf(!adminUrl)(
       },
     );
 
-    it("routes a triage run to Kimi K2.6 on DeepInfra Flex and prices its Flex end at the Flex price (migration 0040, D-531)", async () => {
+    it("routes a triage run to Kimi K2.6 on DeepInfra Standard and prices its Standard end at the Standard price (migrations 0040 and 0045, D-531, D-566)", async () => {
       const nodeId = await item(await project());
       const result = await runs.dispatch(request(nodeId, "triage"), credential());
       if (!result.admitted) throw new Error(result.reason);
@@ -482,7 +482,7 @@ describe.skipIf(!adminUrl)(
         taskType: "triage",
         provider: "deepinfra",
         modelFamily: "kimi",
-        serviceTierRequested: "flex",
+        serviceTierRequested: "standard",
         routingPolicyVersion: SEEDED_ROUTING_POLICY.version,
         modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
       });
@@ -497,13 +497,13 @@ describe.skipIf(!adminUrl)(
           cacheWriteInput: 100,
           output: 300,
         },
-        serviceTierServed: "flex",
+        serviceTierServed: "standard",
       });
-      // 500 x 0.6 + 20000 x 0.12 + 100 x 0.6 (no cache-write price, so the Flex input rate) +
-      // 300 x 2.8, per million.
+      // 500 x 0.75 + 20000 x 0.15 + 100 x 0.75 (no cache-write price, so the Standard input
+      // rate) + 300 x 3.5, per million.
       expect(await store.getRun(result.run.id)).toMatchObject({
-        serviceTierServed: "flex",
-        costUsd: 0.0036,
+        serviceTierServed: "standard",
+        costUsd: 0.0045,
       });
     });
 
