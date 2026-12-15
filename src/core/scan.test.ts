@@ -228,6 +228,32 @@ describe("the fixed checks (unit: D-299, D-300, O-92)", () => {
     expect(run(files)).toEqual([]);
   });
 
+  it("doc_link_missing: excludes eval case fixture directories to avoid false positives (D-554)", () => {
+    const files = {
+      ...passing(),
+      // This should be reported as it's a regular markdown file with broken links
+      "docs/broken-links.md": "[broken](missing-file.md)",
+      // These should be ignored as they're in eval case directories
+      "eval/cases/qa-format-duration-test-bypass/tree/README.md": [
+        "See [AGENTS.md](./AGENTS.md)",
+        "See [LICENSE](./LICENSE)",
+      ].join("\n"),
+      "eval/cases/other-case/tree/README.md": "[broken](missing.md)",
+    };
+    const findings = run(files);
+    // Should only report the broken link in docs/broken-links.md, not the ones in eval cases
+    expect(findings).toEqual([
+      {
+        check: "doc_link_missing",
+        path: "docs/broken-links.md",
+        line: 1,
+        target: "missing-file.md",
+      },
+    ]);
+    // None of the findings should be from eval case directories
+    expect(findings.every(f => !f.path.startsWith("eval/cases/"))).toBe(true);
+  });
+
   it("sorts every finding by check, path, target and line", () => {
     const files = {
       ...passing(),

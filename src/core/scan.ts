@@ -419,6 +419,8 @@ export function runScanChecks(input: ScanInput): ScanFinding[] {
   // Links in every Markdown file. The design index's spec links are its own check above.
   for (const path of sorted) {
     if (!MARKDOWN.test(path)) continue;
+    // Skip eval case fixture directories to avoid false positives (D-554)
+    if (path.startsWith("eval/cases/")) continue;
     const text = input.texts.get(path);
     if (text === undefined) continue;
     for (const link of markdownLinks(text)) {
