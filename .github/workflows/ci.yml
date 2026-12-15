@@ -138,6 +138,10 @@ jobs:
           path: test-results/junit.xml
           reporter: java-junit
           fail-on-error: false
+          # When `npm run check` stops before the tests (format, lint, typecheck), there is no
+          # JUnit file. Stay green then, so the job's red step is the one below, which names the
+          # real failure, not this one.
+          fail-on-empty: false
       - name: Build PR test summary
         id: summary
         if: always() && github.event_name == 'pull_request'
@@ -171,8 +175,13 @@ jobs:
           edit-mode: replace
           body: ${{ steps.summary.outputs.body }}
       - name: Fail job if install or check failed
-        if: steps.install.outcome != 'success' || steps.check.outcome != 'success'
-        run: exit 1
+        if: always() && (steps.install.outcome != 'success' || steps.check.outcome != 'success')
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+        run: |
+          echo "::error::npm ci: ${INSTALL_OUTCOME}, npm run check: ${CHECK_OUTCOME}. Read the failed step's log above for the cause."
+          exit 1
 
   # CI's preview check (D-354, O-111): hosted branch previews are dropped. On CI's own machine,
   # with no secret and only contents read, this job builds the head commit, writes the commit
