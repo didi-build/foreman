@@ -158,6 +158,7 @@ import {
   createEscalations,
   type EscalationStep,
 } from "./escalations.ts";
+import { createKeyRefusals } from "./key-refusals.ts";
 import {
   COUNCIL_CANNOT_RESOLVE,
   escalationTopic,
@@ -414,6 +415,11 @@ export type CouncilNext =
    * goes to Didi instead of the Council (D-414). `returns` counts those returns.
    */
   | { step: "returns_capped"; question: EscalationQuestion; returns: number }
+  /**
+   * An escalation for a run whose key the model provider refused, or whose Council run was
+   * refused for its key: it goes to Didi instead of the Council (N-125, D-568).
+   */
+  | { step: "key_refused"; question: EscalationQuestion; runId: string }
   /** A visual call with no usable answer after both runs: it is recorded as dropped (D-270). */
   | { step: "drop"; question: VisualCallQuestion; lastRunId: string; reason: string }
   /** A reversal question with no node to run on: no decision node and no stale item. */
@@ -1035,6 +1041,16 @@ export function createCouncil(options: CouncilOptions) {
     const runs = await runsFor(q);
     const active = runs.find((r) => r.endedAt === null);
     if (active) return { step: "running", question: q, runId: active.id };
+    // N-125, D-568: the item was escalated for a run whose key the model provider refused, or a
+    // Council run on it was refused for its key. The Council cannot fix a key: it goes to Didi.
+    if (q.kind === "escalation") {
+      const refusedRunId = await createKeyRefusals(options).forEscalation(
+        await escalationMove(q.nodeId),
+        runs,
+      );
+      if (refusedRunId)
+        return { step: "key_refused", question: q, runId: refusedRunId };
+    }
     // D-414: the Council has returned the item twice with no step forward in between, so this
     // escalation goes to Didi and the Council is not asked again.
     if (q.kind === "escalation") {

@@ -142,6 +142,11 @@ import { heldBy } from "./switches.ts";
 import { startRun, type StartRunResult } from "./start-run.ts";
 import { startFailed, type StartFailed } from "./start-failure.ts";
 import { recordTriageAnswer, triagePass, type TriagePassStep } from "./triage-runs.ts";
+import {
+  afterKeyRefusal,
+  recordKeyRefusal,
+  type KeyRefusalStep,
+} from "./key-refusals.ts";
 import type { TriageRecord } from "../../src/core/triage.ts";
 import { createPlanApprovals, type PlanApprovalStep } from "../../src/core/plans.ts";
 
@@ -154,7 +159,8 @@ export interface CouncilPassStep {
   /**
    * With `to_didi`: the escalation's move to Didi, or the gate request for Didi of a reversal or
    * a scanner idea that is no longer found (D-301). With `returns_capped`: the escalation's move
-   * to Didi in place of the Council (D-414).
+   * to Didi in place of the Council (D-414). With `key_refused`: the same, for a refused key
+   * (N-125, D-568).
    */
   didi?: EscalationStep | { gateRequestId: string | null };
   /** With `drop`: the visual call recorded as dropped, or why not (D-270). */
@@ -201,6 +207,12 @@ export async function councilPass(
     if (next.step === "returns_capped") {
       step.didi = await createEscalations(deps).councilReturnsCapped(
         next.question.nodeId,
+      );
+    }
+    if (next.step === "key_refused") {
+      step.didi = await createEscalations(deps).keyRefused(
+        next.question.nodeId,
+        next.runId,
       );
     }
     if (next.step === "drop") {
@@ -487,6 +499,11 @@ export type AfterRunEnd = AfterReport &
      * the Council pass on them.
      */
     stillNeeded?: { opened: StillNeededOpen[]; council: CouncilPassStep[] };
+    /**
+     * A run the model provider refused for its key (N-125, D-568): its escalation, and the
+     * Council pass that sends it to Didi, taken before every other step.
+     */
+    keyRefused?: KeyRefusalStep & { council: CouncilPassStep[] };
   };
 
 /**
@@ -675,6 +692,9 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
 
   return {
     async record(result: AgentRunResult, report: RunReport): Promise<RunReport> {
+      // A key the provider refused is recorded before the end, so a call cut short after the
+      // end still finds it (N-125, D-568).
+      await recordKeyRefusal(deps, run, result.failure);
       const recorded = await reportToRecord(result, report);
       if (
         recorded.outcome === "success" &&
@@ -693,7 +713,19 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
       return recorded;
     },
     async after(): Promise<AfterRunEnd> {
-      const after = await afterEnd();
+      // A refused key goes to Didi ahead of the run's own next steps, so none runs again and
+      // nothing counts (N-125, D-568).
+      const refused = await afterKeyRefusal(deps, run.id);
+      const keyRefused =
+        refused && run.nodeId
+          ? {
+              keyRefused: {
+                ...refused,
+                council: await councilPass(deps, [escalationTopic(run.nodeId)]),
+              },
+            }
+          : {};
+      const after = { ...keyRefused, ...(await afterEnd()) };
       // Last, the slot the run held is free (N-81): the project's ready items start in the pass's
       // order, as many as admission now lets, after the run's own next steps took theirs.
       const freedSlots = await startFreedSlots(deps, run.projectId);

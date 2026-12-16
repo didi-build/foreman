@@ -249,6 +249,13 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
       botVersion: bots.council.version,
       outputSchemas: bots.council.outputSchemas,
       discussion: bots.council.discussion,
+      // Each provider's key path, which a refused key's question names (D-568).
+      keyPaths: Object.fromEntries(
+        bots.council.providers.map((p) => [
+          p.name,
+          `projects/{project}/models/${p.name}`,
+        ]),
+      ),
     });
     // Triage's answer schema, which the runner checks every answer against (D-262, M3.6).
     expect(botProfiles(bots).triage.outputSchemas).toEqual(bots.triage.outputSchemas);

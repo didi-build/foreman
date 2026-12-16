@@ -1193,6 +1193,13 @@ export function instructionsFor(bot: BotFile, taskType: string): string {
  * whether the role's runs have the documentation lookup or the browser, and the Council's
  * discussion table, which the runner's check of a discussion reads (ADR 0119 slice 6c).
  */
+/** The bot file's key path templates by provider, for a refused key's question (D-568). */
+function keyPathsOf(bot: BotFiles[AgentRole]): { keyPaths?: Record<string, string> } {
+  const paths: Record<string, string> = {};
+  for (const p of bot.providers) if (p.secretPath) paths[p.name] = p.secretPath;
+  return Object.keys(paths).length > 0 ? { keyPaths: paths } : {};
+}
+
 export function botProfiles(bots: BotFiles): Record<AgentRole, BotProfile> {
   const profiles = {} as Record<AgentRole, BotProfile>;
   for (const role of BOT_ROLES) {
@@ -1207,6 +1214,7 @@ export function botProfiles(bots: BotFiles): Record<AgentRole, BotProfile> {
       ...(bot.docsLookup ? { docsLookup: true as const } : {}),
       ...(bot.browser ? { browser: true as const } : {}),
       ...(role === "council" && bot.discussion ? { discussion: bot.discussion } : {}),
+      ...keyPathsOf(bot),
     };
   }
   return profiles;
