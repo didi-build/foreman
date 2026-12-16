@@ -4,7 +4,7 @@
 # A job, not a service: it listens on no port and has no health endpoint. It prints one result
 # line and exits.
 # Base image pinned by digest. Dependabot keeps the version and digest current.
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22.24.0-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
 ENV NODE_ENV=production
 
