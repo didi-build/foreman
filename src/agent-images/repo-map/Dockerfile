@@ -8,7 +8,7 @@
 # No coding agent, no git, no shell tools and no model SDK: only Node, the compiler and the YAML
 # parser.
 # Base image pinned by digest. Dependabot keeps the version and digest current.
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22.24.0-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
 ENV NODE_ENV=production
 # Node's fetch goes through HTTPS_PROXY, the Job's egress proxy, only with this set.
