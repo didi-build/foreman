@@ -21,8 +21,10 @@ import {
   decideDelivery,
   CI_END_FROM_CHECK_SUITE,
   HANDED_ON,
+  headBranches,
   ingestHandedOn,
   mergeCommitKey,
+  NOT_DISPATCHED,
   pollRepository,
   QA_CHECK_RUN,
   readHandedOnDelivery,
@@ -892,6 +894,137 @@ describe("what the receiver decides from the signed payload alone, and what it h
     });
     expect((await f.store.getGithubDelivery("alone-2"))?.outcome).toBe("rejected");
     expect(f.github.reads).toBe(0);
+  });
+});
+
+describe("the receiver keeps deliveries about undispatched branches out of the ingest flow (unit: D-568)", () => {
+  /** A `check_suite` completion naming these pull requests with their head branches, as GitHub sends it. */
+  const suite = (pulls: { number: number; ref?: string }[], repo = REPO) => {
+    const payload = checkCompletedEvent("check_suite", repo, SHA_A, []);
+    return {
+      ...payload,
+      check_suite: {
+        ...(payload.check_suite as object),
+        pull_requests: pulls.map(({ number, ref }) => ({
+          number,
+          ...(ref === undefined ? {} : { head: { ref, sha: SHA_A } }),
+        })),
+      },
+    };
+  };
+
+  it("records new commits on a pull request from a branch no node was dispatched on as ignored, and hands nothing on", async () => {
+    const f = await createIngestFixture();
+    const pr = {
+      ...(await f.pr()),
+      headBranch: "claude/some-session",
+      author: "a-person",
+    };
+    const readsBefore = f.github.reads;
+    const received = await receiveDelivery(f.deps, {
+      id: "skip-1",
+      event: "pull_request",
+      payload: pullRequestEvent("synchronize", pr),
+    });
+    expect(received).toEqual({
+      outcome: "ignored",
+      reason: NOT_DISPATCHED,
+      repo: REPO,
+      pr: PR,
+      handedOn: null,
+    });
+    expect(await f.store.getGithubDelivery("skip-1")).toMatchObject({
+      outcome: "ignored",
+      reason: NOT_DISPATCHED,
+    });
+    expect(f.github.reads).toBe(readsBefore);
+    expect(await f.evidence()).toEqual([]);
+  });
+
+  it("records a merge of an undispatched pull request as ignored", async () => {
+    const f = await createIngestFixture();
+    f.github.merge(REPO, PR, MERGE_SHA);
+    const pr = { ...(await f.pr()), headBranch: "dependabot/npm/vitest" };
+    const received = await receiveDelivery(f.deps, {
+      id: "skip-2",
+      event: "pull_request",
+      payload: pullRequestEvent("closed", pr),
+    });
+    expect(received).toMatchObject({ outcome: "ignored", reason: NOT_DISPATCHED });
+  });
+
+  it("records CI's end as ignored when every pull request it names is on an undispatched branch", async () => {
+    const f = await createIngestFixture();
+    const received = await receiveDelivery(f.deps, {
+      id: "skip-3",
+      event: "check_suite",
+      payload: suite([
+        { number: PR, ref: "claude/a" },
+        { number: PR + 1, ref: "claude/b" },
+      ]),
+    });
+    expect(received).toMatchObject({
+      outcome: "ignored",
+      reason: NOT_DISPATCHED,
+      pr: PR,
+      handedOn: null,
+    });
+  });
+
+  it("hands CI's end on when any pull request it names is on a dispatched branch", async () => {
+    const f = await createIngestFixture();
+    const received = await receiveDelivery(f.deps, {
+      id: "keep-1",
+      event: "check_suite",
+      payload: suite([
+        { number: PR + 1, ref: "claude/a" },
+        { number: PR, ref: BRANCH },
+      ]),
+    });
+    expect(received).toMatchObject({ outcome: "recorded", reason: HANDED_ON });
+    expect(received.handedOn?.pullRequests).toEqual([PR + 1, PR]);
+  });
+
+  it("hands a delivery on, as before, when the payload does not name every head branch", async () => {
+    const f = await createIngestFixture();
+    const received = await receiveDelivery(f.deps, {
+      id: "keep-2",
+      event: "check_suite",
+      payload: suite([{ number: PR, ref: "claude/a" }, { number: PR + 1 }]),
+    });
+    expect(received).toMatchObject({ outcome: "recorded", reason: HANDED_ON });
+  });
+
+  it("does not count a node dispatched on the same branch name in another repository", async () => {
+    const f = await createIngestFixture();
+    await f.dispatchNode("claude/a", "didi-build/elsewhere");
+    const received = await receiveDelivery(f.deps, {
+      id: "skip-4",
+      event: "check_suite",
+      payload: suite([{ number: PR, ref: "claude/a" }]),
+    });
+    expect(received).toMatchObject({ outcome: "ignored", reason: NOT_DISPATCHED });
+  });
+
+  it("reads the head branches from the signed payload, or nothing when one is missing", async () => {
+    const f = await createIngestFixture();
+    expect(
+      headBranches("pull_request", pullRequestEvent("opened", await f.pr())),
+    ).toEqual([BRANCH]);
+    expect(
+      headBranches(
+        "check_suite",
+        suite([
+          { number: 1, ref: "x" },
+          { number: 2, ref: "x" },
+        ]),
+      ),
+    ).toEqual(["x"]);
+    expect(headBranches("check_suite", suite([{ number: 1 }]))).toBeNull();
+    expect(headBranches("check_suite", suite([]))).toBeNull();
+    expect(
+      headBranches("pull_request", { pull_request: { head: { ref: "" } } }),
+    ).toBeNull();
   });
 });
 
