@@ -23,8 +23,9 @@ task_personas:
 context_tools: [search_decisions, find_similar_items, read_item_history]
 
 # D-185, ADR 0106 section 6. Minutes stay below 60: the GitHub token lasts at most an hour.
+# 200 turns since D-568: three chat v1 design runs on MiniMax M3 each stopped at 100.
 limits:
-  max_turns: 100
+  max_turns: 200
   max_minutes: 50
   max_usd: 5
 
