@@ -157,6 +157,9 @@ import type {
   VisualImage,
 } from "../../src/core/visual-comparison.ts";
 import { SECRET_PATHS, VALUE_NAMES, type FlowEnvironment } from "./environment.ts";
+import { createNtfyNotifier } from "../../src/adapters/notify/ntfy.ts";
+import type { Notifier } from "../../src/core/alerts.ts";
+import { ANSWER_REQUEST_FLOW_PATH } from "./answer-request.ts";
 import type { ModelEvalPorts } from "./model-eval.ts";
 import { createTaskSource } from "./tasks.ts";
 import { windmillShortLivedVariables } from "./windmill.ts";
@@ -340,6 +343,11 @@ export interface FlowDeps extends ReconcileDeps {
    * keys from their own Windmill paths, and the case list from the bundled `eval/cases/`.
    */
   modelEval: ModelEvalPorts;
+  /**
+   * Didi's push alerts (ADR 0124, D-569): ntfy, with the topic read from its secret path on each
+   * send, and the Answer a request form's page the alert links to (null when unknown).
+   */
+  alerts: { notifier: Notifier; answerFormUrl: string | null };
   /** A new opaque state API token for one run (ADR 0102). Never logged. */
   newRunToken(): string;
   executionsThisMonth(): Promise<number>;
@@ -886,6 +894,10 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
     projectSettings: runnerProjectSettings(apps.runner, apps.settingsWrite),
     projectWorkflows: runnerProjectWorkflows(apps.workflowStart),
     publicNames: createPublicNames(),
+    alerts: {
+      notifier: createNtfyNotifier({ topic: () => env.secret(SECRET_PATHS.ntfyTopic) }),
+      answerFormUrl: env.flowPage?.(ANSWER_REQUEST_FLOW_PATH) ?? null,
+    },
     projectRepositories: runnerProjectRepositories(
       apps.repositoryCreation,
       apps.runner,

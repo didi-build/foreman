@@ -13,6 +13,11 @@ export interface FlowEnvironment {
   value(name: string): Promise<string>;
   /** This month's Windmill executions, read from Windmill's API (D-167). */
   executionsThisMonth(): Promise<number>;
+  /**
+   * The page of a called flow in the host's UI, where Didi starts it signed in, or null when the
+   * host does not say its public address (ADR 0124: the push alert's link).
+   */
+  flowPage?(flowPath: string): string | null;
 }
 
 /**
@@ -72,6 +77,11 @@ export const SECRET_PATHS = {
    */
   evalDeepinfraKey: "eval/models/deepinfra",
   evalAnthropicKey: "eval/models/anthropic",
+  /**
+   * The ntfy topic Didi's push alerts are sent to (ADR 0124, D-569): a long random name, secret
+   * because anyone who knows it can read the alerts. Read only when an alert is sent.
+   */
+  ntfyTopic: "platform/notify/ntfy-topic",
 } as const;
 
 /** Every plain value the flows read. `flows/windmill.yaml` lists the same names. */

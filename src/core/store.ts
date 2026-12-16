@@ -607,6 +607,11 @@ export interface StoreOps {
   listGateRequestsForNode(nodeId: string): Promise<GateRequest[]>;
   /** Moves an open request to a closed status. Returns false if it was no longer open. */
   closeGateRequest(id: string, close: GateClose): Promise<boolean>;
+  /**
+   * Records that Didi was alerted to an open request (ADR 0124): sets `last_notified_at` once.
+   * Returns false if the request is not open or was already marked.
+   */
+  markGateRequestNotified(id: string, at: Date): Promise<boolean>;
 
   insertRun(run: Run): Promise<void>;
   insertRunToken(token: RunToken): Promise<void>;

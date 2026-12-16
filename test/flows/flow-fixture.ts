@@ -48,6 +48,7 @@ import type {
   ImagesBuild,
   PlatformApplied,
 } from "../../src/core/cluster-release.ts";
+import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
 import type { ReconcileDeps } from "../../src/core/reconcile.ts";
@@ -55,6 +56,10 @@ import type { StagingChecker } from "../../src/core/staging.ts";
 import { createReconcileFixture, HEAD } from "../reconcile-fixture.ts";
 import { createFakeStagingChecker } from "../staging-fixture.ts";
 import { createFakeModelEval } from "./model-eval-fake.ts";
+
+/** The Answer a request form's page the fake alerts link to (ADR 0124). */
+export const ALERT_CLICK =
+  "https://windmill.example/flows/get/f/foreman/answer_request?workspace=foreman";
 
 export { HEAD };
 
@@ -266,6 +271,18 @@ export function flowDepsFor(
   const projectSettings = createFakeProjectSettings();
   const projectWorkflows = createFakeProjectWorkflows();
   const publicNames = createFakePublicNames();
+  // Didi's push alerts (ADR 0124): every alert sent, in order; `failAlerts` makes the next send throw.
+  const sentAlerts: Alert[] = [];
+  const alertControl = { fail: false };
+  const alerts = {
+    notifier: {
+      send: async (alert: Alert) => {
+        if (alertControl.fail) throw new Error("ntfy answered 503");
+        sentAlerts.push(alert);
+      },
+    },
+    answerFormUrl: ALERT_CLICK,
+  };
   const projectRepositories = createFakeProjectRepositories();
   // One fake for both ports, so a grant, a restart and a removal see the same state (O-114).
   const bootstrap = createFakeBootstrap();
@@ -291,6 +308,7 @@ export function flowDepsFor(
     projectSettings,
     projectWorkflows,
     publicNames,
+    alerts,
     projectRepositories,
     bootstrapAccess: bootstrap,
     bootstrapRuns: bootstrap,
@@ -341,6 +359,8 @@ export function flowDepsFor(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    sentAlerts,
+    alertControl,
     tasksFor,
     tokens,
     setExecutions: (count: number | null) => {
@@ -375,6 +395,8 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    sentAlerts,
+    alertControl,
     tasksFor,
     tokens,
     setExecutions,
@@ -389,7 +411,11 @@ export async function createFlowFixture(
       decisions: await Promise.all(
         nodeIds.map((id) => f.store.listDecisionsForNode(id)),
       ),
-      gates: await f.store.listOpenGateRequests(f.projectId),
+      // When Didi was alerted to a request is the alert's own mark, not the item's state (ADR 0124).
+      gates: (await f.store.listOpenGateRequests(f.projectId)).map((g) => ({
+        ...g,
+        lastNotifiedAt: null,
+      })),
     });
   }
 
@@ -416,6 +442,8 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    sentAlerts,
+    alertControl,
     tasksFor,
     tokens,
     setExecutions,
