@@ -51,6 +51,11 @@ import {
   type TransitionResult,
   type Trigger,
 } from "./library.ts";
+import {
+  createKeyRefusals,
+  keyRefusalQuestion,
+  KEY_REFUSED_TO_DIDI_TRIGGER,
+} from "./key-refusals.ts";
 import { ESCALATION_GUARD } from "./staging.ts";
 import type { Json, Node, Store, Transition } from "./store.ts";
 
@@ -404,12 +409,50 @@ export function createEscalations(options: EscalationsOptions) {
     );
   }
 
+  /**
+   * N-125, D-569: the item waits in Escalated to Council for a run whose key the model provider
+   * refused (src/core/key-refusals.ts). It goes on to Didi with one `escalation` gate request on
+   * its topic, whose question names the provider and the key's paths, and the move to Escalated
+   * to Didi (trigger `key_refused_to_didi:<run id>`), so the Council is not asked.
+   */
+  async function keyRefused(nodeId: string, runId: string): Promise<EscalationStep> {
+    const node = await store.getNode(nodeId);
+    if (!node) return { nodeId, step: "no_node" };
+    if (!councilState || node.state !== councilState || !didiState) {
+      return { nodeId, step: "not_escalated" };
+    }
+    const run = await store.getRun(runId);
+    const refused = run ? await createKeyRefusals(options).of(run) : null;
+    if (!refused) return { nodeId, step: "waiting", on: "council" };
+    const { bot, refusal } = refused;
+    return toDidi(
+      node,
+      {
+        question: keyRefusalQuestion(bot, refusal),
+        reason: "the model provider refused the run's key",
+        refusedRunId: runId,
+        provider: refusal.provider,
+        status: refusal.status,
+        keyPaths: refusal.keyPaths
+          ? {
+              own: refusal.keyPaths.own,
+              ...(refusal.keyPaths.shared ? { shared: refusal.keyPaths.shared } : {}),
+            }
+          : null,
+        returnState: (await library.returnState(node.id)) ?? "",
+      },
+      { kind: "event", ref: `${KEY_REFUSED_TO_DIDI_TRIGGER}${runId}` },
+      "the model provider refused the run's key",
+    );
+  }
+
   return {
     escalate,
     resolve,
     councilUnanswered,
     councilReturns,
     councilReturnsCapped,
+    keyRefused,
     /** The state an item waits in for the Council, from the contracts. */
     councilState,
 
