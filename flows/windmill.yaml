@@ -577,7 +577,7 @@ resources:
       windmill_path: f/foreman/eval/models/anthropic
       written_by: Didi, by hand (first-hosting runbook step 17)
     - path: platform/notify/ntfy-topic
-      holds: The ntfy topic Didi's push alerts go to, 32 to 64 random letters and digits (ADR 0124, D-569); read only when an alert is sent
+      holds: The ntfy topic Didi's push alerts go to, 32 to 64 random letters and digits (ADR 0124, D-570); read only when an alert is sent
       windmill_path: f/foreman/platform/notify/ntfy-topic
       written_by: Didi, by hand (ADR 0124)
   # The Windmill deploy writes each value below that has no `written_by`, as a plain variable, and

@@ -1,4 +1,4 @@
-// Push alerts for Didi's questions (ADR 0124, D-569, build plan M4.3). Didi reads Foreman's
+// Push alerts for Didi's questions (ADR 0124, D-570, build plan M4.3). Didi reads Foreman's
 // questions on the daily check page (D-319), which they open only now and then, so an escalation
 // could wait a day or more unseen. Each reconcile pass in live mode now sends one alert when any
 // blocking question for Didi has opened since the last alert, then marks each one it named

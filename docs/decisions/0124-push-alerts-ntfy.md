@@ -1,8 +1,8 @@
 # 0124. Push alerts to Didi's phone through ntfy
 
-- **Status:** accepted on 2026-12-16 (D-569). Didi chose push alerts with a link over the page-only daily check ("Push alert with a link") and ntfy as the push service ("ntfy"), both on 2026-12-16. Slice 1 (blocking questions) is built with this ADR; slice 2 (stalls over an hour) is its own pull request.
+- **Status:** accepted on 2026-12-16 (D-570). Didi chose push alerts with a link over the page-only daily check ("Push alert with a link") and ntfy as the push service ("ntfy"), both on 2026-12-16. Slice 1 (blocking questions) is built with this ADR; slice 2 (stalls over an hour) is its own pull request.
 - **Date:** 2026-12-16
-- **Related:** D-112, D-296, D-302, D-319, D-320, D-501, D-569, N-135, build plan M4.3, [ADR 0111](./0111-kubernetes-ready-conventions.md) section 4
+- **Related:** D-112, D-296, D-302, D-319, D-320, D-501, D-570, N-135, build plan M4.3, [ADR 0111](./0111-kubernetes-ready-conventions.md) section 4
 
 ## Summary for Didi
 

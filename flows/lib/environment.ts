@@ -78,7 +78,7 @@ export const SECRET_PATHS = {
   evalDeepinfraKey: "eval/models/deepinfra",
   evalAnthropicKey: "eval/models/anthropic",
   /**
-   * The ntfy topic Didi's push alerts are sent to (ADR 0124, D-569): a long random name, secret
+   * The ntfy topic Didi's push alerts are sent to (ADR 0124, D-570): a long random name, secret
    * because anyone who knows it can read the alerts. Read only when an alert is sent.
    */
   ntfyTopic: "platform/notify/ntfy-topic",

@@ -1,4 +1,4 @@
-// Seam: the reconcile flow's alert step (ADR 0124, D-569) on the memory store with the real
+// Seam: the reconcile flow's alert step (ADR 0124, D-570) on the memory store with the real
 // contracts and guards and a fake notifier: one alert for a new blocking question for Didi, none
 // again for it, a failed send reported and sent on the next pass, and nothing in dry run or under
 // the kill switch. The rules themselves are in test/alerts.test.ts.

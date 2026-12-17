@@ -26,6 +26,7 @@ import {
   ciRunKey,
   HANDED_ON,
   ingestHandedOn,
+  NOT_DISPATCHED,
   mergeCommitKey,
   pollRepository,
   receiveDelivery,
@@ -138,6 +139,29 @@ describe.skipIf(!adminUrl)(
       ]);
       expect(await ingest.listDispatches({ repo: REPO, branch: "other" })).toEqual([]);
       expect(await ingest.listDispatches({ repo: "didi-build/elsewhere" })).toEqual([]);
+    });
+
+    it("records a pull request on an undispatched branch as ignored, reading the dispatch records as factory_ingest (D-568)", async () => {
+      const pr = { ...(await f.pr()), headBranch: "claude/some-session" };
+      const delivery = {
+        id: "db-delivery-undispatched",
+        event: "pull_request",
+        payload: pullRequestEvent("opened", pr),
+      };
+      expect(await deliver(delivery)).toEqual({
+        received: {
+          outcome: "ignored",
+          reason: NOT_DISPATCHED,
+          repo: REPO,
+          pr: PR,
+          handedOn: null,
+        },
+        ingested: null,
+      });
+      expect(await runner.getGithubDelivery("db-delivery-undispatched")).toMatchObject({
+        outcome: "ignored",
+        reason: NOT_DISPATCHED,
+      });
     });
 
     it("records one evidence row and one delivery when a delivery is replayed", async () => {

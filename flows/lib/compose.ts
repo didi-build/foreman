@@ -344,7 +344,7 @@ export interface FlowDeps extends ReconcileDeps {
    */
   modelEval: ModelEvalPorts;
   /**
-   * Didi's push alerts (ADR 0124, D-569): ntfy, with the topic read from its secret path on each
+   * Didi's push alerts (ADR 0124, D-570): ntfy, with the topic read from its secret path on each
    * send, and the Answer a request form's page the alert links to (null when unknown).
    */
   alerts: { notifier: Notifier; answerFormUrl: string | null };

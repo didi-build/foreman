@@ -9,8 +9,8 @@
 // (O-101) and the advance into In QA review (O-104), with the same due checks the receiver ran
 // before.
 //
-// Only a delivery recorded now is handed on: a replay, a delivery decided from its payload alone
-// and one ingestion rejects start nothing. The switches are not read here: evidence is recorded
+// Only a delivery recorded now is handed on: a replay, a delivery decided from its payload alone,
+// one about branches no node was dispatched on (D-568) and one ingestion rejects start nothing. The switches are not read here: evidence is recorded
 // in dry run and under the kill switch, as before, and the flow's steps read them. Each start is
 // one Windmill run (D-164).
 //

@@ -1,4 +1,4 @@
-// The push alert port over ntfy (ADR 0124, D-569): one HTTP POST to `<server>/<topic>` with the
+// The push alert port over ntfy (ADR 0124, D-570): one HTTP POST to `<server>/<topic>` with the
 // alert's text as the body and its title, priority and link as ntfy's headers
 // (https://docs.ntfy.sh/publish/). Didi subscribes to the topic in ntfy's phone app.
 //

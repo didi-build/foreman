@@ -1,4 +1,4 @@
-// Seam: unit, on the memory store with a fake notifier (ADR 0124, D-569): which requests alert,
+// Seam: unit, on the memory store with a fake notifier (ADR 0124, D-570): which requests alert,
 // that each alerts once, that a failed send marks nothing, and what an alert carries and leaves
 // out. The reconcile pass's step is in test/flows/alert-flows.test.ts.
 import { describe, expect, it } from "vitest";

@@ -220,7 +220,7 @@ export interface LivePasses {
   bootstrapAccess: BootstrapAccessPass | null;
   /**
    * Last, in live mode: the push alert for blocking questions for Didi not alerted yet (ADR 0124,
-   * D-569). Null in dry run and under the kill switch.
+   * D-570). Null in dry run and under the kill switch.
    */
   alerts: QuestionAlertStep | null;
   /** Settings the passes needed and could not read. */
