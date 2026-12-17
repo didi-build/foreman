@@ -521,6 +521,15 @@ function ops(db: Queryable): StoreOps {
       return changed === 1;
     },
 
+    async markGateRequestNotified(id, at) {
+      const changed = await exec(
+        `update factory.gate_requests set last_notified_at = $2
+         where id = $1 and status = 'open' and last_notified_at is null`,
+        [id, at],
+      );
+      return changed === 1;
+    },
+
     async insertRun(r) {
       await exec(
         `insert into factory.runs (id, project_id, node_id, bot, agent_id, runtime, model, head_sha, pr_number,

@@ -81,6 +81,7 @@
 // modes. In dry run none of steps 1 to 15 runs: the result carries the cancel step's report of
 // what it would do instead. Everything here runs inside the reconcile flow's one Windmill run
 // (D-164).
+import { createQuestionAlerts, type QuestionAlertStep } from "../../src/core/alerts.ts";
 import {
   ACCESS_LIST_UNREADABLE,
   bootstrapAccessPass,
@@ -217,6 +218,11 @@ export interface LivePasses {
    * or in dry run those it would remove (O-114). Null under the kill switch.
    */
   bootstrapAccess: BootstrapAccessPass | null;
+  /**
+   * Last, in live mode: the push alert for blocking questions for Didi not alerted yet (ADR 0124,
+   * D-570). Null in dry run and under the kill switch.
+   */
+  alerts: QuestionAlertStep | null;
   /** Settings the passes needed and could not read. */
   problems: string[];
 }
@@ -297,6 +303,7 @@ export async function runLivePasses(
       screenLocks: null,
       waitingReports: null,
       builderRuns: null,
+      alerts: null,
       ...access,
     };
   }
@@ -353,6 +360,8 @@ export async function runLivePasses(
   const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
+  // Last, so the alert counts every question the passes above opened (ADR 0124).
+  const alerts = await createQuestionAlerts({ ...deps, ...deps.alerts }).pass();
   return {
     released: steps.releases,
     dispatched: steps.dispatches,
@@ -379,6 +388,13 @@ export async function runLivePasses(
     waitingReports,
     builderRuns,
     bootstrapAccess: access.bootstrapAccess,
-    problems: [...(problem ? [problem] : []), ...access.problems],
+    alerts,
+    problems: [
+      ...(problem ? [problem] : []),
+      ...access.problems,
+      ...(alerts.outcome === "not_sent"
+        ? [`the push alert was not sent: ${alerts.problem}`]
+        : []),
+    ],
   };
 }
