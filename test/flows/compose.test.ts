@@ -220,7 +220,7 @@ describe("flow composition (unit: flow layer, build plan M3.1)", () => {
         outputSchemas: bots.qa.outputSchemas,
         // QA's bot file declares the browser (ADR 0119 slice 5e).
         browser: true,
-        // Each provider's key path, which a refused key's question names (D-568).
+        // Each provider's key path, which a refused key's question names (D-569).
         keyPaths: Object.fromEntries(
           bots.qa.providers.map((p) => [p.name, `projects/{project}/models/${p.name}`]),
         ),

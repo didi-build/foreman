@@ -1,4 +1,4 @@
-// Seam: unit. The pure rules of a run the model provider refused for its key (N-125, D-568,
+// Seam: unit. The pure rules of a run the model provider refused for its key (N-125, D-569,
 // src/core/key-refusals.ts): which statuses count, the reason and Didi's question, and reading a
 // recorded refusal back. The flow is in test/flows/key-refusal-flows.test.ts.
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import {
   readKeyRefusal,
 } from "../src/core/key-refusals.ts";
 
-describe("key refusals (unit, D-568)", () => {
+describe("key refusals (unit, D-569)", () => {
   it("counts only 401 and 403 as a refused key", () => {
     expect(isKeyRefusal(401)).toBe(true);
     expect(isKeyRefusal(403)).toBe(true);

@@ -100,6 +100,13 @@ export const HANDED_ON = "handed to the ingest flow";
 export const CI_END_FROM_CHECK_SUITE = "CI's end is handed on from its check suite";
 
 /**
+ * The reason a pull request on a branch that no node's latest dispatch record names is not
+ * linked (ADR 0113 section 4). The receiver records a delivery about such branches only with it,
+ * and hands it to no ingest flow (D-568), and the ingest flow gives the same reason.
+ */
+export const NOT_DISPATCHED = "no node dispatched on this branch";
+
+/**
  * What the receiver hands the ingest flow for a delivery that needs GitHub (D-381, O-128), and so
  * what crosses into Windmill: the identifiers ingestion needs to read GitHub again, and nothing
  * else. Never a title, a body, a branch name, a login or the payload (ADR 0113 section 8).
@@ -148,9 +155,13 @@ export type DeliveryDecision =
   /** Needs GitHub: recorded, and handed to the ingest flow with exactly these identifiers. */
   | { kind: "handed_on"; repo: string; pr: number; delivery: HandedOnDelivery };
 
-/** What the receiver needs to record a delivery: no GitHub reader, no id source. */
+/**
+ * What the receiver needs to record a delivery: no GitHub reader, no id source. It reads the
+ * dispatch records (evidence, which its role may read: migration 0002) to keep a delivery about
+ * branches no node was dispatched on out of the ingest flow (D-568).
+ */
 export interface ReceiveDeps {
-  store: Pick<Store, "recordGithubDelivery">;
+  store: Pick<Store, "recordGithubDelivery" | "listDispatches">;
   clock: Clock;
 }
 
@@ -277,7 +288,7 @@ async function link(deps: IngestDeps, pr: PullRequest): Promise<Link> {
     repo: pr.repo,
     branch: pr.headBranch,
   });
-  if (dispatches.length === 0) return { reason: "no node dispatched on this branch" };
+  if (dispatches.length === 0) return { reason: NOT_DISPATCHED };
   if (dispatches.length > 1)
     return { reason: "branch dispatched to more than one node" };
   return { nodeId: dispatches[0]!.nodeId };
@@ -448,6 +459,26 @@ function repositoryOf(payload: unknown): string | null {
   return typeof name === "string" && name !== "" ? name : null;
 }
 
+/**
+ * The head branches of the pull requests a delivery names, read from the signed payload: the
+ * `pull_request`'s `head.ref`, or each listed pull request's `head.ref` on a `check_suite` or
+ * `workflow_run`. Null when any of them is missing, so the caller decides nothing from them.
+ * A branch is only ever compared with dispatch records, never stored, logged or handed on.
+ */
+export function headBranches(event: string, payload: unknown): string[] | null {
+  const refOf = (pull: unknown): string | null => {
+    const ref = field(field(pull, "head"), "ref");
+    return typeof ref === "string" && ref !== "" ? ref : null;
+  };
+  const pulls =
+    event === "pull_request"
+      ? [field(payload, "pull_request")]
+      : field(field(payload, event), "pull_requests");
+  if (!Array.isArray(pulls) || pulls.length === 0) return null;
+  const refs = pulls.map(refOf);
+  return refs.every((ref): ref is string => ref !== null) ? [...new Set(refs)] : null;
+}
+
 type Decided = Exclude<DeliveryDecision, { kind: "unhandled" | "rejected" }>;
 
 /**
@@ -542,16 +573,44 @@ export function decideDelivery(delivery: Delivery): DeliveryDecision {
 }
 
 /**
+ * A delivery to hand on whose pull requests are all on branches no node's latest dispatch record
+ * names becomes `ignored` with `NOT_DISPATCHED` (D-568): the ingest flow would link none of them
+ * (ADR 0113 section 4) and record nothing, so starting it would only cost a Windmill run. When
+ * the payload does not name every branch, the delivery is handed on as before and the flow
+ * decides. The flow and the polling backstop still link a PR in full; this only skips work.
+ */
+async function withoutUndispatched(
+  deps: ReceiveDeps,
+  delivery: Delivery,
+  decision: DeliveryDecision,
+): Promise<DeliveryDecision> {
+  if (decision.kind !== "handed_on") return decision;
+  const branches = headBranches(delivery.event, delivery.payload);
+  if (branches === null) return decision;
+  for (const branch of branches) {
+    const dispatches = await deps.store.listDispatches({ repo: decision.repo, branch });
+    if (dispatches.length > 0) return decision;
+  }
+  return {
+    kind: "ignored",
+    repo: decision.repo,
+    pr: decision.pr,
+    reason: NOT_DISPATCHED,
+  };
+}
+
+/**
  * Records one authenticated delivery as the receiver decides it (D-381, O-128): `ignored` or
- * `rejected` when the payload settles it, `recorded` with the reason `HANDED_ON` when it needs
- * GitHub, and then names what the ingest flow is started with. A replayed delivery id writes
+ * `rejected` when the payload settles it, `ignored` with `NOT_DISPATCHED` when no node was
+ * dispatched on the branches it names (D-568), `recorded` with the reason `HANDED_ON` when it
+ * needs GitHub, and then names what the ingest flow is started with. A replayed delivery id writes
  * nothing and names nothing, even when two copies race: the store records an id once.
  */
 export async function receiveDelivery(
   deps: ReceiveDeps,
   delivery: Delivery,
 ): Promise<ReceiveResult> {
-  const decision = decideDelivery(delivery);
+  const decision = await withoutUndispatched(deps, delivery, decideDelivery(delivery));
   const { repo } = decision;
   if (decision.kind === "unhandled") {
     return { outcome: "unhandled", reason: null, repo, pr: null, handedOn: null };

@@ -160,7 +160,7 @@ export interface CouncilPassStep {
    * With `to_didi`: the escalation's move to Didi, or the gate request for Didi of a reversal or
    * a scanner idea that is no longer found (D-301). With `returns_capped`: the escalation's move
    * to Didi in place of the Council (D-414). With `key_refused`: the same, for a refused key
-   * (N-125, D-568).
+   * (N-125, D-569).
    */
   didi?: EscalationStep | { gateRequestId: string | null };
   /** With `drop`: the visual call recorded as dropped, or why not (D-270). */
@@ -500,7 +500,7 @@ export type AfterRunEnd = AfterReport &
      */
     stillNeeded?: { opened: StillNeededOpen[]; council: CouncilPassStep[] };
     /**
-     * A run the model provider refused for its key (N-125, D-568): its escalation, and the
+     * A run the model provider refused for its key (N-125, D-569): its escalation, and the
      * Council pass that sends it to Didi, taken before every other step.
      */
     keyRefused?: KeyRefusalStep & { council: CouncilPassStep[] };
@@ -693,7 +693,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
   return {
     async record(result: AgentRunResult, report: RunReport): Promise<RunReport> {
       // A key the provider refused is recorded before the end, so a call cut short after the
-      // end still finds it (N-125, D-568).
+      // end still finds it (N-125, D-569).
       await recordKeyRefusal(deps, run, result.failure);
       const recorded = await reportToRecord(result, report);
       if (
@@ -714,7 +714,7 @@ export function runEndSteps(deps: FlowDeps, run: Run) {
     },
     async after(): Promise<AfterRunEnd> {
       // A refused key goes to Didi ahead of the run's own next steps, so none runs again and
-      // nothing counts (N-125, D-568).
+      // nothing counts (N-125, D-569).
       const refused = await afterKeyRefusal(deps, run.id);
       const keyRefused =
         refused && run.nodeId

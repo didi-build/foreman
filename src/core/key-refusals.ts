@@ -1,4 +1,4 @@
-// A run the model provider refused for its key (N-125, D-568). Neither a re-run nor the Council
+// A run the model provider refused for its key (N-125, D-569). Neither a re-run nor the Council
 // can fix a key, so such a run goes straight to Didi: no re-run, no failure count and no Council
 // run. The runner, never an agent, decides it is one, from the provider's HTTP status the runtime
 // kept (D-385, src/adapters/agent-runtime/run-failure.ts): 401 (the key is not valid) or 403 (the

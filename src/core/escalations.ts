@@ -410,7 +410,7 @@ export function createEscalations(options: EscalationsOptions) {
   }
 
   /**
-   * N-125, D-568: the item waits in Escalated to Council for a run whose key the model provider
+   * N-125, D-569: the item waits in Escalated to Council for a run whose key the model provider
    * refused (src/core/key-refusals.ts). It goes on to Didi with one `escalation` gate request on
    * its topic, whose question names the provider and the key's paths, and the move to Escalated
    * to Didi (trigger `key_refused_to_didi:<run id>`), so the Council is not asked.

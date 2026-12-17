@@ -138,7 +138,7 @@ export interface BotProfile {
   /**
    * The secret path of each provider's key, by provider name, with the project placeholder still
    * in it (D-143). Only paths: the runner names them to Didi when a provider refuses a run's key
-   * (N-125, D-568). A provider with no key is left out.
+   * (N-125, D-569). A provider with no key is left out.
    */
   keyPaths?: Readonly<Record<string, string>>;
 }

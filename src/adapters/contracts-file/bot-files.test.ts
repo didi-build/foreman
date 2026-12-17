@@ -249,7 +249,7 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
       botVersion: bots.council.version,
       outputSchemas: bots.council.outputSchemas,
       discussion: bots.council.discussion,
-      // Each provider's key path, which a refused key's question names (D-568).
+      // Each provider's key path, which a refused key's question names (D-569).
       keyPaths: Object.fromEntries(
         bots.council.providers.map((p) => [
           p.name,
