@@ -1,6 +1,6 @@
 # 0123. Short lessons per project, after work that went wrong
 
-- **Status:** proposed on 2026-12-14 (D-564, D-565). Didi approved drafting it on 2026-12-12 ("Yes, let's do all") and chose option A for both choices on 2026-12-14 ("Model writes, shown at once"). Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
+- **Status:** accepted on 2026-12-14, when the pull request that added it merged (PR 339). Proposed on 2026-12-14 (D-564, D-565). Didi approved drafting it on 2026-12-12 ("Yes, let's do all") and chose option A for both choices on 2026-12-14 ("Model writes, shown at once"). Merging the pull request that adds this ADR accepts it. Each slice of the build plan is its own pull request.
 - **Date:** 2026-12-14
 - **Related:** D-410, D-459, D-468, D-469, D-553, D-554, D-555, P-11, P-17, P-18, P-19, [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0117](./0117-weekly-model-test-set.md) and its amendment of 2026-12-12, [ADR 0119](./0119-personas-and-tasks.md) slice 3a
 
