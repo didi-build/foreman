@@ -62,7 +62,7 @@ export type RoleRunLimits = Record<AgentRole, RunLimits>;
  */
 export const REHEARSAL_RUN_LIMITS: RoleRunLimits = {
   developer: { maxTurns: 100, maxMinutes: 50, maxUsd: 5 },
-  // The Designer on MiniMax M3 (D-527) needs more turns than 100 for a full design item (D-569).
+  // The Designer on MiniMax M3 (D-527) needs more turns than 100 for a full design item (D-571).
   designer: { maxTurns: 200, maxMinutes: 50, maxUsd: 5 },
   // QA's review with the browser (D-480, ADR 0119 slice 5e): 80 turns and 30 minutes.
   qa: { maxTurns: 80, maxMinutes: 30, maxUsd: 2 },
