@@ -867,6 +867,39 @@ A project that asks for object storage gets an R2 bucket `<slug>-staging`, bound
 
 Record the result with the date in D-563.
 
+## 22. The app's sign-in and its database login (ADR 0126, new-credentials gate)
+
+Parts 1 and 2 can be done as soon as the pull request with `0046_app_server.sql` is merged. The Secrets job puts the values in the cluster with the slice that starts the service there. The names of Google's buttons come from search results on 2026-12-22, not from the live console, so they may differ a little.
+
+**Part 1. The Google sign-in client (about ten minutes)**
+
+1. Open <https://console.cloud.google.com/> signed in with the Google account you will open Foreman with. Make a new project named `foreman`.
+2. In the menu, open **Google Auth Platform** and start its setup. App name `Foreman`, your own address as the support and contact email, audience **External**.
+3. Under **Audience**, leave the app in **Testing** and add your own address as a test user. Google then turns everyone else away before Foreman does.
+4. Under **Clients**, create a client of the type **Web application**, named `foreman-app`. Leave the JavaScript origins empty. Add exactly one redirect URI:
+
+   ```text
+   https://foreman.didi.build/api/app/sign-in/google/callback
+   ```
+
+5. Copy the client id and the client secret into Bitwarden before you close the window, then into the two `platform` environment secrets below. Never into chat, a file or an issue.
+
+**Part 2. The database login**
+
+1. Approve the Database migrations run that adds `0046_app_server.sql` (step 9a). It makes the role `factory_app`.
+2. Create the login as step 10 does for the other two, with `create role foreman_app login in role factory_app;` and its own new password.
+
+**Part 3. Your Google account id**
+
+Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Once the service runs, sign in once: it refuses you and shows your account id. Store that number, run the Secrets job again, and sign in.
+
+| Environment secret (`platform`)   | Value                                                            |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `APP_SERVER_GOOGLE_CLIENT_ID`     | The client id from part 1                                        |
+| `APP_SERVER_GOOGLE_CLIENT_SECRET` | The client secret from part 1                                    |
+| `APP_SERVER_DATABASE_URL`         | Step 10's connection string, with `foreman_app` and its password |
+| `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 3)                  |
+
 ## Verification
 
 Run the remaining checks in ADR 0106 "How success is judged" on the real cluster, and record their output and date in the M3.2 PR. Never paste a secret value, `plan.json` or `state.json`.
