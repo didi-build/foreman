@@ -32,7 +32,13 @@ export interface GoogleOptions {
 }
 
 export interface GoogleSignIn {
-  authorizeUrl(request: { state: string; nonce: string; challenge: string }): string;
+  authorizeUrl(request: {
+    state: string;
+    nonce: string;
+    challenge: string;
+    /** Always show Google's account page, also when one account is already signed in. */
+    askEveryTime: boolean;
+  }): string;
   /** The signed-in account's id, once everything Google sent has been checked. */
   accountId(answer: {
     code: string;
@@ -100,7 +106,7 @@ export function createGoogleSignIn(options: GoogleOptions): GoogleSignIn {
   }
 
   return {
-    authorizeUrl({ state, nonce, challenge }) {
+    authorizeUrl({ state, nonce, challenge, askEveryTime }) {
       const url = new URL(AUTHORIZE_URL);
       url.search = new URLSearchParams({
         client_id: clientId,
@@ -111,6 +117,7 @@ export function createGoogleSignIn(options: GoogleOptions): GoogleSignIn {
         nonce,
         code_challenge: challenge,
         code_challenge_method: "S256",
+        ...(askEveryTime ? { prompt: "select_account" } : {}),
       }).toString();
       return url.toString();
     },

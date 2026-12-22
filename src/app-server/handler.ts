@@ -1,5 +1,6 @@
 // The app service's routes (ADR 0126), all under /api/app on the app's own address. A request with
-// no valid session gets no data. Nothing here logs a cookie, a code, a token or an account id.
+// no valid session gets no data. The web app's session is a cookie; the Android app sends its own in
+// the Authorization header (D-589). Nothing here logs a cookie, a code, a token or an account id.
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -12,16 +13,25 @@ import {
   sendJson,
   type RequestHandler,
 } from "../service-kit/server.ts";
+import { challengeOf, createAppCodes, isChallenge } from "./app-codes.ts";
 import { GoogleSignInError, type GoogleSignIn } from "./google.ts";
 import { randomToken, SESSION_MAX_MS, type Sessions } from "./sessions.ts";
 
 export const APP_API = "/api/app";
 export const GOOGLE_CALLBACK_PATH = `${APP_API}/sign-in/google/callback`;
+const ANDROID_SESSION = `POST ${APP_API}/sign-in/android/session`;
 
 const SESSION_COOKIE = "__Host-foreman";
-/** Holds the state, the nonce and the PKCE verifier while Didi is at Google. */
+/**
+ * Holds the state, the nonce and the PKCE verifier while Didi is at Google, and the Android app's
+ * own challenge when the sign-in started there.
+ */
 const SIGN_IN_COOKIE = "__Host-foreman-sign-in";
 const SIGN_IN_SECONDS = 10 * 60;
+
+/** The link that opens the Android app. Its manifest names the same scheme. */
+export const ANDROID_RETURN = "build.didi.foreman:/signed-in";
+const MAX_BODY_BYTES = 2_000;
 
 /** Sign-in requests one address may make in a minute, and the addresses counted at once. */
 export const SIGN_INS_PER_MINUTE = 10;
@@ -58,6 +68,56 @@ const setCookie = (name: string, value: string, seconds: number): string =>
 const same = (a: string, b: string): boolean =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+/** The Android app's session. No browser adds this header by itself, so no other site can use it. */
+const bearerOf = (request: IncomingMessage): string | undefined =>
+  /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
+
+const tokenOf = (request: IncomingMessage): string | undefined =>
+  bearerOf(request) ?? cookieOf(request, SESSION_COOKIE);
+
+/** The body's text fields, or null when it is too long or not a JSON object. */
+async function readFields(
+  request: IncomingMessage,
+): Promise<Record<string, unknown> | null> {
+  const parts: Buffer[] = [];
+  let bytes = 0;
+  for await (const part of request as AsyncIterable<Buffer>) {
+    bytes += part.length;
+    if (bytes > MAX_BODY_BYTES) return null;
+    parts.push(part);
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    return value !== null && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sends the browser back to the Android app. A page and not a redirect, because Chrome may refuse
+ * to open an app without a tap, and then the button is there.
+ */
+function returnToAndroid(response: ServerResponse, code: string | null): void {
+  const link = code === null ? ANDROID_RETURN : `${ANDROID_RETURN}?code=${code}`;
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+  });
+  response.end(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="refresh" content="0;url=${link}">
+<title>Back to Foreman</title>
+<style>body{font:1.1rem system-ui;text-align:center;padding:30vh 1rem 0;color-scheme:light dark}</style>
+<a href="${link}">Open Foreman</a>
+</html>
+`);
+}
+
 function redirect(response: ServerResponse, location: string): void {
   response.writeHead(302, { location });
   response.end();
@@ -91,6 +151,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const { store, sessions, google, ownerAccountId, origin, answerPage, now, logger } =
     options;
   const mayTrySignIn = createLimit(now);
+  const appCodes = createAppCodes(now);
   const reported = new Set<string>();
 
   /** One line for each odd item, not one for each time the app asks. */
@@ -104,33 +165,50 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   }
 
   const session: Route = async (request, response) => {
-    const signedIn = await sessions.isValid(cookieOf(request, SESSION_COOKIE));
+    const signedIn = await sessions.isValid(tokenOf(request));
     sendJson(response, 200, { signedIn });
   };
 
-  const startSignIn: Route = async (request, response) => {
-    if (!mayTrySignIn(request)) {
-      sendText(response, 429, "Too many tries. Wait a minute and try again.");
-      return;
-    }
+  const limited =
+    (route: Route): Route =>
+    async (request, response) => {
+      if (mayTrySignIn(request)) await route(request, response);
+      else sendText(response, 429, "Too many tries. Wait a minute and try again.");
+    };
+
+  function goToGoogle(response: ServerResponse, appChallenge?: string): void {
     const [state, nonce, verifier] = [randomToken(), randomToken(), randomToken()];
     response.setHeader(
       "set-cookie",
-      setCookie(SIGN_IN_COOKIE, `${state}.${nonce}.${verifier}`, SIGN_IN_SECONDS),
+      setCookie(
+        SIGN_IN_COOKIE,
+        [state, nonce, verifier, appChallenge ?? ""].join("."),
+        SIGN_IN_SECONDS,
+      ),
     );
-    const challenge = createHash("sha256").update(verifier).digest("base64url");
-    redirect(response, google.authorizeUrl({ state, nonce, challenge }));
+    const location = google.authorizeUrl({
+      state,
+      nonce,
+      challenge: challengeOf(verifier),
+      // Any app on the phone can open the Android route, so it never finishes without Didi.
+      askEveryTime: appChallenge !== undefined,
+    });
+    redirect(response, location);
+  }
+
+  const startSignIn: Route = async (_request, response) => goToGoogle(response);
+
+  const startAndroidSignIn: Route = async (request, response) => {
+    const challenge = queryOf(request.url).get("challenge");
+    if (isChallenge(challenge)) goToGoogle(response, challenge);
+    else sendText(response, 400, "Open Foreman and sign in from there.");
   };
 
   const finishSignIn: Route = async (request, response) => {
-    if (!mayTrySignIn(request)) {
-      sendText(response, 429, "Too many tries. Wait a minute and try again.");
-      return;
-    }
     const spent = setCookie(SIGN_IN_COOKIE, "", 0);
     response.setHeader("set-cookie", spent);
     const query = queryOf(request.url);
-    const [state = "", nonce = "", verifier = ""] = (
+    const [state = "", nonce = "", verifier = "", appChallenge = ""] = (
       cookieOf(request, SIGN_IN_COOKIE) ?? ""
     ).split(".");
     const code = query.get("code");
@@ -145,7 +223,8 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     }
     // Didi went back from Google's page without choosing an account.
     if (code === null) {
-      redirect(response, `${origin}/`);
+      if (appChallenge === "") redirect(response, `${origin}/`);
+      else returnToAndroid(response, null);
       return;
     }
     let accountId: string;
@@ -170,8 +249,12 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
       );
       return;
     }
+    if (appChallenge !== "") {
+      returnToAndroid(response, appCodes.issue(appChallenge));
+      return;
+    }
     const token = await sessions.start();
-    logger.info("signed in", { with: "google" });
+    logger.info("signed in", { with: "google", app: "web" });
     response.setHeader("set-cookie", [
       spent,
       setCookie(SESSION_COOKIE, token, SESSION_MAX_MS / 1000),
@@ -179,8 +262,24 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     redirect(response, `${origin}/`);
   };
 
+  /** The Android app trades its code and its secret for a session of its own. */
+  const startAndroidSession: Route = async (request, response) => {
+    const { code, verifier } = (await readFields(request)) ?? {};
+    if (
+      typeof code !== "string" ||
+      typeof verifier !== "string" ||
+      !appCodes.redeem(code, verifier)
+    ) {
+      sendJson(response, 400, { error: "expired" });
+      return;
+    }
+    const token = await sessions.start();
+    logger.info("signed in", { with: "google", app: "android" });
+    sendJson(response, 200, { token });
+  };
+
   const signOut: Route = async (request, response) => {
-    const token = cookieOf(request, SESSION_COOKIE);
+    const token = tokenOf(request);
     if (token !== undefined && token !== "") await sessions.end(token);
     response.setHeader("set-cookie", setCookie(SESSION_COOKIE, "", 0));
     response.writeHead(204);
@@ -206,27 +305,31 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const signedIn =
     (route: Route): Route =>
     async (request, response) => {
-      if (await sessions.isValid(cookieOf(request, SESSION_COOKIE)))
-        await route(request, response);
+      if (await sessions.isValid(tokenOf(request))) await route(request, response);
       else sendJson(response, 401, { error: "not signed in" });
     };
 
   const routes = new Map<string, Route>([
     [`GET ${APP_API}/session`, session],
-    [`GET ${APP_API}/sign-in/google`, startSignIn],
-    [`GET ${GOOGLE_CALLBACK_PATH}`, finishSignIn],
+    [`GET ${APP_API}/sign-in/google`, limited(startSignIn)],
+    [`GET ${APP_API}/sign-in/android`, limited(startAndroidSignIn)],
+    [`GET ${GOOGLE_CALLBACK_PATH}`, limited(finishSignIn)],
+    [ANDROID_SESSION, limited(startAndroidSession)],
     [`POST ${APP_API}/sign-out`, signedIn(signOut)],
     [`GET ${APP_API}/workspace`, signedIn(workspace)],
   ]);
 
   return async (request, response) => {
-    const route = routes.get(`${request.method} ${pathOnly(request.url)}`);
+    const name = `${request.method} ${pathOnly(request.url)}`;
+    const route = routes.get(name);
     if (route === undefined) return false;
     response.setHeader("cache-control", "no-store");
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "no-referrer");
-    // A browser names the page a change comes from, and no other site can fake it.
-    if (request.method !== "GET" && request.headers.origin !== origin) {
+    // A browser names the page a change comes from, and no other site can fake it. The Android app
+    // is no page. It proves itself with its own header, or with its code and secret.
+    const fromAndroid = name === ANDROID_SESSION || bearerOf(request) !== undefined;
+    if (request.method !== "GET" && !fromAndroid && request.headers.origin !== origin) {
       sendJson(response, 403, { error: "wrong origin" });
       return true;
     }

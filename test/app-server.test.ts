@@ -4,6 +4,7 @@
 // a session ends when it should, and nothing secret is logged. The role's rights in Postgres are
 // in test/db/app-store.test.ts. Made-up accounts only.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { format } from "prettier";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { AppSession } from "../src/adapters/store-postgres/app-store.ts";
@@ -12,7 +13,11 @@ import {
   GOOGLE_KEYS_URL,
   GOOGLE_TOKEN_URL,
 } from "../src/app-server/google.ts";
-import { createAppHandler, SIGN_INS_PER_MINUTE } from "../src/app-server/handler.ts";
+import {
+  ANDROID_RETURN,
+  createAppHandler,
+  SIGN_INS_PER_MINUTE,
+} from "../src/app-server/handler.ts";
 import { createSessions } from "../src/app-server/sessions.ts";
 import type { AppRecords } from "../src/core/app-workspace.ts";
 import { createLogger } from "../src/service-kit/logger.ts";
@@ -151,8 +156,8 @@ const cookiesOf = (response: Response) =>
     .map((line) => line.split(";")[0])
     .join("; ");
 
-async function startSignIn() {
-  const response = await call("/sign-in/google");
+async function startSignIn(path = "/sign-in/google") {
+  const response = await call(path);
   const url = new URL(response.headers.get("location") ?? "");
   challenge = url.searchParams.get("code_challenge") ?? "";
   nonce = url.searchParams.get("nonce") ?? "";
@@ -168,6 +173,22 @@ async function finishSignIn(over: { code?: string; state?: string } = {}) {
   });
   return call(`/sign-in/google/callback?${query}`, { cookie });
 }
+
+// The Android app's secret and the hash of it that it sends first.
+const VERIFIER = "v".repeat(43);
+const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
+
+/** Signs in as the Android app does and returns the page that goes back to it. */
+async function finishAndroidSignIn(answer: Record<string, string> = { code: "good" }) {
+  const { url, cookie } = await startSignIn(`/sign-in/android?challenge=${CHALLENGE}`);
+  const state = url.searchParams.get("state") ?? "";
+  const query = new URLSearchParams({ ...answer, state });
+  return call(`/sign-in/google/callback?${query}`, { cookie });
+}
+const codeIn = (page: string) => /signed-in\?code=([\w-]+)"/.exec(page)?.[1] ?? "";
+const trade = (body: unknown) =>
+  call("/sign-in/android/session", { method: "POST", body: JSON.stringify(body) });
+const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
 
 async function signedInCookie() {
   return cookiesOf(await finishSignIn());
@@ -267,6 +288,88 @@ describe("signing in with Google", () => {
   });
 });
 
+describe("signing in from the Android app (D-589)", () => {
+  it("gives the app a session of its own, and the browser none", async () => {
+    const page = await finishAndroidSignIn();
+    expect(page.status).toBe(200);
+    expect(cookiesOf(page)).toBe("");
+    expect(sessions.size).toBe(0);
+    const code = codeIn(await page.text());
+    const answer = await trade({ code, verifier: VERIFIER });
+    expect(answer.status).toBe(200);
+    const { token } = (await answer.json()) as { token: string };
+    expect((await call("/workspace", bearer(token))).status).toBe(200);
+    expect(await (await call("/session", bearer(token))).json()).toEqual({
+      signedIn: true,
+    });
+    const out = await call("/sign-out", { method: "POST", ...bearer(token) });
+    expect(out.status).toBe(204);
+    expect((await call("/workspace", bearer(token))).status).toBe(401);
+    for (const secret of [code, token, VERIFIER])
+      expect(logs.join("\n")).not.toContain(secret);
+  });
+
+  it("takes a code once", async () => {
+    const code = codeIn(await (await finishAndroidSignIn()).text());
+    expect((await trade({ code, verifier: VERIFIER })).status).toBe(200);
+    expect((await trade({ code, verifier: VERIFIER })).status).toBe(400);
+    expect(sessions.size).toBe(1);
+  });
+
+  it("refuses a code after a minute", async () => {
+    const code = codeIn(await (await finishAndroidSignIn()).text());
+    now = new Date(now.getTime() + 60_000);
+    const answer = await trade({ code, verifier: VERIFIER });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toEqual({ error: "expired" });
+  });
+
+  it("is useless to another app that caught the link, and then to everyone", async () => {
+    const code = codeIn(await (await finishAndroidSignIn()).text());
+    expect((await trade({ code, verifier: "x".repeat(43) })).status).toBe(400);
+    expect((await trade({ code, verifier: VERIFIER })).status).toBe(400);
+    expect(sessions.size).toBe(0);
+  });
+
+  it.each([
+    null,
+    "text",
+    {},
+    { code: "made-up", verifier: VERIFIER },
+    "x".repeat(3000),
+  ])("starts no session for a wrong body", async (body) => {
+    expect((await trade(body)).status).toBe(400);
+    expect(sessions.size).toBe(0);
+  });
+
+  it("always shows Google's account page, so no other app can sign in unseen", async () => {
+    const android = await startSignIn(`/sign-in/android?challenge=${CHALLENGE}`);
+    expect(android.url.searchParams.get("prompt")).toBe("select_account");
+    expect((await startSignIn()).url.searchParams.has("prompt")).toBe(false);
+  });
+
+  it.each(["", "?challenge=short", "?challenge=%22%3E%3Cscript%3E"])(
+    "needs a well-formed challenge (%s)",
+    async (query) => {
+      const response = await call(`/sign-in/android${query}`);
+      expect(response.status).toBe(400);
+      expect(response.headers.getSetCookie()).toEqual([]);
+    },
+  );
+
+  it("refuses another Google account", async () => {
+    google.claims = { sub: "200000000000000000002" };
+    const response = await finishAndroidSignIn();
+    expect(response.status).toBe(403);
+    expect(await response.text()).not.toContain(ANDROID_RETURN);
+  });
+
+  it("goes back to the app with no code when Didi leaves Google's page", async () => {
+    const page = await (await finishAndroidSignIn({ error: "access_denied" })).text();
+    expect(page).toContain(`href="${ANDROID_RETURN}"`);
+  });
+});
+
 describe("a session", () => {
   it.each([undefined, "__Host-foreman=", "__Host-foreman=made-up"])(
     "is needed for any data (cookie: %s)",
@@ -346,6 +449,99 @@ describe("the workspace", () => {
     expect((await again(`W/${tag}`)).status).toBe(304);
     records.settings = { kill_switch: true };
     expect((await again(tag)).status).toBe(200);
+  });
+
+  // The Flutter app's client is tested against a copy of this file (ADR 0127), so a change to the
+  // answer shows here first. Copy the new file to foreman-app in the same piece of work.
+  it("matches the example answer that the app is tested with", async () => {
+    const made = (id: string, over: Partial<AppRecords["nodes"][number]>) => ({
+      id,
+      projectId: "p1",
+      type: "work_item" as const,
+      track: "code" as const,
+      state: "ready_for_dev",
+      title: `Item ${id}`,
+      createdAt: new Date("2026-12-20T12:00:00Z"),
+      escalatedFrom: null,
+      ...over,
+    });
+    const split = (fromNode: string, toNode: string) => ({
+      fromNode,
+      toNode,
+      type: "split_into" as const,
+    });
+    const idea = { type: "idea" as const, track: null, state: "handed_off" };
+    records = {
+      projects: [
+        {
+          id: "p1",
+          slug: "notes",
+          name: "Notes",
+          deployTarget: "cloudflare",
+          objectStorage: true,
+        },
+        {
+          id: "p2",
+          slug: "clock",
+          name: "Clock",
+          deployTarget: "cloudflare",
+          objectStorage: false,
+        },
+      ],
+      nodes: [
+        made("summary", { ...idea, title: "Weekly summary" }),
+        made("design", {
+          track: "design",
+          state: "waiting_for_didi",
+          title: "Design the summary",
+        }),
+        made("build", { title: "Build the summary" }),
+        made("search", { ...idea, title: "Search in the notes" }),
+        made("find", { state: "in_development", title: "Build the search" }),
+        made("export", { ...idea, state: "council_planning", title: "Export a note" }),
+        made("login", { ...idea, title: "Sign in" }),
+        made("form", { state: "done", title: "Build the sign-in form" }),
+      ],
+      edges: [
+        split("summary", "design"),
+        split("summary", "build"),
+        { fromNode: "design", toNode: "build", type: "design_for" },
+        split("search", "find"),
+        split("login", "form"),
+      ],
+      requests: [
+        {
+          id: "r1",
+          projectId: "p1",
+          nodeId: "design",
+          kind: "visual_approval",
+          question: "Which design do you want?",
+          createdAt: new Date("2026-12-21T12:00:00Z"),
+        },
+        // About no item, and stored without a question of its own.
+        {
+          id: "r2",
+          projectId: "p2",
+          nodeId: null,
+          kind: "escalation",
+          question: null,
+          createdAt: new Date("2026-12-22T12:00:00Z"),
+        },
+      ],
+      runs: [
+        {
+          nodeId: "find",
+          bot: "developer",
+          firstStartedAt: new Date("2026-12-22T14:00:00Z"),
+          active: true,
+        },
+      ],
+      settings: { kill_switch: false, dry_run: false, failure_threshold: 3 },
+    };
+    const answer = await call("/workspace", { cookie: await signedInCookie() });
+    await expect(
+      await format(JSON.stringify(await answer.json(), null, 2), { parser: "json" }),
+    ).toMatchFileSnapshot("fixtures/app-workspace-example.json");
   });
 
   it("logs an item it cannot show once, not at every ask", async () => {
