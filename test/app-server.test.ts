@@ -21,6 +21,8 @@ import {
 import type { Passkeys } from "../src/app-server/passkeys.ts";
 import { createSessions } from "../src/app-server/sessions.ts";
 import type { AppRecords } from "../src/core/app-workspace.ts";
+import { asked, chatEvents, didi, said } from "../src/core/chat-testing.ts";
+import { NO_PLAN } from "../src/core/chat.ts";
 import { createLogger } from "../src/service-kit/logger.ts";
 import { startService, type RunningService } from "../src/service-kit/server.ts";
 
@@ -140,6 +142,7 @@ beforeEach(() => {
     runs: [],
     settings: {},
     insights: NO_INSIGHTS,
+    chats: [],
   };
   logs = [];
   google = {};
@@ -483,6 +486,49 @@ describe("the workspace", () => {
     });
     const idea = { type: "idea" as const, track: null, state: "handed_off" };
     records = {
+      chats: [
+        {
+          id: "main",
+          projectId: null,
+          title: "Foreman",
+          createdAt: now,
+          events: chatEvents(didi("Can my notes work offline?"), {
+            ...said("product", 1, "I opened a thread for it."),
+            card: { kind: "work", workId: "thread-1" },
+          }),
+          plan: NO_PLAN,
+          planVersion: 0,
+          costUsd: 0.01,
+        },
+        {
+          id: "thread-1",
+          projectId: "p1",
+          title: "Notes that work offline",
+          createdAt: now,
+          events: chatEvents(
+            didi("Can my notes work offline?"),
+            said("product", 1, "Good idea. I am asking the Developer."),
+            asked("developer", "product", 1),
+            said("developer", 3, "It needs a copy of the notes on the phone."),
+            {
+              ...said("product", 4, "Read only, or write too?"),
+              choices: { options: ["Read only", "Write too"], recommended: 0 },
+            },
+          ),
+          plan: {
+            settled: [{ persona: "product", text: "Notes open without a network" }],
+            draft: {
+              title: "Notes that work offline",
+              plan: "Keep a copy of the notes on the phone.",
+              productDirection: "Notes are there when Didi needs them.",
+              changesUi: false,
+            },
+            ready: false,
+          },
+          planVersion: 2,
+          costUsd: 0.12,
+        },
+      ],
       projects: [
         {
           id: "p1",

@@ -1,5 +1,5 @@
 // The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
-// (migrations 0046 to 0048). Every read names its columns, since the role may read no others, and has a
+// (migrations 0046 to 0049). Every read names its columns, since the role may read no others, and has a
 // limit, so an answer does not grow with Foreman's history.
 import type pg from "pg";
 
@@ -26,6 +26,7 @@ import {
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
 import type { Json } from "../../core/store.ts";
+import { readChats } from "./chat-store.ts";
 
 /** The newest pieces of work the app shows. */
 const MAX_IDEAS = 300;
@@ -85,11 +86,17 @@ type ReadRows = <T>(sql: string, values?: unknown[]) => Promise<T[]>;
 async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecords> {
   return {
     costs: await rows<AppCostRow>(
-      `select to_char(ended_at at time zone $1, 'YYYY-MM-DD') as day,
-              project_id as "projectId", bot, sum(cost_usd)::float8 as usd
-       from factory.runs
-       where ended_at is not null and cost_usd is not null
-         and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
+      `select to_char(at at time zone $1, 'YYYY-MM-DD') as day, project_id as "projectId", bot,
+              sum(cost_usd)::float8 as usd
+       from (
+         select ended_at as at, project_id, bot, cost_usd from factory.runs
+         where ended_at is not null and cost_usd is not null
+           and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
+         union all
+         select c.at, chats.project_id, c.persona, c.cost_usd
+         from factory.chat_calls c join factory.chats on chats.id = c.chat_id
+         where c.at >= ($2::date)::timestamp at time zone $1
+       ) spent
        group by 1, 2, 3 order by 1, 2, 3`,
       [TIME_ZONE, firstCostDay(torontoDay(now))],
     ),
@@ -217,6 +224,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     runs,
     settings: Object.fromEntries(settings.map(({ key, value }) => [key, value])),
     insights: await readInsights(rows, now),
+    chats: await readChats(client),
   };
 }
 

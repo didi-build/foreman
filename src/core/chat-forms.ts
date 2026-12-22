@@ -1,0 +1,388 @@
+// The one form a chat's model call fills in (ADR 0128, D-592), and what plain code makes of it.
+// The schemas stay in the subset every provider takes (./output-schema.ts), so the bounds are
+// checked here. A problem names a field or a rule and never a value, since the model hears it.
+import {
+  hasOpenChoices,
+  notReadyBecause,
+  type ChatCard,
+  type ChatChoices,
+  type ChatEntry,
+  type ChatEvent,
+  type ChatPlan,
+  type NextTurn,
+} from "./chat.ts";
+import { outputProblem, type OutputSchema } from "./output-schema.ts";
+import { PERSONAS, type PersonaId } from "./personas.ts";
+import { PLAN_LIMITS } from "./plans.ts";
+
+export const FORM_LIMITS = {
+  textChars: 4_000,
+  minOptions: 2,
+  maxOptions: 4,
+  optionChars: 120,
+  reasonChars: 300,
+  cards: 5,
+  newlySettled: 6,
+  settled: 40,
+  settledChars: 300,
+} as const;
+
+const CHOICES = {
+  type: "object",
+  description:
+    "Only when you ask Didi to choose: 2 to 4 short answers to tap. Didi can always write something else instead.",
+  additionalProperties: false,
+  required: ["options"],
+  properties: {
+    options: { type: "array", items: { type: "string" } },
+    recommended: {
+      type: "integer",
+      description: "The position of the answer you would pick, counted from 0.",
+    },
+  },
+};
+
+export const MAIN_FORM: OutputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: {
+    text: { type: "string", description: "What you say to Didi, in plain text." },
+    choices: CHOICES,
+    works: {
+      type: "array",
+      description:
+        "The ids of the pieces of work your answer is about, from the status list. Each shows as a card, so do not repeat its details in the text.",
+      items: { type: "string" },
+    },
+    showCosts: {
+      type: "boolean",
+      description: "True to show the card with this week's costs.",
+    },
+    openThread: {
+      type: "object",
+      description:
+        "Only when Didi brings a new idea and you know its project: opens a thread where it is planned.",
+      additionalProperties: false,
+      required: ["projectId", "title", "didisMessages"],
+      properties: {
+        projectId: { type: "string", description: "A project's id from the list." },
+        title: { type: "string", description: "The idea in three to eight words." },
+        didisMessages: {
+          type: "integer",
+          description:
+            "How many of Didi's latest messages the thread starts with, so that the idea itself is among them. 1 when the last one holds the whole idea.",
+        },
+      },
+    },
+  },
+};
+
+export const THREAD_FORM: OutputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: {
+    text: { type: "string", description: "What you say in the thread, in plain text." },
+    choices: CHOICES,
+    settled: {
+      type: "array",
+      description:
+        "What Didi has just decided, one short sentence each. Never something Didi has not said or chosen.",
+      items: { type: "string" },
+    },
+    noLongerSettled: {
+      type: "array",
+      description:
+        "The numbers of settled points that Didi has just changed or taken back.",
+      items: { type: "integer" },
+    },
+    plan: {
+      type: "object",
+      description:
+        "Product only. The whole plan as it now stands, when it is new or has changed.",
+      additionalProperties: false,
+      required: ["title", "plan", "productDirection", "changesUi"],
+      properties: {
+        title: { type: "string", description: "One line." },
+        plan: {
+          type: "string",
+          description:
+            "What will be built, what is out of scope, the order, the constraints and how success is judged.",
+        },
+        productDirection: {
+          type: "string",
+          description: "What this is for and for whom, in Didi's sense.",
+        },
+        changesUi: {
+          type: "boolean",
+          description: "True when any screen or anything people see changes.",
+        },
+      },
+    },
+    ready: {
+      type: "boolean",
+      description:
+        "Product only. True when the plan can be built as it stands and nothing is open.",
+    },
+    ask: {
+      type: "object",
+      description: "Asks one other persona to speak next.",
+      additionalProperties: false,
+      required: ["persona", "reason"],
+      properties: {
+        persona: { type: "string", enum: [...PERSONAS] },
+        reason: { type: "string", description: "One line that Didi also sees." },
+      },
+    },
+  },
+};
+
+/** What a turn adds. The events get their ids and order from the store. */
+export interface TurnResult {
+  entries: ChatEntry[];
+  /** The next version of the plan card, when the turn changed it. */
+  plan?: ChatPlan;
+  openThread?: ThreadOpening;
+}
+
+export interface ThreadOpening {
+  projectId: string;
+  title: string;
+  /** Didi's own words that the thread starts with. */
+  opening: string;
+}
+
+export type FormReading = { result: TurnResult } | { problem: string };
+
+/** Refuses a form. Caught by `reading`, which turns it into the problem. */
+class FormProblem extends Error {}
+
+const refuse = (problem: string): never => {
+  throw new FormProblem(problem);
+};
+
+interface RawForm {
+  text: string;
+  choices?: ChatChoices;
+}
+
+interface RawMainForm extends RawForm {
+  works?: string[];
+  showCosts?: boolean;
+  openThread?: { projectId: string; title: string; didisMessages: number };
+}
+
+interface RawThreadForm extends RawForm {
+  settled?: string[];
+  noLongerSettled?: number[];
+  plan?: { title: string; plan: string; productDirection: string; changesUi: boolean };
+  ready?: boolean;
+  ask?: { persona: PersonaId; reason: string };
+}
+
+/** The text without outer white space, within its bound. */
+function textOf(value: string, field: string, max: number): string {
+  const text = value.trim();
+  if (text === "") refuse(`${field} is empty`);
+  if (text.length > max) refuse(`${field} is longer than ${max} characters`);
+  return text;
+}
+
+function lineOf(value: string, field: string, max: number): string {
+  return textOf(value.replace(/\s+/g, " "), field, max);
+}
+
+function choicesOf(raw: ChatChoices | undefined): { choices?: ChatChoices } {
+  // Some models send an empty list where they mean no question.
+  if (raw === undefined || raw.options.length === 0) return {};
+  const { minOptions, maxOptions, optionChars } = FORM_LIMITS;
+  if (raw.options.length < minOptions || raw.options.length > maxOptions)
+    refuse(`choices.options does not have ${minOptions} to ${maxOptions} answers`);
+  const options = raw.options.map((option, index) =>
+    lineOf(option, `choices.options[${index}]`, optionChars),
+  );
+  if (new Set(options).size !== options.length)
+    refuse("choices.options has the same answer twice");
+  const { recommended } = raw;
+  if (recommended === undefined) return { choices: { options } };
+  if (options[recommended] === undefined)
+    refuse("choices.recommended is not the position of an answer");
+  return { choices: { options, recommended } };
+}
+
+function reading<Raw>(
+  schema: OutputSchema,
+  answer: string,
+  read: (form: Raw) => TurnResult,
+): FormReading {
+  let form: unknown;
+  try {
+    form = JSON.parse(answer);
+  } catch {
+    return { problem: "it was not JSON" };
+  }
+  const problem = outputProblem(schema, form);
+  if (problem !== null) return { problem };
+  try {
+    return { result: read(form as Raw) };
+  } catch (error) {
+    if (error instanceof FormProblem) return { problem: error.message };
+    throw error;
+  }
+}
+
+/** The last event a call has read. */
+const seenIn = (events: readonly ChatEvent[]): number => events.at(-1)?.seq ?? 0;
+
+export interface MainContext {
+  /** Everything the call has read. */
+  events: readonly ChatEvent[];
+  projectIds: ReadonlySet<string>;
+  workIds: ReadonlySet<string>;
+}
+
+/** Reads Product's turn in the main chat. */
+export function readMainForm(answer: string, context: MainContext): FormReading {
+  const { events } = context;
+  return reading<RawMainForm>(MAIN_FORM, answer, (form) => {
+    const text = textOf(form.text, "text", FORM_LIMITS.textChars);
+    const { choices } = choicesOf(form.choices);
+    const works = [...new Set(form.works ?? [])];
+    if (works.length > FORM_LIMITS.cards)
+      refuse(`works names more than ${FORM_LIMITS.cards} pieces of work`);
+    if (works.some((id) => !context.workIds.has(id)))
+      refuse("works names an id that is not in the status list");
+    const cards: ChatCard[] = [
+      ...works.map((workId): ChatCard => ({ kind: "work", workId })),
+      ...(form.showCosts === true ? [{ kind: "cost" } as const] : []),
+    ];
+    const said = { kind: "persona", persona: "product", seen: seenIn(events) } as const;
+    // A message holds one card, so each further card is a message of its own.
+    const [first, ...rest] = cards;
+    const entries: ChatEntry[] = [
+      {
+        ...said,
+        text,
+        ...(first ? { card: first } : {}),
+        ...(choices ? { choices } : {}),
+      },
+      ...rest.map((card): ChatEntry => ({ ...said, text: "", card })),
+    ];
+    if (form.openThread === undefined) return { entries };
+    if (!context.projectIds.has(form.openThread.projectId))
+      refuse("openThread.projectId is not in the list of projects");
+    if (choices !== undefined)
+      refuse("openThread opens a thread while choices still asks Didi something");
+    const { projectId, didisMessages } = form.openThread;
+    const messages = events.flatMap((event) =>
+      event.kind === "didi" ? [event.text] : [],
+    );
+    if (didisMessages < 1 || didisMessages > messages.length)
+      refuse("openThread.didisMessages is not a number of messages Didi wrote");
+    return {
+      entries,
+      openThread: {
+        projectId,
+        title: lineOf(form.openThread.title, "openThread.title", 100),
+        opening: messages.slice(-didisMessages).join("\n\n"),
+      },
+    };
+  });
+}
+
+export interface ThreadContext {
+  /** Everything the call has read. */
+  events: readonly ChatEvent[];
+  plan: ChatPlan;
+  turn: NextTurn;
+}
+
+const same = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** Reads one persona's turn in a thread. */
+export function readThreadForm(answer: string, context: ThreadContext): FormReading {
+  const { events, plan, turn } = context;
+  const { speaker } = turn;
+  return reading<RawThreadForm>(THREAD_FORM, answer, (form) => {
+    const seen = seenIn(events);
+    const text = textOf(form.text, "text", FORM_LIMITS.textChars);
+    const { choices } = choicesOf(form.choices);
+    if (choices !== undefined && hasOpenChoices(events))
+      refuse("choices asks a second question while one still waits for Didi");
+
+    const { ask } = form;
+    if (ask !== undefined) {
+      if (ask.persona === speaker) refuse("ask.persona is you");
+      if (turn.last)
+        refuse("ask is set, and Didi has to write before anyone else speaks");
+      if (choices !== undefined)
+        refuse("ask and choices are both set, and only one can come next");
+    }
+
+    if (speaker !== "product" && form.plan !== undefined)
+      refuse("plan is set, and only Product writes the plan");
+    const draft = form.plan
+      ? {
+          title: lineOf(form.plan.title, "plan.title", PLAN_LIMITS.titleChars),
+          plan: textOf(form.plan.plan, "plan.plan", PLAN_LIMITS.planChars),
+          productDirection: textOf(
+            form.plan.productDirection,
+            "plan.productDirection",
+            PLAN_LIMITS.directionChars,
+          ),
+          changesUi: form.plan.changesUi,
+        }
+      : plan.draft;
+
+    const dropped = new Set(form.noLongerSettled ?? []);
+    if ([...dropped].some((number) => plan.settled[number - 1] === undefined))
+      refuse("noLongerSettled names a number that is not in the list");
+    const added = form.settled ?? [];
+    if (added.length > FORM_LIMITS.newlySettled)
+      refuse(`settled has more than ${FORM_LIMITS.newlySettled} points`);
+    const settled = [
+      ...plan.settled.filter((_, index) => !dropped.has(index + 1)),
+      ...added.map((point, index) => ({
+        persona: speaker,
+        text: lineOf(point, `settled[${index}]`, FORM_LIMITS.settledChars),
+      })),
+    ];
+    if (settled.length > FORM_LIMITS.settled)
+      refuse(`settled would hold more than ${FORM_LIMITS.settled} points`);
+
+    const changed = !same(settled, plan.settled) || !same(draft, plan.draft);
+    let ready = plan.ready && !changed;
+    if (speaker === "product") {
+      ready = form.ready === true;
+      if (ready) {
+        if (choices !== undefined || ask !== undefined)
+          refuse("ready is true while something is still asked");
+        const missing = notReadyBecause(draft, events);
+        if (missing !== null) refuse(missing);
+      }
+    } else if (form.ready === true) refuse("ready is set, and only Product says so");
+
+    const entries: ChatEntry[] = [
+      {
+        kind: "persona",
+        persona: speaker,
+        text,
+        ...(choices ? { choices } : {}),
+        seen,
+      },
+    ];
+    if (ask !== undefined)
+      entries.push({
+        kind: "asked",
+        persona: ask.persona,
+        by: speaker,
+        reason: lineOf(ask.reason, "ask.reason", FORM_LIMITS.reasonChars),
+        seen,
+      });
+    return changed || ready !== plan.ready
+      ? { entries, plan: { settled, draft, ready } }
+      : { entries };
+  });
+}
