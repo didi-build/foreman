@@ -887,7 +887,7 @@ Do the parts in this order. The names of Google's buttons come from search resul
 
 **Part 2. The database login**
 
-1. Approve the Database migrations run that adds `0046_app_server.sql`, `0047_app_insights.sql`, `0048_app_passkeys.sql`, `0049_app_chats.sql` and `0050_app_chat_route.sql` (step 9a). They make the role `factory_app`, what it reads, the tables of sessions, passkeys and conversations, and the chat's model.
+1. Approve the newest Database migrations run (step 9a). It adds everything the app needs, `0046_app_server.sql` to `0053_app_project_records.sql`: the role `factory_app`, what it reads, the tables of sessions, passkeys and conversations, the chat's model, the taps on "Build it", and the settings the app may change. If an older run waits in front of it, reject the older one, and the newest then asks for approval. The same goes for the Platform, Infra and Windmill deploy runs below. Do this before any Windmill deploy that is waiting: the two-hourly pass reads a table that `0051_app_builds.sql` makes, and stops at that step without it.
 2. Create the login as step 10 does for the other two, with `create role foreman_app login in role factory_app;` and its own new password.
 
 **Part 3. Start the service**
@@ -922,7 +922,7 @@ Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Then sign in once: the serv
 
 **Part 7. "Build it" (ADR 0129)**
 
-1. Approve the Database migrations run that adds `0051_app_builds.sql`, and only then the Windmill deploy that adds `f/foreman/build_from_chat`. The order matters: the two-hourly pass reads the table that the migration makes, and stops at that step without it.
+1. After the migrations of part 2, approve the newest Windmill deploy. It adds `f/foreman/build_from_chat`.
 2. In Windmill, make a token limited to exactly the scope `jobs:run:scripts:f/foreman/build_from_chat`, under the same rules as the three tokens of step 15.
 3. Store it as `APP_SERVER_WINDMILL_TOKEN` in the `platform` environment and run the Secrets job. Without the token a tap is kept, and the build starts at the next two-hourly pass.
 

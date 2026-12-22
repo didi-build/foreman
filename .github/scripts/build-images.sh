@@ -36,22 +36,23 @@ IMAGES=(
 )
 
 # GitHub's registry now and then refuses a push partway, for example with "unknown blob" while it
-# mounts a layer that another image shares (the Images run of 2026-11-18). Each push is tried up
-# to three times, 10 and then 30 seconds apart, so a passing hiccup does not fail the job; one that
-# lasts through all three tries still does.
+# mounts a layer that another image shares (the Images run of 2026-11-18). What got through stays
+# there, so the next try has less to push. On 2026-12-22 three tries were too few in five of eleven
+# runs. So each push is tried up to six times, with the waits below in seconds between them.
+PUSH_WAITS=(10 30 60 60 60)
 push_image() {
-  local ref="$1" attempt wait
-  for attempt in 1 2 3; do
+  local ref="$1" attempt wait tries=$((${#PUSH_WAITS[@]} + 1))
+  for ((attempt = 1; attempt <= tries; attempt++)); do
     if docker push "$ref" >&2; then
       return 0
     fi
-    if [ "$attempt" -lt 3 ]; then
-      if [ "$attempt" -eq 1 ]; then wait=10; else wait=30; fi
-      echo "::warning::Pushing $ref failed (try $attempt of 3); trying again in $wait seconds." >&2
+    if [ "$attempt" -lt "$tries" ]; then
+      wait="${PUSH_WAITS[attempt - 1]}"
+      echo "::warning::Pushing $ref failed (try $attempt of $tries); trying again in $wait seconds." >&2
       sleep "$wait"
     fi
   done
-  echo "::error::Pushing $ref failed three times." >&2
+  echo "::error::Pushing $ref failed $tries times." >&2
   return 1
 }
 

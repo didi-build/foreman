@@ -3462,7 +3462,7 @@ describe.skipIf(process.platform === "win32")(
             .filter((l) => l !== "");
       };
 
-      it("tries a refused push again, 10 and then 30 seconds later, and goes on", () => {
+      it("tries a refused push again, waiting longer each time, and goes on", () => {
         const box = sandbox();
         const sleeps = recordSleeps(box);
         const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -3483,7 +3483,7 @@ describe.skipIf(process.platform === "win32")(
         expect(pushes).toHaveLength(12);
         expect(sleeps()).toEqual(["10", "30"]);
         expect(result.stderr).toContain(
-          `::warning::Pushing ${repoMap} failed (try 1 of 3); trying again in 10 seconds.`,
+          `::warning::Pushing ${repoMap} failed (try 1 of 6); trying again in 10 seconds.`,
         );
         const images = JSON.parse(readFileSync(out, "utf8")) as {
           images: Record<string, string>;
@@ -3491,7 +3491,7 @@ describe.skipIf(process.platform === "win32")(
         expect(Object.keys(images.images)).toHaveLength(10);
       });
 
-      it("fails after three refused pushes, building nothing after it and writing no images file", () => {
+      it("fails after six refused pushes, building nothing after it and writing no images file", () => {
         const box = sandbox();
         const sleeps = recordSleeps(box);
         const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -3501,16 +3501,14 @@ describe.skipIf(process.platform === "win32")(
           REGISTRY: "ghcr.io/didi-build",
           COMMIT: commit,
           SOURCE_URL: "https://github.com/didi-build/foreman",
-          FAKE_DOCKER_PUSH_FAILS: `${repoMap}=3`,
+          FAKE_DOCKER_PUSH_FAILS: `${repoMap}=6`,
         });
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain(
-          `::error::Pushing ${repoMap} failed three times.`,
-        );
+        expect(result.stderr).toContain(`::error::Pushing ${repoMap} failed 6 times.`);
         const calls = box.calls();
         expect(
           calls.filter((c) => c.args[0] === "push" && c.args[1] === repoMap),
-        ).toHaveLength(3);
+        ).toHaveLength(6);
         expect(
           calls.some(
             (c) =>
@@ -3518,7 +3516,7 @@ describe.skipIf(process.platform === "win32")(
               c.args.includes("src/agent-images/qa-fetch/Dockerfile"),
           ),
         ).toBe(false);
-        expect(sleeps()).toEqual(["10", "30"]);
+        expect(sleeps()).toEqual(["10", "30", "60", "60", "60"]);
         expect(existsSync(out)).toBe(false);
       });
 
