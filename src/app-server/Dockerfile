@@ -23,4 +23,6 @@ USER node
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
   CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-CMD ["node", "src/app-server/main.ts"]
+# Node says on start that its proxy support is experimental, on a line that is not JSON. Every log
+# line is JSON (ADR 0111), so this one warning is off.
+CMD ["node", "--disable-warning=UNDICI-EHPA", "src/app-server/main.ts"]
