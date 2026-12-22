@@ -593,6 +593,7 @@ describe("the staging deploy flow for a project on Foreman's own cluster (flow: 
       receiver: `ghcr.io/didi-build/foreman-github-receiver@sha256:${digit.repeat(64)}`,
       egressProxy: `ghcr.io/didi-build/foreman-egress-proxy@sha256:${digit.repeat(64)}`,
       runWatcher: `ghcr.io/didi-build/foreman-run-watcher@sha256:${digit.repeat(64)}`,
+      appServer: `ghcr.io/didi-build/foreman-app-server@sha256:${digit.repeat(64)}`,
     });
     c.parts.clusterReleases.build = {
       runNumber: 90,

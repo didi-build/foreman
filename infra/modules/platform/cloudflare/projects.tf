@@ -18,10 +18,9 @@
 #
 # A project whose host name is the receiver's (`foreman.didi.build`, D-343) gets neither: that
 # name is the cluster's one public door, its record is the receiver's CNAME behind its own DNS
-# gate, and a route on it would send `/api` to a Worker. It is skipped, not refused, because the
+# gate, and its Workers routes are the app's own (app.tf). It is skipped, not refused, because the
 # `foreman` project could be listed like any other (D-344, D-345); listed with the cluster target
-# (D-441), the stack passes no slug for it at all. How Foreman's own frontend shares that host
-# name is N-96.
+# (D-441), the stack passes no slug for it at all.
 
 variable "project_staging" {
   description = "Each project's staging name and Workers route (D-357): the zone they are under and the slugs of the Cloudflare-target projects in the settings repository didi-build/foreman-projects (D-377). Null makes none."

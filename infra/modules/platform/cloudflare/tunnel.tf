@@ -13,6 +13,9 @@
 # handled on that port. The path pattern is fixed here, not a setting, so it cannot be widened by a
 # variable. Every other path gets the tunnel's 404.
 #
+# ADR 0126 adds the app's service the same way: exactly its routes under `/api/app`, fixed here too.
+# The app itself is served by its Worker, through the routes in app.tf.
+#
 # Gates at first hosting (D-195): the tunnel token is a new credential, and the DNS record is a DNS
 # change. The token is kept in (encrypted) state and is a sensitive output. It is piped straight
 # into a Kubernetes Secret and never written to a file in this repo (docs/runbooks/first-hosting.md).
@@ -78,6 +81,15 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "receiver" {
           hostname = var.receiver_tunnel.hostname
           path     = "^/api/(plans|planning/projects/[a-z0-9][a-z0-9-]{0,99}/(submissions|feedback|accepted))$"
           service  = var.planning_service_url
+        },
+      ],
+      # The app's service (ADR 0126): exactly the routes of src/app-server/handler.ts, on the same
+      # host name.
+      var.app == null ? [] : [
+        {
+          hostname = var.receiver_tunnel.hostname
+          path     = "^/api/app/(session|workspace|messages(/try-again)?|works/build|settings|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$"
+          service  = var.app.service_url
         },
       ],
       # Anything else gets 404 at Cloudflare and never reaches the cluster.

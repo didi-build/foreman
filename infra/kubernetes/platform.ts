@@ -1,17 +1,19 @@
 // The platform namespace on the cluster's platform pool (ADR 0106 section 1, D-193, D-195), as
 // data: the state API, the GitHub receiver, the Cloudflare Tunnel connector, the shared Windmill
-// egress proxy (D-284, D-328) and the run watcher (D-330), their Services, and default-deny
-// network policies with five narrow openings:
+// egress proxy (D-284, D-328), the run watcher (D-330) and the app's service with its own egress
+// proxy (ADR 0126), their Services, and default-deny network policies with these narrow openings:
 //
 // - the agents' egress proxy pods (and nothing else in agent namespaces) reach the state API port;
-// - the tunnel connector reaches the receiver port and the state API's public port (which serves
-//   only the planning chat's routes under `/api`, D-271, D-282, D-343, src/api/public.ts), and
-//   Cloudflare on 443;
+// - the tunnel connector reaches the receiver port, the app service's port and the state API's
+//   public port (which serves only the planning chat's routes under `/api`, D-271, D-282, D-343,
+//   src/api/public.ts), and Cloudflare on 443;
 // - the state API and the receiver reach cluster DNS, the database port on public addresses and
 //   the Windmill proxy's port, and nothing on 443;
 // - the run watcher reaches cluster DNS, the Kubernetes API server's own address and port, and the
 //   Windmill proxy's port, and takes no traffic in;
-// - the Windmill proxy accepts only those three pods, and reaches DNS and 443 on public addresses.
+// - the app's service reaches cluster DNS, the database port on public addresses and its own proxy,
+//   which accepts only that pod and lets through Google's two sign-in addresses (D-580, D-581);
+// - the Windmill proxy accepts only the state API, the receiver and the run watcher, and reaches DNS and 443 on public addresses.
 //   Network policies match addresses, not names, so the proxy is what holds the calls to
 //   Windmill's host name: it is the agents' egress proxy image with that one host allowed, no
 //   model provider, no state API route and no credential, and it never decrypts the tunnel.
@@ -54,6 +56,19 @@ import type {
   Volume,
   VolumeMount,
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
+import { APP_WINDMILL_TOKEN_PATH } from "../../src/adapters/windmill/app-flows.ts";
+import { CHAT_PROVIDERS, chatKeyPath } from "../../src/app-server/chat-model.ts";
+import { GOOGLE_KEYS_URL, GOOGLE_TOKEN_URL } from "../../src/app-server/google.ts";
+import {
+  ANDROID_CERTIFICATE_ENV,
+  APP_ORIGIN_ENV,
+  MODEL_PROXY_ENV,
+  WINDMILL_PROXY_ENV,
+  CERTIFICATE_SHA256,
+  GOOGLE_ACCOUNT_ID_PATH,
+  GOOGLE_CLIENT_ID_PATH,
+  GOOGLE_CLIENT_SECRET_PATH,
+} from "../../src/app-server/settings.ts";
 import { WEBHOOK_PATH } from "../../src/github-receiver/handler.ts";
 import { PLANNING_TOKEN_SHA256_PATH } from "../../src/api/auth.ts";
 import {
@@ -118,12 +133,6 @@ export const WINDMILL_PROXY = {
   name: "windmill-proxy",
   port: SERVICE_PORT,
   podLabels: { app: "windmill-proxy" },
-  /**
-   * The proxy reads a run id, a provider list and two model request ceilings, which have no
-   * meaning here: the id is only its log label, and the rest take the QA fetch proxy's values for
-   * a proxy that serves no model traffic, so the proxy's code is unchanged (O-101).
-   */
-  runId: "windmill-proxy",
 } as const;
 
 /**
@@ -138,6 +147,54 @@ export const RUN_WATCHER = {
   /** The API server's in-cluster name, which its certificate carries. */
   apiServer: "https://kubernetes.default.svc",
 } as const;
+
+/** The app's service (ADR 0126): the tunnel brings it the app's requests under `/api/app`. */
+export const APP_SERVER = {
+  name: "app-server",
+  port: SERVICE_PORT,
+  podLabels: { app: "app-server" },
+  /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
+  tunnelPath:
+    "^/api/app/(session|workspace|messages(/try-again)?|works/build|settings|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
+} as const;
+
+/**
+ * The app service's own egress proxy (ADR 0126, D-328): the same image as the Windmill proxy, with
+ * Google's two sign-in addresses allowed and nothing else. Its own, so that neither list grows with
+ * the other's needs.
+ */
+export const GOOGLE_PROXY = {
+  name: "google-proxy",
+  port: SERVICE_PORT,
+  podLabels: { app: "google-proxy" },
+  hosts: [GOOGLE_TOKEN_URL, GOOGLE_KEYS_URL].map((url) => new URL(url).hostname),
+} as const;
+
+/** The provider the chat's model is on (ADR 0128): the one its route names (migration 0050). */
+const CHAT_PROVIDER = "anthropic";
+
+/**
+ * The chat's way to its model (ADR 0128, D-595): the same image again, which adds the model's key.
+ * Its own, so that a missing key stops the chat and not the sign-in.
+ */
+export const CHAT_PROXY = {
+  name: "chat-proxy",
+  port: SERVICE_PORT,
+  podLabels: { app: "chat-proxy" },
+  provider: {
+    name: CHAT_PROVIDER,
+    upstream: CHAT_PROVIDERS[CHAT_PROVIDER].upstream,
+    credential: "x-api-key",
+    secretPath: chatKeyPath(CHAT_PROVIDER),
+  },
+} as const;
+
+/**
+ * The proxy counts model requests over its own life, as an agent run's proxy does over its run.
+ * This one serves the chat for as long as it stays up, so the count must never end it. What holds
+ * the chat's cost is the limit on each turn and on the turns for one message.
+ */
+const CHAT_MODEL_REQUESTS = 1_000_000;
 
 /** The tunnel connector (D-195). Its metrics port serves /ready for the kubelet only. */
 export const CLOUDFLARED = {
@@ -185,6 +242,25 @@ export const PLATFORM_SECRETS = {
    * pass records the ends.
    */
   runWatcherWindmillToken: { name: "run-watcher-windmill-token", key: "token" },
+  /** The app service's login in the factory_app role, and its Google client (ADR 0126). */
+  appServerDatabase: { name: "app-server-database", key: "url" },
+  appServerGoogleClientId: { name: "app-server-google-client-id", key: "value" },
+  appServerGoogleClientSecret: {
+    name: "app-server-google-client-secret",
+    key: "value",
+  },
+  /**
+   * The one Google account that may sign in (D-581). Optional: without it the service refuses
+   * everyone and shows Didi the id to store.
+   */
+  appServerGoogleAccountId: { name: "app-server-google-account-id", key: "value" },
+  /**
+   * The app service's Windmill token that can start only the build flow (ADR 0129). Optional:
+   * without it the reconcile pass starts the build.
+   */
+  appServerWindmillToken: { name: "app-server-windmill-token", key: "token" },
+  /** The key of the chat's model (ADR 0128). Until it is there, `chat-proxy` waits for it. */
+  chatModelKey: { name: "chat-proxy-model-key", key: "value" },
 } as const;
 
 /** The receiver's webhook secret path (src/github-receiver/main.ts). */
@@ -211,7 +287,7 @@ export function stateApiRunSettings(): KubernetesRunSettings["stateApi"] {
 /** Settings for the platform objects. Not secret; reviewed in infra/kubernetes/settings/. */
 export interface PlatformSettings {
   /**
-   * The state API, receiver and run watcher images, and the egress proxy image the agent runs use
+   * The state API, receiver, run watcher and app service images, and the egress proxy image the agent runs use
    * (the runner's `proxyImage`), each pinned by digest (ADR 0111).
    */
   images: {
@@ -219,6 +295,7 @@ export interface PlatformSettings {
     receiver: string;
     egressProxy: string;
     runWatcher: string;
+    appServer: string;
   };
   /** The numeric user of the Node service images (`node` is 1000). Never 0. */
   serviceUser: number;
@@ -228,6 +305,9 @@ export interface PlatformSettings {
     cloudflared: Resources;
     windmillProxy: Resources;
     runWatcher: Resources;
+    appServer: Resources;
+    googleProxy: Resources;
+    chatProxy: Resources;
   };
   /**
    * Where the state API, the receiver and the run watcher start their flows (D-283, D-291,
@@ -240,10 +320,19 @@ export interface PlatformSettings {
     designerAppLogin: string;
     runnerAppSlug: string;
   };
+  app: {
+    /** The app's own host name (D-395), whose `https` address the app's service answers on. */
+    host: string;
+    /**
+     * The SHA-256 fingerprint of the Android app's signing certificate, so its passkeys are
+     * accepted (ADR 0126 slice 3c). Public. Left out until the app is signed.
+     */
+    androidCertificate?: string;
+  };
   /**
    * The database's TCP port. Default: Supabase's session pooler on 5432 (session mode, because the
    * store uses transactions and advisory locks; reachable over IPv4, unlike the direct host). Only
-   * the state API and the receiver may reach it, on public addresses.
+   * the state API, the receiver and the app's service may reach it, on public addresses.
    */
   databasePort?: number;
   /** Cluster DNS, as for the agents' proxies. */
@@ -318,6 +407,7 @@ export function databasePortOf(settings: PlatformSettings): number {
   return settings.databasePort ?? DEFAULT_DATABASE_PORT;
 }
 
+const HOST_NAME = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 const DIGEST_PINNED = /@sha256:[0-9a-f]{64}$/;
 const IPV4 =
   /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
@@ -353,6 +443,11 @@ export function checkPlatformSettings(settings: PlatformSettings): void {
   } catch (error) {
     throw new Error(`windmill workspace ${(error as Error).message}`);
   }
+  if (!HOST_NAME.test(settings.app.host))
+    throw new Error("app host must be a plain lowercase host name");
+  const { androidCertificate } = settings.app;
+  if (androidCertificate !== undefined && !CERTIFICATE_SHA256.test(androidCertificate))
+    throw new Error("app androidCertificate must be a SHA-256 fingerprint");
   // Read from a JSON file at render time, so a missing entry is named here, not met as a crash.
   const api = settings.kubernetesApi as
     Partial<PlatformSettings["kubernetesApi"]> | undefined;
@@ -422,6 +517,11 @@ export function platformObjects(
   const database: NetworkPolicy["spec"]["egress"][number] = {
     to: [PUBLIC_IPV4],
     ports: [{ protocol: "TCP", port: databasePortOf(settings) }],
+  };
+  // 443 on public addresses, for the proxies and the tunnel connector only.
+  const publicHttps: NetworkPolicy["spec"]["egress"][number] = {
+    to: [PUBLIC_IPV4],
+    ports: [{ protocol: "TCP", port: 443 }],
   };
   // The state API and the receiver reach Windmill only through the shared proxy (D-284, D-328).
   const windmillProxy: NetworkPolicy["spec"]["egress"][number] = {
@@ -499,7 +599,7 @@ export function platformObjects(
       ],
       [dns, database, windmillProxy],
     ),
-    // The Windmill proxy: only the state API, the receiver and the run watcher call it; it
+    // The Windmill proxy: only the state API, the receiver, the run watcher and the app's service call it; it
     // reaches DNS and 443 on public addresses, and its allow-list holds the calls to Windmill's
     // host (D-284, D-328, D-330).
     policy(
@@ -511,11 +611,59 @@ export function platformObjects(
             samePods(STATE_API.podLabels),
             samePods(RECEIVER.podLabels),
             samePods(RUN_WATCHER.podLabels),
+            samePods(APP_SERVER.podLabels),
           ],
           ports: [{ protocol: "TCP", port: WINDMILL_PROXY.port }],
         },
       ],
-      [dns, { to: [PUBLIC_IPV4], ports: [{ protocol: "TCP", port: 443 }] }],
+      [dns, publicHttps],
+    ),
+    // The app's service: only the tunnel connector brings it requests. Its calls to Google and
+    // to the chat's model go through a proxy each (ADR 0126, ADR 0128).
+    policy(
+      APP_SERVER.name,
+      APP_SERVER.podLabels,
+      [
+        {
+          from: [samePods(CLOUDFLARED.podLabels)],
+          ports: [{ protocol: "TCP", port: APP_SERVER.port }],
+        },
+      ],
+      [
+        dns,
+        database,
+        windmillProxy,
+        {
+          to: [samePods(GOOGLE_PROXY.podLabels)],
+          ports: [{ protocol: "TCP", port: GOOGLE_PROXY.port }],
+        },
+        {
+          to: [samePods(CHAT_PROXY.podLabels)],
+          ports: [{ protocol: "TCP", port: CHAT_PROXY.port }],
+        },
+      ],
+    ),
+    policy(
+      CHAT_PROXY.name,
+      CHAT_PROXY.podLabels,
+      [
+        {
+          from: [samePods(APP_SERVER.podLabels)],
+          ports: [{ protocol: "TCP", port: CHAT_PROXY.port }],
+        },
+      ],
+      [dns, publicHttps],
+    ),
+    policy(
+      GOOGLE_PROXY.name,
+      GOOGLE_PROXY.podLabels,
+      [
+        {
+          from: [samePods(APP_SERVER.podLabels)],
+          ports: [{ protocol: "TCP", port: GOOGLE_PROXY.port }],
+        },
+      ],
+      [dns, publicHttps],
     ),
     // The run watcher: nothing calls it (the kubelet's probes come from the node, as for the
     // connector); it reaches DNS, the API server and the Windmill proxy, and nothing else (D-330).
@@ -525,8 +673,8 @@ export function platformObjects(
       [],
       [dns, kubernetesApi, windmillProxy],
     ),
-    // The connector: no ingress; egress to DNS, the receiver, the state API's public port,
-    // Cloudflare's API on 443 and Cloudflare's tunnel edge on 7844 (TCP and UDP). Only this pod
+    // The connector: no ingress; egress to DNS, the receiver, the state API's public port, the app's
+    // service, Cloudflare's API on 443 and Cloudflare's tunnel edge on 7844 (TCP and UDP). Only this pod
     // gets 7844.
     policy(
       CLOUDFLARED.name,
@@ -542,7 +690,11 @@ export function platformObjects(
           to: [samePods(STATE_API_PUBLIC.podLabels)],
           ports: [{ protocol: "TCP", port: STATE_API_PUBLIC.port }],
         },
-        { to: [PUBLIC_IPV4], ports: [{ protocol: "TCP", port: 443 }] },
+        {
+          to: [samePods(APP_SERVER.podLabels)],
+          ports: [{ protocol: "TCP", port: APP_SERVER.port }],
+        },
+        publicHttps,
         {
           to: [PUBLIC_IPV4],
           ports: [
@@ -554,20 +706,24 @@ export function platformObjects(
     ),
   ];
 
-  const services = [STATE_API, STATE_API_PUBLIC, RECEIVER, WINDMILL_PROXY].map(
-    (svc): Service => ({
-      apiVersion: "v1",
-      kind: "Service",
-      metadata: { name: svc.name, namespace: PLATFORM_NAMESPACE, labels: labels() },
-      spec: {
-        type: "ClusterIP",
-        selector: { ...svc.podLabels },
-        ports: [
-          { name: "http", protocol: "TCP", port: svc.port, targetPort: svc.port },
-        ],
-      },
-    }),
-  );
+  const services = [
+    STATE_API,
+    STATE_API_PUBLIC,
+    RECEIVER,
+    WINDMILL_PROXY,
+    APP_SERVER,
+    GOOGLE_PROXY,
+    CHAT_PROXY,
+  ].map((svc): Service => ({
+    apiVersion: "v1",
+    kind: "Service",
+    metadata: { name: svc.name, namespace: PLATFORM_NAMESPACE, labels: labels() },
+    spec: {
+      type: "ClusterIP",
+      selector: { ...svc.podLabels },
+      ports: [{ name: "http", protocol: "TCP", port: svc.port, targetPort: svc.port }],
+    },
+  }));
 
   const health = (port: number, path: string): ContainerProbe => ({
     httpGet: { path, port },
@@ -660,27 +816,106 @@ export function platformObjects(
     },
   );
 
-  // The agents' egress proxy, configured from the environment with Windmill's host only: no
-  // model provider, no state API route and no Secret (D-284, D-328, O-101).
-  const proxy = deployment(
-    WINDMILL_PROXY.name,
-    WINDMILL_PROXY.podLabels,
-    settings.serviceUser,
-    {
-      name: WINDMILL_PROXY.name,
+  // The agents' egress proxy, configured from the environment with a fixed list of hosts: no state
+  // API route, and a model provider with its Secret only for the chat (D-284, D-328, ADR 0128). The proxy also reads a run id, which
+  // is only its log label, and two model request ceilings, which have no meaning without a provider (O-101).
+  const proxy = (
+    { name, podLabels, port }: { name: string; podLabels: Labels; port: number },
+    hosts: readonly string[],
+    resources: Resources,
+    model: { providers: object[]; requests: number; env: EnvVar[] } = {
+      providers: [],
+      requests: 1,
+      env: [],
+    },
+  ): Deployment =>
+    deployment(name, podLabels, settings.serviceUser, {
+      name,
       image: settings.images.egressProxy,
       env: [
-        { name: "PORT", value: String(WINDMILL_PROXY.port) },
-        { name: "RUN_ID", value: WINDMILL_PROXY.runId },
-        { name: "ALLOWED_HOSTS", value: settings.windmill.host },
-        { name: "MODEL_PROVIDERS", value: "[]" },
-        { name: "MAX_MODEL_REQUESTS", value: "1" },
-        { name: "MAX_REJECTED_MODEL_REQUESTS", value: "1" },
+        { name: "PORT", value: String(port) },
+        { name: "RUN_ID", value: name },
+        { name: "ALLOWED_HOSTS", value: hosts.join(",") },
+        { name: "MODEL_PROVIDERS", value: JSON.stringify(model.providers) },
+        { name: "MAX_MODEL_REQUESTS", value: String(model.requests) },
+        { name: "MAX_REJECTED_MODEL_REQUESTS", value: String(model.requests) },
         { name: "STATE_API_UPSTREAM", value: "" },
+        ...model.env,
       ],
-      port: WINDMILL_PROXY.port,
-      probe: health(WINDMILL_PROXY.port, "/health"),
-      resources: settings.resources.windmillProxy,
+      port,
+      probe: health(port, "/health"),
+      resources,
+    });
+  const windmill = proxy(
+    WINDMILL_PROXY,
+    [settings.windmill.host],
+    settings.resources.windmillProxy,
+  );
+  const google = proxy(
+    GOOGLE_PROXY,
+    GOOGLE_PROXY.hosts,
+    settings.resources.googleProxy,
+  );
+  // It tunnels nowhere: the one way out is the provider's own route.
+  const chat = proxy(CHAT_PROXY, [], settings.resources.chatProxy, {
+    providers: [CHAT_PROXY.provider],
+    requests: CHAT_MODEL_REQUESTS,
+    env: [
+      secretEnv(
+        secretEnvName(CHAT_PROXY.provider.secretPath),
+        PLATFORM_SECRETS.chatModelKey,
+      ),
+    ],
+  });
+
+  const appServer = deployment(
+    APP_SERVER.name,
+    APP_SERVER.podLabels,
+    settings.serviceUser,
+    {
+      name: APP_SERVER.name,
+      image: settings.images.appServer,
+      env: [
+        { name: "PORT", value: String(APP_SERVER.port) },
+        secretEnv("DATABASE_URL", PLATFORM_SECRETS.appServerDatabase),
+        { name: APP_ORIGIN_ENV, value: `https://${settings.app.host}` },
+        { name: ANDROID_CERTIFICATE_ENV, value: settings.app.androidCertificate ?? "" },
+        // To start a build, and to link to the Answer a request form.
+        { name: WINDMILL_ENV.host, value: settings.windmill.host },
+        { name: WINDMILL_ENV.workspace, value: settings.windmill.workspace },
+        { name: WINDMILL_PROXY_ENV, value: serviceUrl(WINDMILL_PROXY) },
+        {
+          name: secretEnvName(APP_WINDMILL_TOKEN_PATH),
+          valueFrom: {
+            secretKeyRef: {
+              ...PLATFORM_SECRETS.appServerWindmillToken,
+              optional: true,
+            },
+          },
+        },
+        { name: "HTTPS_PROXY", value: serviceUrl(GOOGLE_PROXY) },
+        { name: MODEL_PROXY_ENV, value: serviceUrl(CHAT_PROXY) },
+        secretEnv(
+          secretEnvName(GOOGLE_CLIENT_ID_PATH),
+          PLATFORM_SECRETS.appServerGoogleClientId,
+        ),
+        secretEnv(
+          secretEnvName(GOOGLE_CLIENT_SECRET_PATH),
+          PLATFORM_SECRETS.appServerGoogleClientSecret,
+        ),
+        {
+          name: secretEnvName(GOOGLE_ACCOUNT_ID_PATH),
+          valueFrom: {
+            secretKeyRef: {
+              ...PLATFORM_SECRETS.appServerGoogleAccountId,
+              optional: true,
+            },
+          },
+        },
+      ],
+      port: APP_SERVER.port,
+      probe: health(APP_SERVER.port, "/health"),
+      resources: settings.resources.appServer,
     },
   );
 
@@ -733,8 +968,11 @@ export function platformObjects(
     stateApi,
     receiver,
     connector,
-    proxy,
+    windmill,
     watcher,
+    appServer,
+    google,
+    chat,
   ];
 }
 

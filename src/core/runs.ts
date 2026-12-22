@@ -40,6 +40,7 @@ import type {
   StoreOps,
   UsageExhaustedCause,
 } from "./store.ts";
+import { isProjectPaused } from "./project-pause.ts";
 import { parseRunPrice, runCostUsd } from "./run-cost.ts";
 import { RUN_TOKEN_HASH, runTokenExpiry } from "./run-tokens.ts";
 import { isCloseTaskType, taskTypeFor, type TaskTypes } from "./task-types.ts";
@@ -101,6 +102,8 @@ export interface DispatchRequest {
 
 export type DispatchRefusal =
   | "kill_switch"
+  /** Didi paused the item's project (ADR 0129). */
+  | "project_paused"
   | "usage_exhausted_wait"
   | "qa_duplicate"
   | "item_has_active_run"
@@ -564,7 +567,7 @@ async function routeInput(
 type Admitted = { admitted: true; node: Node; route: Route; routeInput: RouteInput };
 
 /**
- * Every admission rule, read-only: the kill switch, the usage-exhausted wait, the capacity rules
+ * Every admission rule, read-only: the kill switch, the project's pause, the usage-exhausted wait, the capacity rules
  * over the active runs plus `alsoActive`, and then the route choice (ADR 0114 section 5). Returns
  * the node and its route when admitted.
  */
@@ -580,6 +583,9 @@ async function admission(
   }
   const node = await store.getNode(request.nodeId);
   if (!node) throw new LibraryError(`No node ${request.nodeId}`);
+  if (await isProjectPaused(store, node.projectId)) {
+    return { admitted: false, reason: "project_paused" };
+  }
   const queued = await queuedDispatch(store, node, taskTypes, now);
   if (queued && !queued.ready) {
     return { admitted: false, reason: "usage_exhausted_wait" };

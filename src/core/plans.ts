@@ -283,6 +283,13 @@ export function readPlanSubmission(
   };
 }
 
+/** A plan built from a thread of the app (ADR 0129): its idea has the thread's id. */
+export interface FromThread {
+  threadId: string;
+  /** Names the plan version Didi tapped "Build it" on. */
+  planHash: string;
+}
+
 /** Why a submission could not be recorded, as a fixed reason the API maps to its status. */
 export type SubmitRefusal = "no_project" | "no_idea" | "not_submittable";
 
@@ -476,7 +483,11 @@ export function createPlanSubmissions(options: PlanSubmissionOptions) {
 
   return {
     /** Records one checked submission in one transaction that only inserts. */
-    async submit(submission: PlanSubmission): Promise<SubmitResult> {
+    async submit(
+      submission: PlanSubmission,
+      thread?: FromThread,
+    ): Promise<SubmitResult> {
+      const source = thread ? "app_thread" : "planning_chat";
       const project = await store.getProjectBySlug(submission.projectSlug);
       if (!project) return { recorded: false, reason: "no_project" };
       return store.transaction(async (tx): Promise<SubmitResult> => {
@@ -499,7 +510,8 @@ export function createPlanSubmissions(options: PlanSubmissionOptions) {
             state: SUBMITTED_STATE,
             ownerRole: "runner",
             title: submission.title,
-            body: { source: "planning_chat" },
+            body: { source },
+            ...(thread ? { id: thread.threadId } : {}),
           });
           created = true;
         }
@@ -516,7 +528,7 @@ export function createPlanSubmissions(options: PlanSubmissionOptions) {
         });
         const direction = decision({
           kind: "product_direction",
-          scope: { source: "planning_chat" },
+          scope: { source },
           textVerbatim: submission.productDirection,
         });
         await tx.insertDecision(direction);
@@ -524,7 +536,7 @@ export function createPlanSubmissions(options: PlanSubmissionOptions) {
         for (const [index, answer] of submission.answers.entries()) {
           const recorded = decision({
             kind: "interview_answer",
-            scope: { source: "planning_chat", index, question: answer.question },
+            scope: { source, index, question: answer.question },
             textVerbatim: answer.answer,
           });
           await tx.insertDecision(recorded);
@@ -547,6 +559,7 @@ export function createPlanSubmissions(options: PlanSubmissionOptions) {
             needsDidi: submission.needsDidi as unknown as Json,
             directionDecisionId: direction.id,
             answerDecisionIds: answerIds,
+            ...(thread ? { planHash: thread.planHash } : {}),
           },
           recordedBy: PLANNING_ACTOR,
           recordedAt: at,

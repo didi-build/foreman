@@ -11,8 +11,8 @@ subprocessors:
     location: To confirm at first hosting
     verified: false
   - name: Anthropic
-    purpose: Model provider for agent runs whose route names it (ADR 0114)
-    data: Each such run's instructions, input and tool results, which can quote the operator's decisions and a project's repository (docs/privacy/data-map.yml)
+    purpose: Model provider for agent runs and for the app's chat, when their route names it (ADR 0114, ADR 0128)
+    data: The chat's conversations with the operator, and each such run's instructions, input and tool results, which can quote the operator's decisions and a project's repository (docs/privacy/data-map.yml)
     location: United States, to confirm
     verified: false
   - name: GitHub
@@ -21,8 +21,13 @@ subprocessors:
     location: United States, to confirm
     verified: false
   - name: DeepInfra
-    purpose: Model provider for agent runs whose route names it (D-421, D-425)
-    data: Each such run's instructions, input and tool results, which can quote the operator's decisions and a project's repository (docs/privacy/data-map.yml)
+    purpose: Model provider for agent runs and for the app's chat, when their route names it (D-421, D-425, ADR 0128)
+    data: The chat's conversations with the operator, and each such run's instructions, input and tool results, which can quote the operator's decisions and a project's repository (docs/privacy/data-map.yml)
+    location: United States, to confirm
+    verified: false
+  - name: Google
+    purpose: Confirms who signs in to Foreman's app (ADR 0126)
+    data: The operator's Google account id, and when and from where the operator signs in (docs/privacy/data-map.yml)
     location: United States, to confirm
     verified: false
 # This file is a starting skeleton, not legal advice. Review it with qualified counsel before relying on it.

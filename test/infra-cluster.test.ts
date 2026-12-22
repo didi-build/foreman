@@ -4,7 +4,9 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { AGENTS_POOL } from "../src/adapters/agent-runtime/kubernetes/manifests.ts";
+import { APP_ROUTES } from "../src/app-server/handler.ts";
 import {
+  APP_SERVER,
   DEFAULT_DATABASE_PORT,
   PLATFORM_POOL,
   RECEIVER,
@@ -252,6 +254,7 @@ describe("receiver tunnel (unit: D-195)", () => {
     expect(rules).toEqual([
       "var.receiver_tunnel.service_url",
       "var.planning_service_url",
+      "var.app.service_url",
       '"http_status:404"',
     ]);
     expect(only(stackCode, /variable\s+"receiver_service_url"/)).toContain(
@@ -304,6 +307,7 @@ describe("receiver tunnel (unit: D-195)", () => {
     expect(paths).toEqual([
       "var.receiver_tunnel.path",
       `"${STATE_API_PUBLIC.tunnelPath}"`,
+      `"${APP_SERVER.tunnelPath}"`,
       "null",
     ]);
     expect(config).toMatch(/var\.planning_service_url == null \? \[\] :/);
@@ -395,6 +399,54 @@ describe("receiver tunnel (unit: D-195)", () => {
     expect(only(stackCode, /variable\s+"publish_receiver_dns"/)).toMatch(
       /default\s*=\s*false/,
     );
+  });
+});
+
+describe("the app on the receiver's host name (unit: ADR 0126, D-584, N-96)", () => {
+  const route = (name: string) =>
+    only(cfCode, new RegExp(`resource\\s+"cloudflare_workers_route"\\s+"${name}"`));
+
+  it("sends everything to the app's Worker except /api, which names no Worker and is made first", () => {
+    expect(route("app")).toMatch(
+      /pattern\s*=\s*"\$\{var\.receiver_tunnel\.hostname\}\/\*"/,
+    );
+    expect(route("app")).toMatch(/script\s*=\s*var\.app\.worker/);
+    expect(route("app")).toMatch(
+      /depends_on\s*=\s*\[cloudflare_workers_route\.app_api\]/,
+    );
+    expect(route("app_api")).toMatch(
+      /pattern\s*=\s*"\$\{var\.receiver_tunnel\.hostname\}\/api\/\*"/,
+    );
+    expect(route("app_api")).not.toMatch(/\bscript\b/);
+  });
+
+  it("uses the app's Service and the Worker that the staging deploy uploads", () => {
+    expect(only(stackCode, /variable\s+"app_service_url"/)).toContain(
+      `default     = "${serviceUrl(APP_SERVER)}"`,
+    );
+    expect(only(stackCode, /variable\s+"app_worker"/)).toContain(
+      'default     = "foreman-app-staging"',
+    );
+    expect(only(cfCode, /variable\s+"app"/)).toMatch(/svc\\\\.cluster\\\\.local/);
+  });
+
+  it("lets the tunnel pass exactly the service's own routes", () => {
+    const path = new RegExp(APP_SERVER.tunnelPath);
+    for (const [, served = ""] of APP_ROUTES.map((name) => name.split(" ")))
+      expect(path.test(served), served).toBe(true);
+    for (const refused of [
+      "/health",
+      "/api/app",
+      "/api/app/",
+      "/api/app/workspace/",
+      "/api/app/workspace/extra",
+      "/api/app/sign-in",
+      "/api/app/sign-in/google/session",
+      "/api/app/health",
+      "/x/api/app/workspace",
+      "/api/plans",
+    ])
+      expect(path.test(refused), refused).toBe(false);
   });
 });
 
@@ -582,9 +634,12 @@ describe("each project's staging name and Workers route (unit: D-345, D-357, O-1
     expect(route).toMatch(/for_each\s*=\s*local\.project_hosts\b/);
     expect(route).toMatch(/zone_id\s*=\s*var\.settings\["zone_id"\]/);
     expect(route).toMatch(/depends_on\s*=\s*\[cloudflare_dns_record\.project\]/);
+    // The two others are the app's, on the receiver's host name (ADR 0126).
     expect(
-      blocks(allInfra, /resource\s+"cloudflare_workers_route"\s+"\w+"/),
-    ).toHaveLength(1);
+      [...allInfra.matchAll(/resource\s+"cloudflare_workers_route"\s+"(\w+)"/g)]
+        .map((m) => m[1])
+        .sort(),
+    ).toEqual(["app", "app_api", "project"]);
 
     expect(planned(["rehearsal", "shop-2"], RECEIVER_HOST)).toEqual({
       records: ["rehearsal.didi.build", "shop-2.didi.build"],
@@ -596,7 +651,7 @@ describe("each project's staging name and Workers route (unit: D-345, D-357, O-1
     expect(planned([], RECEIVER_HOST)).toEqual({ records: [], routes: [] });
   });
 
-  it("skips a project whose host name is the receiver's, so foreman.didi.build gets no second record and no route (D-343)", () => {
+  it("skips a project whose host name is the receiver's, so foreman.didi.build gets no second record and no staging route (D-343)", () => {
     expect(kept, "the kept host is the record's own name").toBe(keyTemplate);
     expect(moduleLocals).toMatch(
       /receiver_hostname\s*=\s*var\.receiver_tunnel == null \? null : lower\(var\.receiver_tunnel\.hostname\)/,

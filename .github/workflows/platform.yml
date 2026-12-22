@@ -426,6 +426,12 @@ jobs:
           STATE_API_WINDMILL_TOKEN: ${{ secrets.STATE_API_WINDMILL_TOKEN }}
           RECEIVER_WINDMILL_TOKEN: ${{ secrets.RECEIVER_WINDMILL_TOKEN }}
           RUN_WATCHER_WINDMILL_TOKEN: ${{ secrets.RUN_WATCHER_WINDMILL_TOKEN }}
+          APP_SERVER_DATABASE_URL: ${{ secrets.APP_SERVER_DATABASE_URL }}
+          APP_SERVER_GOOGLE_CLIENT_ID: ${{ secrets.APP_SERVER_GOOGLE_CLIENT_ID }}
+          APP_SERVER_GOOGLE_CLIENT_SECRET: ${{ secrets.APP_SERVER_GOOGLE_CLIENT_SECRET }}
+          APP_SERVER_GOOGLE_ACCOUNT_ID: ${{ secrets.APP_SERVER_GOOGLE_ACCOUNT_ID }}
+          APP_SERVER_WINDMILL_TOKEN: ${{ secrets.APP_SERVER_WINDMILL_TOKEN }}
+          CHAT_MODEL_KEY: ${{ secrets.CHAT_MODEL_KEY }}
         run: |
           set -euo pipefail
           # The report holds names only; the script's own output, with its masks, stays in the log.

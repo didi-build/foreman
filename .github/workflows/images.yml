@@ -1,6 +1,6 @@
 name: Images
 
-# Builds the nine images first hosting needs from main and pushes them to GitHub Container
+# Builds Foreman's ten images from main and pushes them to GitHub Container
 # Registry as public images, ghcr.io/didi-build/foreman-<name>, tagged with the commit (D-336,
 # O-105, O-124, D-432). The job summary and the artifact `foreman-images` give each image's reference
 # pinned by digest, which a settings pull request copies: the cluster and Windmill pin digests,
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
-      - name: Build and push the nine images
+      - name: Build and push the ten images
         run: |
           set -euo pipefail
           .github/scripts/build-images.sh "$RUNNER_TEMP/images.json" >>"$GITHUB_STEP_SUMMARY"

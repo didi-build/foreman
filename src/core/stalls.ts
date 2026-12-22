@@ -103,6 +103,7 @@ export interface StallWait {
 /** The fixed text for each wait, for the daily check. */
 export const STALL_WAIT_TEXT: Record<StallWaitCode, string> = {
   kill_switch: "the kill switch is on",
+  project_paused: "Didi paused its project",
   dry_run: "dry run is on: the runner plans dispatches and starts none",
   no_role: "its state's owner is not an agent role",
   guard_failed: "a guard on its dispatch move fails",

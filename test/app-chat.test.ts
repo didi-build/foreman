@@ -1,0 +1,662 @@
+// Seam: the chat of Foreman's app over HTTP (ADR 0128), with its store in memory and a stand-in for
+// the model that answers the Messages API. The real model client, loop, rules and instructions run.
+import type Anthropic from "@anthropic-ai/sdk";
+import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { readChatInstructions } from "../src/adapters/contracts-file/chat.ts";
+import { createChatModel } from "../src/app-server/chat-model.ts";
+import { createChat, type Chat } from "../src/app-server/chat.ts";
+import type { GoogleSignIn } from "../src/app-server/google.ts";
+import { createAppHandler, MAX_MESSAGE_CHARS } from "../src/app-server/handler.ts";
+import type { Passkeys } from "../src/app-server/passkeys.ts";
+import type { Sessions } from "../src/app-server/sessions.ts";
+import type { SettingChange } from "../src/core/app-settings.ts";
+import type { AppMessage } from "../src/core/app-chats.ts";
+import {
+  appWorkspace,
+  type AppRecords,
+  type AppWorkspace,
+} from "../src/core/app-workspace.ts";
+import { asked, didi, said } from "../src/core/chat-testing.ts";
+import { chatPlanHash, MAIN_CHAT } from "../src/core/chat.ts";
+import type { Json } from "../src/core/store.ts";
+import { createLogger } from "../src/service-kit/logger.ts";
+import { startService, type RunningService } from "../src/service-kit/server.ts";
+import { createMemoryChatStore, type MemoryChatStore } from "./chat-store-memory.ts";
+
+const ORIGIN = "https://app.example.com";
+const NOW = new Date("2026-12-22T15:00:00Z");
+const MODEL = "maker/model-1";
+const now = () => NOW;
+
+const ROUTING = {
+  policy: {
+    version: "p.1",
+    qaIndependence: "model_id",
+    taskTypes: {
+      chat: {
+        candidates: [{ provider: "deepinfra", model: MODEL, tier: "standard" }],
+        onCapacity: "wait",
+      },
+    },
+  } as Json,
+  catalog: {
+    version: "c.1",
+    models: {
+      [MODEL]: {
+        provider: "deepinfra",
+        family: "test",
+        tiers: ["standard"],
+        pricePerMTok: { standard: { input: 1, cachedInput: 0.1, output: 10 } },
+        maxOutputTokens: 16_000,
+        resold: false,
+        priceSource: "made up",
+        priceReadOn: "2026-12-22",
+      },
+    },
+  } as Json,
+  providers: { deepinfra: { decision: "D-421", covers: "self_hosted" } } as Json,
+  outputNeeds: { chat: 8_000 } as Json,
+};
+
+type Request = Anthropic.MessageCreateParamsNonStreaming;
+/** What the stand-in answers: a form, or an error it throws. */
+type Answer = (request: Request) => Promise<object> | object;
+
+let store: MemoryChatStore;
+let chat: Chat;
+let buildStarts: number;
+let changes: SettingChange[];
+let isWindmillDown: boolean;
+let service: RunningService;
+let requests: Request[];
+let logs: string[];
+let answer: Answer;
+let isProxySet: boolean;
+
+/** The last part of a request, which says who speaks. */
+const turnOf = ({ messages }: Request): string => {
+  const { content } = messages[0]!;
+  const last = typeof content === "string" ? undefined : content.at(-1);
+  return last?.type === "text" ? last.text : "";
+};
+const speaker = (request: Request): string =>
+  /You speak now as (?:the )?(\w+)/.exec(turnOf(request))?.[1] ?? "nobody";
+const conversationOf = ({ messages }: Request): string =>
+  JSON.stringify(messages[0]!.content);
+
+const client = {
+  messages: {
+    async create(request: Request): Promise<Anthropic.Message> {
+      requests.push(structuredClone(request));
+      const input = await answer(request);
+      return {
+        content: [{ type: "tool_use", id: "call-1", name: "answer", input }],
+        stop_reason: "tool_use",
+        usage: { input_tokens: 1000, output_tokens: 100 },
+      } as unknown as Anthropic.Message;
+    },
+  },
+};
+
+async function start(): Promise<void> {
+  const logger = createLogger("app-server", (line) => logs.push(line));
+  const readRecords = async (): Promise<AppRecords> => ({
+    projects: [
+      {
+        id: "p1",
+        slug: "notes",
+        name: "Notes",
+        deployTarget: "cloudflare",
+        objectStorage: false,
+      },
+    ],
+    nodes: [],
+    edges: [],
+    requests: [],
+    runs: [],
+    settings: {},
+    insights: {
+      costs: [],
+      reports: [],
+      latest: { runs: [], moves: [], deliveries: [], scans: [] },
+    },
+    chats: structuredClone([...store.chats.values()]),
+  });
+  chat = createChat({
+    store,
+    askModel: createChatModel({
+      proxyUrl: isProxySet ? "http://proxy.example:8080" : null,
+      readRoutingSettings: () => store.readRoutingSettings(),
+      logger,
+      clientFor: (baseURL) => {
+        expect(baseURL).toBe("http://proxy.example:8080/deepinfra");
+        return client;
+      },
+    }),
+    instructions: readChatInstructions(),
+    readWorkspace: async () => appWorkspace(await readRecords(), NOW).workspace,
+    startBuilds: async () => {
+      buildStarts += 1;
+      if (isWindmillDown) throw new Error("no answer");
+    },
+    now,
+    logger,
+  });
+  service = await startService({
+    name: "app-server",
+    port: 0,
+    logger,
+    handle: createAppHandler({
+      store: {
+        readRecords,
+        changeSetting: async (change) => {
+          changes.push(change);
+          return !JSON.stringify(change).includes("p9");
+        },
+      },
+      sessions: {
+        find: async (token: string | undefined) => (token === "good" ? {} : null),
+      } as unknown as Sessions,
+      google: {} as GoogleSignIn,
+      passkeys: {} as Passkeys,
+      chat,
+      readChat: (id) => store.readChat(id),
+      ownerAccountId: "1",
+      origin: ORIGIN,
+      answerPage: "https://windmill.example.com/answer",
+      now,
+      logger,
+    }),
+  });
+}
+
+beforeEach(async () => {
+  requests = [];
+  logs = [];
+  isProxySet = true;
+  buildStarts = 0;
+  changes = [];
+  isWindmillDown = false;
+  answer = () => ({ text: "Hello." });
+  store = createMemoryChatStore(ROUTING, now);
+  await start();
+});
+afterEach(async () => {
+  chat.stop();
+  await service.stop();
+});
+
+const call = (path: string, init: RequestInit = {}) =>
+  fetch(`http://127.0.0.1:${service.port}/api/app${path}`, {
+    ...init,
+    headers: { authorization: "Bearer good", ...init.headers },
+  });
+const post = (path: string, body: object, init: RequestInit = {}) =>
+  call(path, { ...init, method: "POST", body: JSON.stringify(body) });
+const send = (chatId: string, text: string, id: string = randomUUID()) =>
+  post("/messages", { chatId, id, text });
+const workspace = async () => (await (await call("/workspace")).json()) as AppWorkspace;
+const shown = async (chatId: string): Promise<AppMessage[]> =>
+  (await workspace()).conversations[chatId]?.messages ?? [];
+/** The messages in short: who wrote and what. */
+const inShort = (messages: AppMessage[]): string[] =>
+  messages.map((message) =>
+    message.kind === "didi"
+      ? `didi: ${message.text}`
+      : message.kind === "persona"
+        ? `${message.persona}: ${message.text}`
+        : message.kind === "joined"
+          ? `${message.persona} joined`
+          : `failed: ${message.failure}`,
+  );
+
+/** A promise to settle from outside, to hold the stand-in's answer. */
+function held() {
+  let release = () => {};
+  const until = new Promise<void>((resolve) => (release = resolve));
+  return { until, release };
+}
+
+describe("a message to the main chat", () => {
+  it("is answered from the status list, and costs what its call cost", async () => {
+    store.put("t1", "p1", didi("Search"), said("product", 1, "Which notes?"));
+    answer = () => ({ text: "One thread waits for you.", works: ["t1"] });
+    expect((await send(MAIN_CHAT, "What needs me?")).status).toBe(204);
+    await chat.settled();
+    expect(await shown(MAIN_CHAT)).toMatchObject([
+      { kind: "didi", text: "What needs me?" },
+      { text: "One thread waits for you.", card: { kind: "work", workId: "t1" } },
+    ]);
+    expect(turnOf(requests[0]!)).toContain("needs Didi: Which notes?");
+    expect(store.calls).toMatchObject([
+      {
+        chatId: MAIN_CHAT,
+        persona: "product",
+        route: { provider: "deepinfra", model: MODEL },
+        requests: 1,
+        costUsd: 0.002,
+      },
+    ]);
+  });
+
+  it("opens a thread that starts with Didi's words, and Product goes on there", async () => {
+    answer = (request) =>
+      turnOf(request).includes("<status>")
+        ? {
+            text: "I opened a thread.",
+            openThread: { projectId: "p1", title: "Search", didisMessages: 1 },
+          }
+        : { text: "What should it find?" };
+    await send(MAIN_CHAT, "I want to search my notes");
+    await chat.settled();
+    const { works, conversations } = await workspace();
+    expect(works).toMatchObject([
+      { projectId: "p1", title: "Search", stage: "planning", working: false },
+    ]);
+    const thread = works[0]!.id;
+    expect(conversations[MAIN_CHAT]?.messages.at(-1)).toMatchObject({
+      text: "I opened a thread.",
+      card: { kind: "work", workId: thread },
+    });
+    expect(inShort(conversations[thread]!.messages)).toEqual([
+      "didi: I want to search my notes",
+      "product: What should it find?",
+    ]);
+  });
+});
+
+describe("a thread", () => {
+  const DRAFT = {
+    title: "Search",
+    plan: "Add a box.",
+    productDirection: "Find it fast.",
+    changesUi: false,
+  };
+
+  it("brings the Developer in, and its plan is ready only after that", async () => {
+    store.put("t1", "p1");
+    answer = (request) => {
+      if (speaker(request) === "Developer") return { text: "Simple enough." };
+      const wasHeard = conversationOf(request).includes("Simple enough.");
+      if (wasHeard) return { text: "Build it?", plan: DRAFT, ready: true };
+      // The first try says ready at once, which is refused, and the second asks the Developer.
+      return JSON.stringify(request.messages).includes("could not be used")
+        ? { text: "One moment.", ask: { persona: "developer", reason: "Is it hard?" } }
+        : { text: "Build it?", plan: DRAFT, ready: true };
+    };
+    await send("t1", "I want to search");
+    await chat.settled();
+    expect(inShort(await shown("t1"))).toEqual([
+      "didi: I want to search",
+      "product: One moment.",
+      "developer joined",
+      "developer: Simple enough.",
+      "product: Build it?",
+    ]);
+    expect((await workspace()).works[0]).toMatchObject({
+      stage: "ready",
+      team: ["product", "developer"],
+      plan: { version: 1, plan: "Add a box." },
+      needs: [{ kind: "approval" }],
+      chatCostUsd: 0.008,
+    });
+    expect(store.calls.map(({ requests: sent }) => sent)).toEqual([2, 1, 1]);
+    // Every persona's call starts the same, so the provider's cache serves it.
+    expect(new Set(requests.map(({ system }) => JSON.stringify(system))).size).toBe(1);
+    expect(new Set(requests.map(({ tools }) => JSON.stringify(tools))).size).toBe(1);
+  });
+
+  it("does not wait for another thread", async () => {
+    store.put("slow", "p1");
+    store.put("fast", "p1");
+    const slow = held();
+    answer = async (request) => {
+      if (conversationOf(request).includes("slow one")) await slow.until;
+      return { text: "Done." };
+    };
+    await send("slow", "The slow one");
+    await send("fast", "The fast one");
+    await expect.poll(async () => inShort(await shown("fast"))).toHaveLength(2);
+    expect((await workspace()).conversations.slow).toMatchObject({ typing: "product" });
+    slow.release();
+    await chat.settled();
+    expect(inShort(await shown("slow"))).toHaveLength(2);
+  });
+
+  it("answers what Didi adds while a persona is writing", async () => {
+    store.put("t1", "p1");
+    const first = held();
+    answer = async (request) => {
+      if (conversationOf(request).includes("And on the web")) return { text: "Both." };
+      await first.until;
+      return { text: "On the phone." };
+    };
+    await send("t1", "Search on the phone");
+    await expect.poll(() => requests.length).toBe(1);
+    await send("t1", "And on the web");
+    first.release();
+    await chat.settled();
+    expect(inShort(await shown("t1")).slice(2)).toEqual([
+      "product: On the phone.",
+      "product: Both.",
+    ]);
+  });
+
+  it("is picked up again after a restart, with the persona whose turn it was", async () => {
+    store.put("t1", "p1", didi(), said("product", 1), asked("quality", "product", 1));
+    answer = (request) => ({ text: `I am ${speaker(request)}.` });
+    await chat.resume();
+    await chat.settled();
+    expect(inShort(await shown("t1")).slice(-2)).toEqual([
+      "quality: I am Quality.",
+      "product: I am Product.",
+    ]);
+  });
+});
+
+describe("what a thread knows of its project", () => {
+  it("reads the records before the conversation, and the project's other work after it", async () => {
+    store.records.accepted.push({
+      title: "Tags",
+      plan: "Labels on each note.",
+      productDirection: null,
+      acceptedBy: "didi",
+      at: NOW,
+    });
+    store.put("t1", "p1", didi("Search"));
+    store.put("t2", "p1", didi("Something else"));
+    store.chats.get("t2")!.title = "Sharing";
+    await chat.resume();
+    await chat.settled();
+    const request = requests.find((sent) => conversationOf(sent).includes("Search"))!;
+    const blocks = request.messages[0]!.content as { text: string }[];
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]!.text).toContain("Labels on each note.");
+    expect(blocks[1]!.text).toContain("Search");
+    expect(blocks[2]!.text).toContain("- Sharing: being planned");
+  });
+
+  it("tells the main chat nothing of them", async () => {
+    await send(MAIN_CHAT, "Hello");
+    await chat.settled();
+    expect(conversationOf(requests[0]!)).not.toContain("project_records");
+  });
+});
+
+describe("Build it", () => {
+  const PLAN = {
+    settled: [],
+    draft: {
+      title: "Search",
+      plan: "A box.",
+      productDirection: "Fast.",
+      changesUi: false,
+    },
+    ready: true,
+  };
+  const tap = (over: object = {}) =>
+    post("/works/build", {
+      workId: "t1",
+      version: 2,
+      hash: chatPlanHash(PLAN),
+      ...over,
+    });
+  const work = async () => (await workspace()).works[0];
+
+  beforeEach(() => {
+    store.put("t1", "p1", didi("Search"), said("product", 1, "Build it?"));
+    Object.assign(store.chats.get("t1")!, { plan: PLAN, planVersion: 2 });
+  });
+
+  it("keeps the tap on exactly the plan shown, and tells the runner", async () => {
+    const { plan } = (await work())!;
+    const shownPlan = { version: plan!.version, hash: plan!.hash };
+    expect((await tap(shownPlan)).status).toBe(204);
+    expect(store.chats.get("t1")!.build).toEqual({
+      planVersion: 2,
+      hash: chatPlanHash(PLAN),
+    });
+    expect(buildStarts).toBe(1);
+    expect(await work()).toMatchObject({ stage: "building", needs: [] });
+    // A second tap makes no second build.
+    expect((await tap()).status).toBe(204);
+  });
+
+  it.each([
+    ["an older version", { version: 1 }, 409],
+    ["another plan", { hash: "0".repeat(64) }, 409],
+    ["an unknown thread", { workId: "t9" }, 404],
+    ["no version", { version: null }, 400],
+  ])("starts nothing for %s", async (_what, over, expected) => {
+    expect((await tap(over)).status).toBe(expected);
+    expect(store.chats.get("t1")!.build).toBeNull();
+    expect(buildStarts).toBe(0);
+  });
+
+  it("starts nothing for a plan that is not ready", async () => {
+    const plan = { ...PLAN, ready: false };
+    store.chats.get("t1")!.plan = plan;
+    expect((await tap({ hash: chatPlanHash(plan) })).status).toBe(409);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    expect((await post("/works/build", {}, { headers })).status).toBe(401);
+  });
+
+  it("keeps the tap when Windmill is down", async () => {
+    isWindmillDown = true;
+    expect((await tap()).status).toBe(204);
+    expect((await work())?.stage).toBe("building");
+    expect(logs.join("\n")).toContain("a build waits for the next pass");
+  });
+
+  it("leaves the plan as it is, and lets the team only talk", async () => {
+    await tap();
+    answer = (request) =>
+      JSON.stringify(request.messages).includes("could not be used")
+        ? { text: "That starts as a new idea." }
+        : { text: "Changed.", plan: { ...PLAN.draft, plan: "Two boxes." } };
+    await send("t1", "Make it two boxes");
+    await chat.settled();
+    expect(inShort(await shown("t1")).at(-1)).toBe(
+      "product: That starts as a new idea.",
+    );
+    expect((await work())?.plan?.plan).toBe("A box.");
+  });
+});
+
+describe("the settings", () => {
+  const change = (body: object) => post("/settings", body);
+
+  it("pauses one project, and starts nothing", async () => {
+    const pause = { name: "paused", value: true, projectId: "p1" };
+    expect((await change(pause)).status).toBe(204);
+    expect(changes).toEqual([
+      { key: "paused_projects", value: { projectId: "p1", paused: true } },
+    ]);
+    expect(buildStarts).toBe(0);
+  });
+
+  it("starts the builds that waited once a pause is lifted, also when Windmill is down", async () => {
+    expect((await change({ name: "paused", value: false })).status).toBe(204);
+    await vi.waitFor(() => expect(buildStarts).toBe(1));
+    isWindmillDown = true;
+    const lift = { name: "paused", value: false, projectId: "p1" };
+    expect((await change(lift)).status).toBe(204);
+    await vi.waitFor(() => expect(buildStarts).toBe(2));
+  });
+
+  it("answers for a value it does not take, and for an unknown project", async () => {
+    expect((await change({ name: "dryRun", value: false })).status).toBe(400);
+    expect(changes).toEqual([]);
+    const unknown = { name: "paused", value: true, projectId: "p9" };
+    expect((await change(unknown)).status).toBe(404);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    const pause = { name: "paused", value: true };
+    expect((await post("/settings", pause, { headers })).status).toBe(401);
+    expect(changes).toEqual([]);
+  });
+});
+
+describe("a turn that fails", () => {
+  const status = (code: number) =>
+    APIError.generate(code, { error: { type: "x" } }, "no", new Headers());
+
+  it.each([
+    ["the model cannot be reached", () => new APIConnectionError({}), "unreachable"],
+    ["the provider is busy", () => status(529), "unreachable"],
+    ["the provider refuses the key", () => status(401), "refused"],
+  ])("keeps Didi's message and says so when %s", async (_what, error, failure) => {
+    answer = () => {
+      throw error();
+    };
+    expect((await send(MAIN_CHAT, "Hello?")).status).toBe(204);
+    await chat.settled();
+    expect(inShort(await shown(MAIN_CHAT))).toEqual([
+      "didi: Hello?",
+      `failed: ${failure}`,
+    ]);
+    expect(requests).toHaveLength(1);
+
+    answer = () => ({ text: "Here I am." });
+    const again = { chatId: MAIN_CHAT, id: randomUUID() };
+    expect((await post("/messages/try-again", again)).status).toBe(204);
+    await chat.settled();
+    expect(inShort(await shown(MAIN_CHAT))).toEqual([
+      "didi: Hello?",
+      "product: Here I am.",
+    ]);
+  });
+
+  it("gives up after two answers it cannot use, and counts their cost", async () => {
+    answer = () => ({ text: "Look.", works: ["made-up"] });
+    await send(MAIN_CHAT, "What is running?");
+    await chat.settled();
+    expect(inShort(await shown(MAIN_CHAT)).at(-1)).toBe("failed: unusable");
+    expect(requests).toHaveLength(2);
+    expect(store.calls).toMatchObject([{ requests: 2, costUsd: 0.004 }]);
+  });
+
+  it("says that there is no model before the chat is switched on", async () => {
+    chat.stop();
+    await service.stop();
+    isProxySet = false;
+    await start();
+    await send(MAIN_CHAT, "Hello?");
+    await chat.settled();
+    expect(inShort(await shown(MAIN_CHAT)).at(-1)).toBe("failed: no_model");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("logs no message, neither Didi's nor the model's", async () => {
+    answer = () => ({ text: "A private answer", works: ["a-private-id"] });
+    await send(MAIN_CHAT, "A private question");
+    await chat.settled();
+    expect(logs.join("\n")).toContain("unusable");
+    expect(logs.join("\n")).not.toContain("private");
+  });
+});
+
+describe("the message routes", () => {
+  it("store a message that is sent twice once", async () => {
+    const id = randomUUID();
+    await Promise.all([send(MAIN_CHAT, "Hello", id), send(MAIN_CHAT, "Hello", id)]);
+    await chat.settled();
+    expect(inShort(await shown(MAIN_CHAT))).toEqual(["didi: Hello", "product: Hello."]);
+  });
+
+  it.each([
+    ["no text", { chatId: MAIN_CHAT, id: randomUUID(), text: "  " }, 400],
+    [
+      "too much text",
+      { chatId: MAIN_CHAT, id: randomUUID(), text: "x".repeat(MAX_MESSAGE_CHARS + 1) },
+      400,
+    ],
+    ["no id", { chatId: MAIN_CHAT, text: "Hello" }, 400],
+    ["no such conversation", { chatId: "t9", id: randomUUID(), text: "Hello" }, 404],
+  ])("refuse a message with %s", async (_what, body, expected) => {
+    expect((await post("/messages", body)).status).toBe(expected);
+    expect(await shown(MAIN_CHAT)).toEqual([]);
+  });
+
+  it("take the longest message in any script", async () => {
+    expect((await send(MAIN_CHAT, "語".repeat(MAX_MESSAGE_CHARS))).status).toBe(204);
+  });
+
+  it("need a session, and Foreman's own page in a browser", async () => {
+    const body = { chatId: MAIN_CHAT, id: randomUUID(), text: "Hello" };
+    const signedOut = { headers: { authorization: "Bearer bad" } };
+    expect((await post("/messages", body, signedOut)).status).toBe(401);
+    const other = {
+      headers: {
+        authorization: "",
+        cookie: "__Host-foreman=good",
+        origin: "https://other.example.com",
+      },
+    };
+    expect((await post("/messages", body, other)).status).toBe(403);
+    expect(await shown(MAIN_CHAT)).toEqual([]);
+  });
+
+  it("give older messages page by page", async () => {
+    store.put("t1", "p1", ...Array.from({ length: 130 }, (_, i) => didi(`${i}`)));
+    const { messages } = (await workspace()).conversations.t1!;
+    const page = async (before: string) =>
+      (await (await call(`/messages?chatId=t1&before=${before}`)).json()) as {
+        messages: AppMessage[];
+        hasOlder: boolean;
+      };
+    const second = await page(messages[0]!.id);
+    expect(inShort(second.messages)).toHaveLength(60);
+    expect(inShort(second.messages).at(-1)).toBe("didi: 69");
+    expect(second.hasOlder).toBe(true);
+    const third = await page(second.messages[0]!.id);
+    expect(inShort(third.messages)).toHaveLength(10);
+    expect(third.hasOlder).toBe(false);
+    expect((await call("/messages?chatId=t1&before=none")).status).toBe(404);
+  });
+});
+
+describe("a request that waits for news", () => {
+  const wait = async (tag: string) => {
+    const response = await call("/workspace?wait=1", {
+      headers: { "if-none-match": tag },
+    });
+    return { status: response.status, text: await response.text() };
+  };
+
+  it("answers as soon as a message is there", async () => {
+    const tag = (await call("/workspace")).headers.get("etag") ?? "";
+    const began = Date.now();
+    const waiting = wait(tag);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await send(MAIN_CHAT, "Hello");
+    const { status, text } = await waiting;
+    expect(status).toBe(200);
+    expect(text).toContain("Hello");
+    // Well before it would have looked again by itself.
+    expect(Date.now() - began).toBeLessThan(2_000);
+  });
+
+  it("answers at once when the app is behind, or when it does not wait", async () => {
+    expect((await wait('"old"')).status).toBe(200);
+    const tag = (await call("/workspace")).headers.get("etag") ?? "";
+    const response = await call("/workspace", { headers: { "if-none-match": tag } });
+    expect(response.status).toBe(304);
+  });
+
+  it("ends when the service stops", async () => {
+    const tag = (await call("/workspace")).headers.get("etag") ?? "";
+    const waiting = wait(tag);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    chat.stop();
+    expect((await waiting).status).toBe(304);
+  });
+});

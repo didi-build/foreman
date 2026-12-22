@@ -11,7 +11,7 @@
 //   artifact `foreman-images` (`GET /repos/{repo}/actions/runs/{id}/artifacts?name=...`, the newest
 //   unexpired one, downloaded as GitHub's zip, ../screenshots/github-artifacts.ts), and in it
 //   `images.json`, whose `commit` must be the run's head commit and whose
-//   `settingsFile.platform.images` must be exactly the four images pinned by digest. The artifact
+//   `settingsFile.platform.images` must be exactly the five images pinned by digest. The artifact
 //   is kept 30 days (.github/workflows/images.yml); an expired one throws.
 // - `latestApplied`: `GET /repos/{repo}/actions/workflows/platform.yml/runs?branch=main&status=
 //   completed&per_page=20`, newest first, then each run's jobs (`GET /repos/{repo}/actions/runs/
@@ -163,7 +163,7 @@ export function leftClusterMatching(body: unknown): boolean {
   );
 }
 
-/** The four platform images in `images.json`, checked against the run's commit. */
+/** The five platform images in `images.json`, checked against the run's commit. */
 export function imagesOfArtifact(zip: Uint8Array, commitSha: string): PlatformImages {
   let files: Map<string, Uint8Array>;
   try {
