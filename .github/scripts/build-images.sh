@@ -82,7 +82,8 @@ jq -n --arg commit "$COMMIT" --argjson r "$refs" '{
     stateApi: $r["foreman-state-api"],
     receiver: $r["foreman-github-receiver"],
     egressProxy: $r["foreman-egress-proxy"],
-    runWatcher: $r["foreman-run-watcher"]
+    runWatcher: $r["foreman-run-watcher"],
+    appServer: $r["foreman-app-server"]
   } } },
   windmill: {
     agent_images: { opencode: $r["foreman-agent-opencode"], "claude-api": $r["foreman-agent-claude-api"] },

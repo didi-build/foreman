@@ -35,6 +35,7 @@ const images = (digit: string): PlatformImages => ({
   receiver: `ghcr.io/didi-build/foreman-github-receiver@sha256:${digit.repeat(64)}`,
   egressProxy: `ghcr.io/didi-build/foreman-egress-proxy@sha256:${digit.repeat(64)}`,
   runWatcher: `ghcr.io/didi-build/foreman-run-watcher@sha256:${digit.repeat(64)}`,
+  appServer: `ghcr.io/didi-build/foreman-app-server@sha256:${digit.repeat(64)}`,
 });
 
 const encode = (body: unknown) =>
@@ -118,7 +119,7 @@ const artifactAnswer = (id: number, expired = false) =>
   });
 
 describe("Foreman's newest build on GitHub (unit with fakes, O-166)", () => {
-  it("reads the newest successful Images run on main, its foreman-images artifact and the four platform images, with one actions read token", async () => {
+  it("reads the newest successful Images run on main, its foreman-images artifact and the five platform images, with one actions read token", async () => {
     const f = fakes({
       [PATHS.imagesRuns]: ok({ workflow_runs: [run(31, IMAGES.path, BUILT)] }),
       [PATHS.artifacts(31)]: artifactAnswer(77),
@@ -191,7 +192,7 @@ describe("Foreman's newest build on GitHub (unit with fakes, O-166)", () => {
     );
   });
 
-  it("reads exactly the four platform images of the artifact, nothing else", () => {
+  it("reads exactly the five platform images of the artifact, nothing else", () => {
     const zip = (data: string) => storedZip([{ name: IMAGES.entry, data }]);
     expect(imagesOfArtifact(zip(imagesJson(BUILT)), BUILT)).toEqual(images("a"));
     const extra = { ...images("a"), extra: images("a").stateApi };
@@ -206,6 +207,7 @@ describe("Foreman's newest build on GitHub (unit with fakes, O-166)", () => {
       "receiver",
       "egressProxy",
       "runWatcher",
+      "appServer",
     ]);
   });
 });

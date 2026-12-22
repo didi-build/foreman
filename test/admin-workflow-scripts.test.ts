@@ -601,6 +601,11 @@ describe.skipIf(process.platform === "win32")(
         STATE_API_WINDMILL_TOKEN: "test-only-windmill-plan-approval-0001",
         RECEIVER_WINDMILL_TOKEN: "test-only-windmill-receiver-0001",
         RUN_WATCHER_WINDMILL_TOKEN: "test-only-windmill-watcher-0001",
+        APP_SERVER_DATABASE_URL:
+          "postgresql://test-only-app:pw0003@db.example.com:5432/postgres",
+        APP_SERVER_GOOGLE_CLIENT_ID: "test-only-google-client-0001",
+        APP_SERVER_GOOGLE_CLIENT_SECRET: "test-only-google-secret-0001",
+        APP_SERVER_GOOGLE_ACCOUNT_ID: "test-only-google-account-0001",
       };
       const TUNNEL = "test-only-tunnel-token-0001";
       const planningHash = createHash("sha256")
@@ -661,6 +666,10 @@ describe.skipIf(process.platform === "win32")(
           "state-api-windmill-plan-approval-token": VALUES.STATE_API_WINDMILL_TOKEN,
           "github-receiver-windmill-token": VALUES.RECEIVER_WINDMILL_TOKEN,
           "run-watcher-windmill-token": VALUES.RUN_WATCHER_WINDMILL_TOKEN,
+          "app-server-database": VALUES.APP_SERVER_DATABASE_URL,
+          "app-server-google-client-id": VALUES.APP_SERVER_GOOGLE_CLIENT_ID,
+          "app-server-google-client-secret": VALUES.APP_SERVER_GOOGLE_CLIENT_SECRET,
+          "app-server-google-account-id": VALUES.APP_SERVER_GOOGLE_ACCOUNT_ID,
         });
         // The masks go to the log, never to the report.
         expect(result.stdout).toContain(`::add-mask::${TUNNEL}`);
@@ -672,7 +681,7 @@ describe.skipIf(process.platform === "win32")(
         const box = sandbox();
         const result = secretsRun(box);
         const applies = box.calls().filter((c) => c.args[0] === "apply");
-        expect(applies).toHaveLength(8);
+        expect(applies).toHaveLength(12);
         for (const call of applies) {
           expect(call.args).toContain("--server-side");
           expect(JSON.parse(call.stdin ?? "{}").metadata.namespace).toBe(
@@ -684,13 +693,14 @@ describe.skipIf(process.platform === "win32")(
           .filter((c) => c.args[0] === "rollout" && c.args[1] === "restart")
           .map((c) => c.args[2]);
         expect(restarts).toEqual([
+          "deployment/app-server",
           "deployment/cloudflared",
           "deployment/github-receiver",
           "deployment/run-watcher",
           "deployment/state-api",
         ]);
         expect(result.report).toContain(
-          "Restarted: `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
+          "Restarted: `app-server`, `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
         );
       });
 
@@ -3408,6 +3418,7 @@ describe.skipIf(process.platform === "win32")(
               receiver: digestOf("foreman-github-receiver"),
               egressProxy: digestOf("foreman-egress-proxy"),
               runWatcher: digestOf("foreman-run-watcher"),
+              appServer: digestOf("foreman-app-server"),
             },
           },
         });
