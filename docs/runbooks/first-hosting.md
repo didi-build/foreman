@@ -895,16 +895,22 @@ Do the parts in this order. The names of Google's buttons come from search resul
 1. Approve the Platform apply that adds `app-server` and `google-proxy`. Until the next step, `app-server` waits for its Secrets.
 2. Put the first three values below into the `platform` environment, then run the cluster Secrets job (step 10). It restarts `app-server` and says when it is ready.
 
-**Part 4. Your Google account id**
+**Part 4. Open the address**
 
-Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Once the app's address is open, sign in once: the service refuses you and shows your account id. Store that number, run the Secrets job again, and sign in.
+1. Approve the Infra apply that adds two Workers routes, `foreman.didi.build/api/*` with no Worker and `foreman.didi.build/*` to `foreman-app-staging`, and changes the tunnel's rules. Its summary lists all three.
+2. Open <https://foreman.didi.build/>. It shows the app.
+3. Check that GitHub still gets through: in the runner App's settings, open Recent deliveries and redeliver the latest one. It answers 2xx. If it does not, tell the coordinator; removing the route `foreman.didi.build/*` in Cloudflare puts the address back as it was.
+
+**Part 5. Your Google account id**
+
+Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Then sign in once: the service refuses you and shows your account id. Store that number, run the Secrets job again, and sign in.
 
 | Environment secret (`platform`)   | Value                                                            |
 | --------------------------------- | ---------------------------------------------------------------- |
 | `APP_SERVER_GOOGLE_CLIENT_ID`     | The client id from part 1                                        |
 | `APP_SERVER_GOOGLE_CLIENT_SECRET` | The client secret from part 1                                    |
 | `APP_SERVER_DATABASE_URL`         | Step 10's connection string, with `foreman_app` and its password |
-| `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 4)                  |
+| `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 5)                  |
 
 ## Verification
 

@@ -147,6 +147,9 @@ export const APP_SERVER = {
   name: "app-server",
   port: SERVICE_PORT,
   podLabels: { app: "app-server" },
+  /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
+  tunnelPath:
+    "^/api/app/(session|workspace|sign-out|sign-in/(google(/callback)?|android(/session)?))$",
 } as const;
 
 /**

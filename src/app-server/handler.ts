@@ -17,9 +17,23 @@ import { challengeOf, createAppCodes, isChallenge } from "./app-codes.ts";
 import { GoogleSignInError, type GoogleSignIn } from "./google.ts";
 import { randomToken, SESSION_MAX_MS, type Sessions } from "./sessions.ts";
 
-export const APP_API = "/api/app";
-export const GOOGLE_CALLBACK_PATH = `${APP_API}/sign-in/google/callback`;
-const ANDROID_SESSION = `POST ${APP_API}/sign-in/android/session`;
+export const GOOGLE_CALLBACK_PATH = "/api/app/sign-in/google/callback";
+const ANDROID_SESSION = "POST /api/app/sign-in/android/session";
+
+/** Every route. The tunnel lets exactly these paths through (infra/kubernetes/platform.ts). */
+export const APP_ROUTES = [
+  "GET /api/app/session",
+  "GET /api/app/sign-in/google",
+  "GET /api/app/sign-in/android",
+  `GET ${GOOGLE_CALLBACK_PATH}`,
+  ANDROID_SESSION,
+  "POST /api/app/sign-out",
+  "GET /api/app/workspace",
+] as const;
+type AppRoute = (typeof APP_ROUTES)[number];
+
+const isRoute = (name: string): name is AppRoute =>
+  (APP_ROUTES as readonly string[]).includes(name);
 
 const SESSION_COOKIE = "__Host-foreman";
 /**
@@ -309,20 +323,19 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
       else sendJson(response, 401, { error: "not signed in" });
     };
 
-  const routes = new Map<string, Route>([
-    [`GET ${APP_API}/session`, session],
-    [`GET ${APP_API}/sign-in/google`, limited(startSignIn)],
-    [`GET ${APP_API}/sign-in/android`, limited(startAndroidSignIn)],
-    [`GET ${GOOGLE_CALLBACK_PATH}`, limited(finishSignIn)],
-    [ANDROID_SESSION, limited(startAndroidSession)],
-    [`POST ${APP_API}/sign-out`, signedIn(signOut)],
-    [`GET ${APP_API}/workspace`, signedIn(workspace)],
-  ]);
+  const routes: Record<AppRoute, Route> = {
+    "GET /api/app/session": session,
+    "GET /api/app/sign-in/google": limited(startSignIn),
+    "GET /api/app/sign-in/android": limited(startAndroidSignIn),
+    "GET /api/app/sign-in/google/callback": limited(finishSignIn),
+    "POST /api/app/sign-in/android/session": limited(startAndroidSession),
+    "POST /api/app/sign-out": signedIn(signOut),
+    "GET /api/app/workspace": signedIn(workspace),
+  };
 
   return async (request, response) => {
     const name = `${request.method} ${pathOnly(request.url)}`;
-    const route = routes.get(name);
-    if (route === undefined) return false;
+    if (!isRoute(name)) return false;
     response.setHeader("cache-control", "no-store");
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "no-referrer");
@@ -333,7 +346,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
       sendJson(response, 403, { error: "wrong origin" });
       return true;
     }
-    await route(request, response);
+    await routes[name](request, response);
     return true;
   };
 }

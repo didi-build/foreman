@@ -97,3 +97,15 @@ variable "planning_service_url" {
   type        = string
   default     = "http://state-api-public.foreman-platform.svc.cluster.local:8081"
 }
+
+variable "app_service_url" {
+  description = "The app service's in-cluster Service (ADR 0126). Must match infra/kubernetes/platform.ts (test/infra-cluster.test.ts checks it)."
+  type        = string
+  default     = "http://app-server.foreman-platform.svc.cluster.local:8080"
+}
+
+variable "app_worker" {
+  description = "The Worker that serves Foreman's app: the one the staging deploy uploads for the project foreman-app (D-353, D-584)."
+  type        = string
+  default     = "foreman-app-staging"
+}
