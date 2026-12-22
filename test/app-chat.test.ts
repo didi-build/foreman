@@ -19,7 +19,7 @@ import {
   type AppWorkspace,
 } from "../src/core/app-workspace.ts";
 import { asked, didi, said } from "../src/core/chat-testing.ts";
-import { MAIN_CHAT } from "../src/core/chat.ts";
+import { chatPlanHash, MAIN_CHAT } from "../src/core/chat.ts";
 import type { Json } from "../src/core/store.ts";
 import { createLogger } from "../src/service-kit/logger.ts";
 import { startService, type RunningService } from "../src/service-kit/server.ts";
@@ -66,6 +66,8 @@ type Answer = (request: Request) => Promise<object> | object;
 
 let store: MemoryChatStore;
 let chat: Chat;
+let buildStarts: number;
+let isWindmillDown: boolean;
 let service: RunningService;
 let requests: Request[];
 let logs: string[];
@@ -134,6 +136,10 @@ async function start(): Promise<void> {
     }),
     instructions: readChatInstructions(),
     readWorkspace: async () => appWorkspace(await readRecords(), NOW).workspace,
+    startBuilds: async () => {
+      buildStarts += 1;
+      if (isWindmillDown) throw new Error("no answer");
+    },
     now,
     logger,
   });
@@ -163,6 +169,8 @@ beforeEach(async () => {
   requests = [];
   logs = [];
   isProxySet = true;
+  buildStarts = 0;
+  isWindmillDown = false;
   answer = () => ({ text: "Hello." });
   store = createMemoryChatStore(ROUTING, now);
   await start();
@@ -337,6 +345,89 @@ describe("a thread", () => {
       "quality: I am Quality.",
       "product: I am Product.",
     ]);
+  });
+});
+
+describe("Build it", () => {
+  const PLAN = {
+    settled: [],
+    draft: {
+      title: "Search",
+      plan: "A box.",
+      productDirection: "Fast.",
+      changesUi: false,
+    },
+    ready: true,
+  };
+  const tap = (over: object = {}) =>
+    post("/works/build", {
+      workId: "t1",
+      version: 2,
+      hash: chatPlanHash(PLAN),
+      ...over,
+    });
+  const work = async () => (await workspace()).works[0];
+
+  beforeEach(() => {
+    store.put("t1", "p1", didi("Search"), said("product", 1, "Build it?"));
+    Object.assign(store.chats.get("t1")!, { plan: PLAN, planVersion: 2 });
+  });
+
+  it("keeps the tap on exactly the plan shown, and tells the runner", async () => {
+    const { plan } = (await work())!;
+    const shownPlan = { version: plan!.version, hash: plan!.hash };
+    expect((await tap(shownPlan)).status).toBe(204);
+    expect(store.chats.get("t1")!.build).toEqual({
+      planVersion: 2,
+      hash: chatPlanHash(PLAN),
+    });
+    expect(buildStarts).toBe(1);
+    expect(await work()).toMatchObject({ stage: "building", needs: [] });
+    // A second tap makes no second build.
+    expect((await tap()).status).toBe(204);
+  });
+
+  it.each([
+    ["an older version", { version: 1 }, 409],
+    ["another plan", { hash: "0".repeat(64) }, 409],
+    ["an unknown thread", { workId: "t9" }, 404],
+    ["no version", { version: null }, 400],
+  ])("starts nothing for %s", async (_what, over, expected) => {
+    expect((await tap(over)).status).toBe(expected);
+    expect(store.chats.get("t1")!.build).toBeNull();
+    expect(buildStarts).toBe(0);
+  });
+
+  it("starts nothing for a plan that is not ready", async () => {
+    const plan = { ...PLAN, ready: false };
+    store.chats.get("t1")!.plan = plan;
+    expect((await tap({ hash: chatPlanHash(plan) })).status).toBe(409);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    expect((await post("/works/build", {}, { headers })).status).toBe(401);
+  });
+
+  it("keeps the tap when Windmill is down", async () => {
+    isWindmillDown = true;
+    expect((await tap()).status).toBe(204);
+    expect((await work())?.stage).toBe("building");
+    expect(logs.join("\n")).toContain("a build waits for the next pass");
+  });
+
+  it("leaves the plan as it is, and lets the team only talk", async () => {
+    await tap();
+    answer = (request) =>
+      JSON.stringify(request.messages).includes("could not be used")
+        ? { text: "That starts as a new idea." }
+        : { text: "Changed.", plan: { ...PLAN.draft, plan: "Two boxes." } };
+    await send("t1", "Make it two boxes");
+    await chat.settled();
+    expect(inShort(await shown("t1")).at(-1)).toBe(
+      "product: That starts as a new idea.",
+    );
+    expect((await work())?.plan?.plan).toBe("A box.");
   });
 });
 

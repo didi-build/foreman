@@ -736,7 +736,7 @@ describe("the run watcher (unit: D-330, O-102)", () => {
     }
   });
 
-  it("is the Windmill proxy's third caller, and no other pod is (D-328)", () => {
+  it("is one of the Windmill proxy's four callers, and no other pod is (D-328, D-598)", () => {
     expect(ingressPorts(WINDMILL_PROXY.name, platformPod(RUN_WATCHER.name))).toEqual([
       WINDMILL_PROXY.port,
     ]);
@@ -745,7 +745,12 @@ describe("the run watcher (unit: D-330, O-102)", () => {
       .filter(
         (name) => ingressPorts(WINDMILL_PROXY.name, platformPod(name)).length > 0,
       );
-    expect(callers).toEqual([STATE_API.name, RECEIVER.name, RUN_WATCHER.name]);
+    expect(callers).toEqual([
+      STATE_API.name,
+      RECEIVER.name,
+      RUN_WATCHER.name,
+      APP_SERVER.name,
+    ]);
   });
 
   it("watches exactly the rendered projects' agent namespaces, read by its own settings reader", () => {
@@ -1129,10 +1134,11 @@ describe("the app's service and its proxies (unit: ADR 0126, D-580, D-581, ADR 0
       expect(ingressPorts(APP_SERVER.name, pod)).toEqual([]);
   });
 
-  it("reaches DNS, the database and its two proxies, and nothing else", () => {
+  it("reaches DNS, the database, the Windmill proxy and its own two proxies, and nothing else", () => {
     expect(egressOf(APP_SERVER.name)).toEqual([
       { ports: [53, 53], to: ["cluster-dns"] },
       { ports: [DEFAULT_DATABASE_PORT], to: ["public"] },
+      { ports: [WINDMILL_PROXY.port], to: [WINDMILL_PROXY.name] },
       { ports: [GOOGLE_PROXY.port], to: [GOOGLE_PROXY.name] },
       { ports: [CHAT_PROXY.port], to: [CHAT_PROXY.name] },
     ]);
@@ -1209,6 +1215,9 @@ describe("the app's service and its proxies (unit: ADR 0126, D-580, D-581, ADR 0
       ownerAccountId: "not-set",
     });
     expect(plainEnvOf(APP_SERVER.name).HTTPS_PROXY).toBe(serviceUrl(GOOGLE_PROXY));
+    // Without its token no build is started, and the service still runs.
+    expect(config.windmillToken).toBeNull();
+    expect(windmillTargetOf(config).proxy.origin).toBe(serviceUrl(WINDMILL_PROXY));
   });
 
   it.each(["https://app.example.com", "App.example.com", "app"])(

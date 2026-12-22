@@ -56,12 +56,14 @@ import type {
   Volume,
   VolumeMount,
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
+import { APP_WINDMILL_TOKEN_PATH } from "../../src/adapters/windmill/app-flows.ts";
 import { CHAT_PROVIDERS, chatKeyPath } from "../../src/app-server/chat-model.ts";
 import { GOOGLE_KEYS_URL, GOOGLE_TOKEN_URL } from "../../src/app-server/google.ts";
 import {
   ANDROID_CERTIFICATE_ENV,
   APP_ORIGIN_ENV,
   MODEL_PROXY_ENV,
+  WINDMILL_PROXY_ENV,
   CERTIFICATE_SHA256,
   GOOGLE_ACCOUNT_ID_PATH,
   GOOGLE_CLIENT_ID_PATH,
@@ -153,7 +155,7 @@ export const APP_SERVER = {
   podLabels: { app: "app-server" },
   /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
   tunnelPath:
-    "^/api/app/(session|workspace|messages(/try-again)?|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
+    "^/api/app/(session|workspace|messages(/try-again)?|works/build|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
 } as const;
 
 /**
@@ -252,6 +254,11 @@ export const PLATFORM_SECRETS = {
    * everyone and shows Didi the id to store.
    */
   appServerGoogleAccountId: { name: "app-server-google-account-id", key: "value" },
+  /**
+   * The app service's Windmill token that can start only the build flow (ADR 0129). Optional:
+   * without it the reconcile pass starts the build.
+   */
+  appServerWindmillToken: { name: "app-server-windmill-token", key: "token" },
   /** The key of the chat's model (ADR 0128). Until it is there, `chat-proxy` waits for it. */
   chatModelKey: { name: "chat-proxy-model-key", key: "value" },
 } as const;
@@ -592,7 +599,7 @@ export function platformObjects(
       ],
       [dns, database, windmillProxy],
     ),
-    // The Windmill proxy: only the state API, the receiver and the run watcher call it; it
+    // The Windmill proxy: only the state API, the receiver, the run watcher and the app's service call it; it
     // reaches DNS and 443 on public addresses, and its allow-list holds the calls to Windmill's
     // host (D-284, D-328, D-330).
     policy(
@@ -604,6 +611,7 @@ export function platformObjects(
             samePods(STATE_API.podLabels),
             samePods(RECEIVER.podLabels),
             samePods(RUN_WATCHER.podLabels),
+            samePods(APP_SERVER.podLabels),
           ],
           ports: [{ protocol: "TCP", port: WINDMILL_PROXY.port }],
         },
@@ -624,6 +632,7 @@ export function platformObjects(
       [
         dns,
         database,
+        windmillProxy,
         {
           to: [samePods(GOOGLE_PROXY.podLabels)],
           ports: [{ protocol: "TCP", port: GOOGLE_PROXY.port }],
@@ -871,9 +880,19 @@ export function platformObjects(
         secretEnv("DATABASE_URL", PLATFORM_SECRETS.appServerDatabase),
         { name: APP_ORIGIN_ENV, value: `https://${settings.app.host}` },
         { name: ANDROID_CERTIFICATE_ENV, value: settings.app.androidCertificate ?? "" },
-        // Only to link to the Answer a request form. This pod cannot reach Windmill.
+        // To start a build, and to link to the Answer a request form.
         { name: WINDMILL_ENV.host, value: settings.windmill.host },
         { name: WINDMILL_ENV.workspace, value: settings.windmill.workspace },
+        { name: WINDMILL_PROXY_ENV, value: serviceUrl(WINDMILL_PROXY) },
+        {
+          name: secretEnvName(APP_WINDMILL_TOKEN_PATH),
+          valueFrom: {
+            secretKeyRef: {
+              ...PLATFORM_SECRETS.appServerWindmillToken,
+              optional: true,
+            },
+          },
+        },
         { name: "HTTPS_PROXY", value: serviceUrl(GOOGLE_PROXY) },
         { name: MODEL_PROXY_ENV, value: serviceUrl(CHAT_PROXY) },
         secretEnv(

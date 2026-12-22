@@ -53,6 +53,7 @@ export const APP_ROUTES = [
   "GET /api/app/messages",
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
+  "POST /api/app/works/build",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
 
@@ -103,7 +104,7 @@ export interface AppHandlerOptions {
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
-  chat: Pick<Chat, "say" | "tryAgain" | "changed">;
+  chat: Pick<Chat, "say" | "tryAgain" | "build" | "changed">;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
   /** The one Google account that may sign in. */
@@ -450,6 +451,23 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const tryAgain: Route = (request, response) =>
     addToChat(request, response, (chatId, id) => chat.tryAgain(chatId, id));
 
+  /** "Build it": approves exactly the plan the app shows (ADR 0129). */
+  const buildWork: Route = async (request, response) => {
+    const { workId, version, hash } = await readFields(request);
+    if (
+      typeof workId !== "string" ||
+      !Number.isInteger(version) ||
+      typeof hash !== "string"
+    ) {
+      sendJson(response, 400, { error: "not a plan" });
+      return;
+    }
+    const tap = await chat.build(workId, version as number, hash);
+    if (tap === "unknown") sendJson(response, 404, { error: "no such work" });
+    else if (tap === "stale") sendJson(response, 409, { error: "the plan changed" });
+    else sendNothing(response);
+  };
+
   /** The messages before one the app has, newest page first and oldest message first. */
   const olderMessages: Route = async (request, response) => {
     const query = queryOf(request.url);
@@ -489,6 +507,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "GET /api/app/messages": signedIn(olderMessages),
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),
+    "POST /api/app/works/build": signedIn(buildWork),
   };
 
   return async (request, response) => {

@@ -5,11 +5,18 @@
 import { randomUUID } from "node:crypto";
 
 import type { ChatInstructions } from "../adapters/contracts-file/chat.ts";
-import type { ChatStore, ChatTurn } from "../adapters/store-postgres/chat-store.ts";
+import type {
+  BuildTap,
+  ChatStore,
+  ChatTurn,
+} from "../adapters/store-postgres/chat-store.ts";
+import { startErrorFields } from "../adapters/windmill/client.ts";
 import type { ChatRecord } from "../core/app-chats.ts";
 import type { AppWorkspace } from "../core/app-workspace.ts";
 import {
+  BUILT_FORM,
   MAIN_FORM,
+  readBuiltForm,
   readMainForm,
   readThreadForm,
   THREAD_FORM,
@@ -42,6 +49,8 @@ export interface ChatOptions {
   instructions: ChatInstructions;
   /** What the app shows now, which is what the main chat may know of the projects. */
   readWorkspace(): Promise<AppWorkspace>;
+  /** Tells the runner that a tap on "Build it" waits. */
+  startBuilds(): Promise<void>;
   now: () => Date;
   logger: Logger;
 }
@@ -51,6 +60,8 @@ export interface Chat {
   resume(): Promise<void>;
   say(chatId: string, id: string, text: string): Promise<boolean>;
   tryAgain(chatId: string, id: string): Promise<boolean>;
+  /** Keeps Didi's tap on "Build it", then tells the runner. */
+  build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
   /** Ends when a conversation changed, after `ms`, or when `signal` is given up. */
   changed(ms: number, signal: AbortSignal): Promise<void>;
   /** Ends when no conversation is being worked. */
@@ -63,7 +74,8 @@ type Question = Omit<ChatQuestion, "chatId" | "speaker" | "problemOf"> & {
 };
 
 export function createChat(options: ChatOptions): Chat {
-  const { store, askModel, instructions, readWorkspace, now, logger } = options;
+  const { store, askModel, instructions, readWorkspace, startBuilds, now, logger } =
+    options;
   const working = new Map<string, Promise<void>>();
   /** Conversations with something new since their worker last looked. */
   const stirred = new Set<string>();
@@ -94,7 +106,9 @@ export function createChat(options: ChatOptions): Chat {
           }),
       };
     }
-    const { events, plan, title, projectId } = chat;
+    const { events, plan, title, projectId, build } = chat;
+    const isBuilt = build !== null;
+    const read = isBuilt ? readBuiltForm : readThreadForm;
     const conversation = chatTranscript(events);
     if (conversation.length > MAX_THREAD_CHARS) return { failure: "too_long" };
     const { projects } = await readWorkspace();
@@ -103,9 +117,9 @@ export function createChat(options: ChatOptions): Chat {
     return {
       instructions: instructions.thread,
       conversation,
-      turn: threadTurn({ project, title, plan, team: chatTeam(events), turn }),
-      form: THREAD_FORM,
-      read: (answer) => readThreadForm(answer, { events, plan, turn }),
+      turn: threadTurn({ project, title, plan, team: chatTeam(events), turn, isBuilt }),
+      form: isBuilt ? BUILT_FORM : THREAD_FORM,
+      read: (answer) => read(answer, { events, plan, turn }),
     };
   }
 
@@ -217,6 +231,21 @@ export function createChat(options: ChatOptions): Chat {
     },
     say: (chatId, id, text) => add(chatId, { kind: "didi", id, text }),
     tryAgain: (chatId, id) => add(chatId, { kind: "retry", id }),
+    async build(chatId, planVersion, hash) {
+      const tap = await store.addBuild(chatId, { planVersion, hash }, now());
+      if (tap === "added") announce();
+      // Also after a repeat, since Didi may tap again because nothing started.
+      if (tap === "added" || tap === "repeated")
+        await startBuilds().then(
+          () => logger.info("build started", { chatId }),
+          (error: unknown) =>
+            logger.warn("a build waits for the next pass", {
+              chatId,
+              ...startErrorFields(error),
+            }),
+        );
+      return tap;
+    },
     changed: (ms, signal) =>
       new Promise((resolve) => {
         const done = () => {

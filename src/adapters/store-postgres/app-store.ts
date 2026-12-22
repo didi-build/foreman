@@ -26,7 +26,7 @@ import {
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
 import type { Json } from "../../core/store.ts";
-import { readChats } from "./chat-store.ts";
+import { MAX_THREADS, readChats } from "./chat-store.ts";
 
 /** The newest pieces of work the app shows. */
 const MAX_IDEAS = 300;
@@ -156,8 +156,12 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
   // An idea, or an item that no idea was split into and that reworks no other item.
   const nodes = await rows<NodeRow>(
     `with ideas as (
-       select id from factory.nodes where type = 'idea' and state not in ('rejected', 'parked')
-       order by created_at desc, id limit $1
+       (select id from factory.nodes where type = 'idea' and state not in ('rejected', 'parked')
+        order by created_at desc, id limit $1)
+       union
+       -- What became of each thread shown, even when its idea is old or was cancelled.
+       select n.id from factory.nodes n join factory.chat_builds b on b.chat_id = n.id::text
+       where b.chat_id in (select id from factory.chats order by created_at desc, id limit $3)
      ), related as (
        select id from ideas
        union
@@ -174,7 +178,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
      select id, project_id as "projectId", type, track, state, title, created_at as "createdAt"
      from factory.nodes where id in (select id from wanted)
      order by created_at desc, id limit $2`,
-    [MAX_IDEAS, MAX_ITEMS],
+    [MAX_IDEAS, MAX_ITEMS, MAX_THREADS + 1],
   );
   const ids = nodes.map(({ id }) => id);
   const edges = await rows<AppEdge>(

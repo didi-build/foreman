@@ -50,6 +50,8 @@ import type {
 } from "../../src/core/cluster-release.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
+import type { ChatRecord } from "../../src/core/app-chats.ts";
+import { SUBMITTABLE_STATES } from "../../src/core/plans.ts";
 import type { ReconcileDeps } from "../../src/core/reconcile.ts";
 import type { StagingChecker } from "../../src/core/staging.ts";
 import { createReconcileFixture, HEAD } from "../reconcile-fixture.ts";
@@ -271,6 +273,8 @@ export function flowDepsFor(
   const bootstrap = createFakeBootstrap();
   const addOnlyApplies = createFakeAddOnlyApplies();
   const modelEval = createFakeModelEval();
+  /** The app's threads whose plan Didi tapped "Build it" on (ADR 0129). */
+  const threads: ChatRecord[] = [];
   const tasksFor: RunToStart[] = [];
   const tokens: string[] = [];
   let executions: number | null = 120;
@@ -296,6 +300,17 @@ export function flowDepsFor(
     bootstrapRuns: bootstrap,
     addOnlyApplies,
     modelEval,
+    threadBuilds: {
+      async waiting() {
+        const states = await Promise.all(
+          threads.map(async ({ id }) => (await base.store.getNode(id))?.state),
+        );
+        return threads.filter((_, index) => {
+          const state = states[index];
+          return state === undefined || SUBMITTABLE_STATES.includes(state);
+        });
+      },
+    },
     // The task is what the fake runtime gets: the run's id, model and provider, and its token.
     tasks: {
       async taskFor(start) {
@@ -341,6 +356,7 @@ export function flowDepsFor(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    threads,
     tasksFor,
     tokens,
     setExecutions: (count: number | null) => {
@@ -375,6 +391,7 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    threads,
     tasksFor,
     tokens,
     setExecutions,
@@ -416,6 +433,7 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    threads,
     tasksFor,
     tokens,
     setExecutions,

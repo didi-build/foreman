@@ -11,6 +11,7 @@ import {
   appConversation,
   isThread,
   threadWork,
+  withThread,
   type AppConversation,
   type ChatRecord,
 } from "./app-chats.ts";
@@ -412,8 +413,13 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
     });
   }
 
-  for (const chat of records.chats.filter(isThread))
-    dated.push({ createdAt: chat.createdAt, id: chat.id, work: threadWork(chat) });
+  for (const chat of records.chats.filter(isThread)) {
+    const built = dated.find(({ id }) => id === chat.id);
+    if (built !== undefined) built.work = withThread(built.work, chat);
+    // An idea that is known and not shown was cancelled, and its thread goes with it.
+    else if (!members.has(chat.id))
+      dated.push({ createdAt: chat.createdAt, id: chat.id, work: threadWork(chat) });
+  }
 
   const docsHosts = settings.trusted_docs_hosts;
   return {

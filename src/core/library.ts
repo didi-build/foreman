@@ -124,7 +124,9 @@ export type NewNode = Pick<
   Node,
   "projectId" | "type" | "track" | "state" | "ownerRole" | "title"
 > &
-  Partial<Pick<Node, "substate" | "body" | "hold" | "agentReady" | "blockedReason">>;
+  Partial<
+    Pick<Node, "id" | "substate" | "body" | "hold" | "agentReady" | "blockedReason">
+  >;
 
 export type NewGateRequest = Pick<
   GateRequest,

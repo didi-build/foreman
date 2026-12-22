@@ -20,6 +20,7 @@ import { createEgressProxy } from "../../egress-proxy/proxy.ts";
 import { ConfigError, readConfig } from "../../service-kit/config.ts";
 import { createLogger } from "../../service-kit/logger.ts";
 import { startService, type RunningService } from "../../service-kit/server.ts";
+import { BUILD_FROM_CHAT_FLOW_PATH, windmillBuildStart } from "./app-flows.ts";
 import {
   NotBuiltError,
   RUN_BY_PATH_ENDPOINT,
@@ -305,6 +306,17 @@ describe("the Windmill start client through the shared proxy (integration: local
     expect(connected).toEqual([`${WINDMILL_ADDRESS}:443`]);
   });
 
+  it("the app service's port starts only the build flow, with no input (D-598)", async () => {
+    await windmillBuildStart(TOKEN, target(), { ca: cert })();
+    expect(seen.map((s) => [s.path, s.authorization, s.body])).toEqual([
+      [
+        `/api/w/${WORKSPACE}/jobs/run/p/${BUILD_FROM_CHAT_FLOW_PATH}`,
+        `Bearer ${TOKEN}`,
+        {},
+      ],
+    ]);
+  });
+
   it("a refused start names the start step and Windmill's status, never the token or the answer", async () => {
     const error = await failure(
       windmillScripts({
@@ -397,6 +409,9 @@ describe("the Windmill start client through the shared proxy (integration: local
         pullRequests: [7],
         headSha: null,
       }),
+    ).rejects.toBeInstanceOf(NotBuiltError);
+    await expect(
+      windmillBuildStart(null, target(), { ca: cert })(),
     ).rejects.toBeInstanceOf(NotBuiltError);
     expect(seen).toEqual([]);
     expect(connected).toEqual([]);
@@ -501,5 +516,9 @@ describe("the Windmill start's settings and endpoint (unit, O-101)", () => {
     expect(RUN_WATCHER_FLOW_PATHS.map(runScope)).toEqual([
       "jobs:run:scripts:f/foreman/record_run_end",
     ]);
+    // The app service's token starts the build flow and nothing else (D-598).
+    expect(runScope(BUILD_FROM_CHAT_FLOW_PATH)).toBe(
+      "jobs:run:scripts:f/foreman/build_from_chat",
+    );
   });
 });

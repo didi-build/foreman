@@ -1,0 +1,166 @@
+// Seam: "Build it" on the runner's side (flow, ADR 0129), on the memory store with both machines'
+// real contracts and guards, and a fake repo map and agent runtime. One tap on a thread's plan
+// becomes an approved plan and a Triage run, once, whichever of the build flow and the reconcile
+// pass takes it. Synthetic data only.
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+
+import { run as buildFlow } from "../../flows/build-from-chat.ts";
+import { run as reconcileFlow } from "../../flows/reconcile.ts";
+import type { ChatRecord } from "../../src/core/app-chats.ts";
+import { chatEvents, didi, said } from "../../src/core/chat-testing.ts";
+import { chatPlanHash } from "../../src/core/chat.ts";
+import { latestSubmission, planApprovalTopic } from "../../src/core/plans.ts";
+import { REPO } from "../reconcile-fixture.ts";
+import { REPO_MAP } from "../triage-fixture.ts";
+import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
+
+const PLAN = {
+  settled: [{ persona: "product" as const, text: "One file" }],
+  draft: {
+    title: "Export settings as a file",
+    plan: "Add an export button to the settings page.",
+    productDirection: "Settings stay on one page.",
+    changesUi: true,
+  },
+  ready: true,
+};
+
+async function tapped(over: Partial<ChatRecord> = {}) {
+  const f = await createFlowFixture();
+  const read = f.clock.now;
+  f.clock.now = () => {
+    f.advanceMinutes(1 / 60);
+    return read();
+  };
+  await f.live();
+  f.repoMaps.put(REPO, REPO_MAP);
+  const id = randomUUID();
+  f.threads.push({
+    id,
+    projectId: f.projectId,
+    title: "Export",
+    createdAt: new Date(0),
+    events: chatEvents(
+      didi("Export my settings"),
+      said("product", 1, "Which format?"),
+      didi("JSON"),
+    ),
+    plan: PLAN,
+    planVersion: 1,
+    costUsd: 0,
+    build: { planVersion: 1, hash: chatPlanHash(PLAN) },
+    ...over,
+  });
+  return { f, id };
+}
+
+const ideas = (f: FlowFixture) =>
+  f.store
+    .listNodes({ projectId: f.projectId })
+    .then((nodes) => nodes.filter(({ type }) => type === "idea"));
+
+describe("a tap on Build it", () => {
+  it("is Didi's approval of that plan: its idea has the thread's id, and Triage starts", async () => {
+    const { f, id } = await tapped();
+    expect(await buildFlow(f.deps)).toEqual({
+      heldBy: null,
+      builds: [{ threadId: id, outcome: "accepted" }],
+    });
+
+    expect(await ideas(f)).toMatchObject([
+      { id, title: PLAN.draft.title, body: { source: "app_thread" } },
+    ]);
+    expect((await latestSubmission(f.store, id))?.payload).toMatchObject({
+      plan: PLAN.draft.plan,
+      planHash: chatPlanHash(PLAN),
+      answers: [
+        { question: "What is the idea?", answer: "Export my settings" },
+        { question: "Which format?", answer: "JSON" },
+      ],
+    });
+    const decisions = await f.store.listDecisionsForNode(id);
+    expect(decisions).toContainEqual(
+      expect.objectContaining({
+        kind: "approval",
+        byActor: "didi",
+        scope: expect.objectContaining({ via: "app", outcome: "approved" }),
+      }),
+    );
+    expect(decisions).toContainEqual(
+      expect.objectContaining({
+        textVerbatim: PLAN.draft.plan,
+        scope: expect.objectContaining({ kind: "plan_accepted", acceptedBy: "didi" }),
+      }),
+    );
+    expect(await f.store.listRuns({ nodeId: id })).toMatchObject([{ bot: "triage" }]);
+  });
+
+  it("makes one idea however often it is taken", async () => {
+    const { f, id } = await tapped();
+    await buildFlow(f.deps);
+    expect((await buildFlow(f.deps)).builds).toEqual([]);
+    expect((await reconcileFlow(f.deps)).threadBuilds).toEqual([]);
+    expect(await ideas(f)).toHaveLength(1);
+    expect(
+      await f.store.listGateRequests(f.projectId, planApprovalTopic(id)),
+    ).toHaveLength(1);
+  });
+
+  it("is taken by the reconcile pass when no flow was started", async () => {
+    const { f, id } = await tapped();
+    expect((await reconcileFlow(f.deps)).threadBuilds).toEqual([
+      { threadId: id, outcome: "accepted" },
+    ]);
+  });
+
+  it.each(["kill_switch", "dry_run"])(
+    "waits while %s holds the runner",
+    async (key) => {
+      const { f } = await tapped();
+      await f.setting(key, true);
+      expect(await buildFlow(f.deps)).toEqual({ heldBy: key, builds: [] });
+      expect(await ideas(f)).toEqual([]);
+      await f.setting(key, false);
+      expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
+    },
+  );
+
+  it("goes on after a run that was cut short once the idea was there", async () => {
+    const { f, id } = await tapped();
+    const { transaction } = f.store;
+    let calls = 0;
+    f.store.transaction = (work) => {
+      calls += 1;
+      if (calls === 2) throw new Error("the connection was lost");
+      return transaction.call(f.store, work) as ReturnType<typeof work>;
+    };
+    expect((await buildFlow(f.deps)).builds).toEqual([
+      { threadId: id, outcome: "failed" },
+    ]);
+    f.store.transaction = transaction;
+    expect((await f.store.getNode(id))?.state).toBe("submitted");
+    expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
+    expect(await ideas(f)).toHaveLength(1);
+  });
+
+  it("is refused when the stored plan is not the one Didi saw, and stops no other", async () => {
+    const { f } = await tapped({ build: { planVersion: 1, hash: "0".repeat(64) } });
+    const [first] = f.threads;
+    const other = randomUUID();
+    f.threads.push({
+      ...first!,
+      id: other,
+      build: { planVersion: 1, hash: chatPlanHash(PLAN) },
+    });
+    expect((await buildFlow(f.deps)).builds).toEqual([
+      {
+        threadId: first!.id,
+        outcome: "refused",
+        problem: "the plan is not the one Didi approved",
+      },
+      { threadId: other, outcome: "accepted" },
+    ]);
+    expect(await ideas(f)).toMatchObject([{ id: other }]);
+  });
+});

@@ -62,6 +62,9 @@ export const chatTranscript = (events: readonly ChatEvent[]): string =>
 const LAST_TURN =
   "Didi has not written for a while, so finish this turn without asking another persona: say where things stand and what Didi has to decide.";
 
+const BUILT =
+  "Didi has tapped Build it, so this plan is being built and can no longer change. Answer what Didi asks about it. When Didi wants something changed or added, say that it starts as a new idea in the main chat. You cannot see how far the build is: its card shows that.";
+
 const speakerLine = (speaker: PersonaId): string =>
   `You speak now as ${PERSONA_NAMES[speaker]}, and only as ${PERSONA_NAMES[speaker]}.`;
 
@@ -72,8 +75,9 @@ export function threadTurn(options: {
   plan: ChatPlan;
   team: readonly PersonaId[];
   turn: NextTurn;
+  isBuilt: boolean;
 }): string {
-  const { project, title, plan, team, turn } = options;
+  const { project, title, plan, team, turn, isBuilt } = options;
   const { draft } = plan;
   return [
     quoted("project", `${project.name}, hosted on ${project.hosting}`),
@@ -97,6 +101,7 @@ export function threadTurn(options: {
             `Plan:\n${draft.plan}`,
           ].join("\n\n"),
         ),
+    ...(isBuilt ? [BUILT] : []),
     speakerLine(turn.speaker),
     ...(turn.asked === undefined
       ? []

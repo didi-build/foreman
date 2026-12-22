@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAppStore } from "../../src/adapters/store-postgres/app-store.ts";
 import {
   createChatStore,
+  createThreadBuilds,
   type ChatCall,
   type ChatStore,
 } from "../../src/adapters/store-postgres/chat-store.ts";
@@ -179,6 +180,78 @@ describe.skipIf(!adminUrl)(
       }
     });
 
+    describe("Build it (migration 0051, ADR 0129)", () => {
+      const draft = {
+        title: "Search",
+        plan: "A box.",
+        productDirection: "Fast.",
+        changesUi: false,
+      };
+      const READY = { settled: [], draft, ready: true };
+      const tap = { planVersion: 1, hash: chatPlanHash(READY) };
+      const planned = (content = READY, version = 1) =>
+        store.addTurn(
+          thread,
+          { entries: [], plan: { version, content }, call: null },
+          AT,
+        );
+
+      it("keeps one tap, on the newest plan only", async () => {
+        expect(await store.addBuild(randomUUID(), tap, AT)).toBe("unknown");
+        await planned({ ...READY, ready: false });
+        expect(await store.addBuild(thread, tap, AT)).toBe("stale");
+        await planned(READY, 2);
+        expect(await store.addBuild(thread, tap, AT)).toBe("stale");
+        const now = { ...tap, planVersion: 2 };
+        expect(await store.addBuild(thread, now, AT)).toBe("added");
+        expect(await store.addBuild(thread, now, AT)).toBe("repeated");
+        expect((await store.readChat(thread))?.build).toEqual(now);
+      });
+
+      it("leaves out a plan that a persona was still writing", async () => {
+        await planned();
+        await store.addBuild(thread, tap, AT);
+        await planned({ ...READY, ready: false }, 2);
+        expect(await store.readChat(thread)).toMatchObject({
+          plan: READY,
+          planVersion: 1,
+        });
+      });
+
+      it("waits for the runner until its idea is past planning, and is one piece of work with it", async () => {
+        await planned();
+        await store.addBuild(thread, tap, AT);
+        const runner = new pg.Pool({
+          connectionString: owner.options.connectionString,
+          max: 1,
+          options: "-c role=factory_runner",
+        });
+        try {
+          const waiting = async () =>
+            (await createThreadBuilds(runner).waiting()).filter(
+              ({ id }) => id === thread,
+            );
+          expect(await waiting()).toMatchObject([{ projectId: PROJECT, build: tap }]);
+          await owner.query(
+            `insert into factory.nodes (id, project_id, type, state, owner_role, title,
+               state_since, created_at, updated_at)
+             values ($1, $2, 'idea', 'submitted', 'runner', 'Search', $3, $3, $3)`,
+            [thread, PROJECT, AT],
+          );
+          expect(await waiting()).toHaveLength(1);
+          await owner.query("update factory.nodes set state = 'parked' where id = $1", [
+            thread,
+          ]);
+          expect(await waiting()).toEqual([]);
+          // A thread's own idea is read even when it is over, so the app can leave both out.
+          const { nodes } = await createAppStore(app).readRecords(AT);
+          expect(nodes.map(({ id }) => id)).toContain(thread);
+        } finally {
+          await runner.end();
+        }
+      });
+    });
+
     it("counts in the app's costs, the main chat's under no project", async () => {
       await store.addTurn(MAIN_CHAT, { entries: [], call: CALL }, AT);
       const { insights, chats } = await createAppStore(app).readRecords(AT);
@@ -208,6 +281,7 @@ describe.skipIf(!adminUrl)(
       ["change a plan", "update factory.chat_plans set content = '{}'"],
       ["rename a thread", "update factory.chats set title = 'x'"],
       ["remove a message", "delete from factory.chat_messages"],
+      ["take back a tap on Build it", "delete from factory.chat_builds"],
       ["forget a cost", "delete from factory.chat_calls"],
     ])("may not %s", async (_what, sql) => {
       await expect(app.query(sql)).rejects.toThrow(/permission denied/);

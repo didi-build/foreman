@@ -360,9 +360,9 @@ One row per device registered to sign in to the app (ADR 0126 slice 3c, D-393).
 
 Roles: `factory_app` inserts and reads, and updates only `counter`, `last_used_at` and `removed_at`.
 
-## chats, chat_messages, chat_plans, chat_calls (migration 0049)
+## chats, chat_messages, chat_plans, chat_calls, chat_builds (migrations 0049 and 0051)
 
-The conversations of Foreman's app (ADR 0128, D-593). All four are append-only. The rules for what an entry means are in `src/core/chat.ts`.
+The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. The rules for what an entry means are in `src/core/chat.ts`.
 
 `chats`: the main chat, which the migration adds, and one row for each thread.
 
@@ -387,6 +387,8 @@ The conversations of Foreman's app (ADR 0128, D-593). All four are append-only. 
 `chat_plans`: each version of a thread's plan card, whole. `chat_id` and `version` are its key, `content` holds what was settled, the draft and whether it is ready, and `hash` is the SHA-256 that "Build it" names.
 
 `chat_calls`: one row for each turn that reached a model: `chat_id`, `persona`, `provider`, `model`, `tier`, `requests` (two when the first answer could not be used), `tokens`, `cost_usd` and `at`. No text.
+
+`chat_builds` (migration 0051, ADR 0129): Didi's tap on "Build it", at most one for each thread: `chat_id`, `plan_version`, `hash` and `at`. The runner submits and approves that plan. The idea it makes has the thread's id.
 
 Roles: `factory_app` inserts and reads. The runner reads.
 

@@ -1,10 +1,13 @@
 // The service behind Foreman's app (ADR 0126). Its settings are in settings.ts. Calls to Google go
-// through the egress proxy in HTTPS_PROXY, and the chat's to a model through the one in MODEL_PROXY.
+// through the egress proxy in HTTPS_PROXY, the chat's to a model through the one in MODEL_PROXY, and
+// the start of a build through the one in WINDMILL_PROXY.
 import pg from "pg";
 
 import { readChatInstructions } from "../adapters/contracts-file/chat.ts";
 import { createAppStore } from "../adapters/store-postgres/app-store.ts";
 import { createChatStore } from "../adapters/store-postgres/chat-store.ts";
+import { windmillBuildStart } from "../adapters/windmill/app-flows.ts";
+import { windmillTargetOf } from "../adapters/windmill/client.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { ConfigError, readConfig } from "../service-kit/config.ts";
 import { createLogger } from "../service-kit/logger.ts";
@@ -54,6 +57,7 @@ const chat = createChat({
     const at = now();
     return appWorkspace(await store.readRecords(at), at).workspace;
   },
+  startBuilds: windmillBuildStart(config.windmillToken, windmillTargetOf(config)),
   now,
   logger,
 });

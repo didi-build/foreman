@@ -88,7 +88,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "receiver" {
       var.app == null ? [] : [
         {
           hostname = var.receiver_tunnel.hostname
-          path     = "^/api/app/(session|workspace|messages(/try-again)?|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$"
+          path     = "^/api/app/(session|workspace|messages(/try-again)?|works/build|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$"
           service  = var.app.service_url
         },
       ],
