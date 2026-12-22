@@ -242,6 +242,7 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
           VALUE_NAMES.runnerAppInstallationId,
           SECRET_PATHS.evalDeepinfraKey,
           SECRET_PATHS.evalAnthropicKey,
+          SECRET_PATHS.ntfyTopic,
         ].map((path) => [path, `f/foreman/${path}`]),
       ),
     });

@@ -201,6 +201,32 @@ async function variable(
   return value;
 }
 
+/**
+ * A called flow's page in Windmill's UI, `<BASE_URL>/flows/get/<path>?workspace=<id>`, where Didi
+ * starts it signed in (ADR 0124). Only Windmill's public address: the internal one is not reachable
+ * from a phone. Null when either variable is missing or out of shape; nothing else depends on it.
+ */
+export function windmillFlowPage(
+  env: Record<string, string | undefined>,
+  flowPath: string,
+): string | null {
+  const base = env[WINDMILL_JOB_ENV.baseUrl] ?? "";
+  const rawWorkspace = env[WINDMILL_JOB_ENV.workspace] ?? "";
+  if (base === "" || rawWorkspace === "" || !/^f\/[a-z0-9_/]+$/.test(flowPath))
+    return null;
+  try {
+    const url = new URL(base);
+    if (url.protocol !== "https:") return null;
+    const workspace = parseWindmillWorkspace(rawWorkspace);
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/flows/get/${flowPath}`;
+    url.search = new URLSearchParams({ workspace }).toString();
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function windmillEnvironment(
   options: WindmillEnvironmentOptions = {},
 ): FlowEnvironment {
@@ -209,6 +235,7 @@ export function windmillEnvironment(
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
   };
   return {
+    flowPage: (flowPath) => windmillFlowPage(resolved.env, flowPath),
     secret: async (path) => {
       const at = windmillVariablePath(path);
       return variable(resolved, at, `the secret variable at ${at}`);

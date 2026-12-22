@@ -271,6 +271,7 @@ Goal: Didi can act from their phone and nothing waits invisibly.
 - How: choose providers (ADR 0109) after checking current pricing. A production health check is plain code. Who flags PII exposure is N-08.
 - Constraints: a paid plan is Didi's decision. Alerts never block progress.
 - Success: each trigger fires its alert in a test, and the call fires once per incident, not repeatedly. (Review point: Didi approves providers and spend.)
+- Built, slice 1 (ADR 0124, D-570): push alerts through ntfy for blocking questions for Didi, once each, from the reconcile flow's last live step, linking to the Answer a request form. Tests: `test/alerts.test.ts`, `src/adapters/notify/ntfy.test.ts`, `test/flows/alert-flows.test.ts`. Next: stall alerts (N-135), then the calls and spend alerts.
 
 ### M4.4 Daily check
 

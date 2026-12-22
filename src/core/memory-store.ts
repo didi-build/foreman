@@ -419,6 +419,15 @@ function ops(state: State): StoreOps {
       return true;
     },
 
+    async markGateRequestNotified(id, at) {
+      const request = state.gateRequests.get(id);
+      if (!request || request.status !== "open" || request.lastNotifiedAt !== null) {
+        return false;
+      }
+      state.gateRequests.set(id, { ...request, lastNotifiedAt: copy(at) });
+      return true;
+    },
+
     async insertRun(r) {
       insertUnique(state.runs, r.id, r, "runs_pkey");
     },
