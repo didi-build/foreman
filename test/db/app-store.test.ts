@@ -406,6 +406,66 @@ describe.skipIf(!adminUrl)(
       expect(JSON.stringify(latest)).not.toContain("not for the app");
     });
 
+    describe("the settings Didi changes (migration 0052, D-601)", () => {
+      const pause = (projectId: string, paused: boolean) =>
+        store.changeSetting({ key: "paused_projects", value: { projectId, paused } });
+      const settingOf = async (key: string) =>
+        (await owner.query("select value from factory.settings where key = $1", [key]))
+          .rows[0].value as unknown;
+
+      it("takes its keys within their bounds, and logs who changed them", async () => {
+        const changes = [
+          { key: "kill_switch", value: true },
+          { key: "kill_switch", value: false },
+          { key: "stall_phone_alert_after_minutes", value: 1440 },
+          { key: "failure_threshold", value: 5 },
+          { key: "daily_spend_call_usd", value: 12.5 },
+        ];
+        for (const change of changes) {
+          expect(await store.changeSetting(change)).toBe(true);
+          expect(await settingOf(change.key)).toEqual(change.value);
+        }
+        // The same value again is no change.
+        await store.changeSetting(changes.at(-1)!);
+        const { rows } = await owner.query(
+          "select key, new_value as value from factory.settings_log where changed_by = 'didi:app' order by id",
+        );
+        expect(rows).toEqual(changes);
+      });
+
+      it("pauses and lifts one project without touching another's pause", async () => {
+        const other = randomUUID();
+        await owner.query(
+          "insert into factory.settings (key, value, updated_by, updated_at) values ('paused_projects', $1, 'test', now()) on conflict (key) do update set value = excluded.value, updated_by = 'test'",
+          [JSON.stringify([other])],
+        );
+        expect(await pause(ids.project, true)).toBe(true);
+        expect(await pause(ids.project, true)).toBe(true);
+        expect(await settingOf("paused_projects")).toEqual([other, ids.project]);
+        expect(await pause(ids.project, false)).toBe(true);
+        expect(await settingOf("paused_projects")).toEqual([other]);
+        expect(await pause(randomUUID(), true)).toBe(false);
+      });
+
+      it.each([
+        ["dry_run", false],
+        ["model_routing_policy", {}],
+        ["a_new_key", 1],
+        ["kill_switch", "true"],
+        ["kill_switch", null],
+        ["paused_projects", []],
+        ["paused_projects", { projectId: "x", paused: "yes" }],
+        ["stall_phone_alert_after_minutes", 4],
+        ["failure_threshold", 2.5],
+        ["failure_threshold", "3"],
+        ["daily_spend_call_usd", 1001],
+      ])("refuses %s as %j", async (key, value) => {
+        await expect(store.changeSetting({ key, value })).rejects.toThrow(
+          /must be|outside its bounds|cannot change|takes one project/,
+        );
+      });
+    });
+
     // Every statement here must be refused by the database itself.
     it.each([
       ["move an item", "update factory.nodes set state = 'done'"],

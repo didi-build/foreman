@@ -112,7 +112,7 @@ beforeAll(async () => {
     port: 0,
     logger,
     handle: createAppHandler({
-      store: { readRecords: async () => records },
+      store: { readRecords: async () => records, changeSetting: noChat },
       sessions: createSessions(store, clock),
       google: createGoogleSignIn({
         clientId: "client-1",
@@ -123,7 +123,13 @@ beforeAll(async () => {
       // Passkeys are tested in test/app-passkeys.test.ts.
       passkeys: {} as Passkeys,
       // The chat is tested in test/app-chat.test.ts.
-      chat: { say: noChat, tryAgain: noChat, build: noChat, changed: noChat },
+      chat: {
+        say: noChat,
+        tryAgain: noChat,
+        build: noChat,
+        startWaiting: noChat,
+        changed: noChat,
+      },
       readChat: noChat,
       ownerAccountId: OWNER,
       origin: ORIGIN,

@@ -23,6 +23,7 @@ import {
   type AppInsights,
 } from "./app-insights.ts";
 import type { PersonaId } from "./personas.ts";
+import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
 import type { GateKind, Json, Node, Project } from "./store.ts";
 
 export type AppNode = Pick<
@@ -132,6 +133,8 @@ export interface AppWorkspace extends AppInsights {
     hosting: string;
     hasFileStorage: boolean;
     packageRegistries: string[];
+    /** Didi paused this project. It starts nothing new. */
+    paused: boolean;
   }[];
   /** Newest first. */
   works: AppWork[];
@@ -156,6 +159,7 @@ export const APP_SETTING_KEYS = [
   "daily_spend_call_usd",
   "trusted_docs_hosts",
   "package_registries",
+  PAUSED_PROJECTS_KEY,
 ] as const;
 
 const PLANNING_STATES = new Set([
@@ -433,6 +437,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
           project.deployTarget === "cluster" ? "Foreman's own cluster" : "Cloudflare",
         hasFileStorage: project.objectStorage,
         packageRegistries: registriesOf(settings.package_registries, project.slug),
+        paused: isPausedIn(settings[PAUSED_PROJECTS_KEY], project.id),
       })),
       works: dated.sort((a, b) => byAge(b, a)).map(({ work }) => work),
       conversations: Object.fromEntries(

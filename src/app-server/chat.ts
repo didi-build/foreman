@@ -62,6 +62,8 @@ export interface Chat {
   tryAgain(chatId: string, id: string): Promise<boolean>;
   /** Keeps Didi's tap on "Build it", then tells the runner. */
   build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
+  /** Starts the builds whose tap waits, after Didi lifts a pause. */
+  startWaiting(): Promise<void>;
   /** Ends when a conversation changed, after `ms`, or when `signal` is given up. */
   changed(ms: number, signal: AbortSignal): Promise<void>;
   /** Ends when no conversation is being worked. */
@@ -81,6 +83,17 @@ export function createChat(options: ChatOptions): Chat {
   const stirred = new Set<string>();
   const waiting = new Set<() => void>();
   let stopped = false;
+
+  /** The tap is stored, so a start that fails only makes it wait for the reconcile pass. */
+  const startWaiting = (about: { chatId?: string }): Promise<void> =>
+    startBuilds().then(
+      () => logger.info("builds started", about),
+      (error: unknown) =>
+        logger.warn("a build waits for the next pass", {
+          ...about,
+          ...startErrorFields(error),
+        }),
+    );
 
   function announce(): void {
     for (const wake of [...waiting]) wake();
@@ -235,17 +248,10 @@ export function createChat(options: ChatOptions): Chat {
       const tap = await store.addBuild(chatId, { planVersion, hash }, now());
       if (tap === "added") announce();
       // Also after a repeat, since Didi may tap again because nothing started.
-      if (tap === "added" || tap === "repeated")
-        await startBuilds().then(
-          () => logger.info("build started", { chatId }),
-          (error: unknown) =>
-            logger.warn("a build waits for the next pass", {
-              chatId,
-              ...startErrorFields(error),
-            }),
-        );
+      if (tap === "added" || tap === "repeated") await startWaiting({ chatId });
       return tap;
     },
+    startWaiting: () => startWaiting({}),
     changed: (ms, signal) =>
       new Promise((resolve) => {
         const done = () => {

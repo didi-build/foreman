@@ -6,14 +6,16 @@
       "name": "Notes",
       "hosting": "Cloudflare",
       "hasFileStorage": true,
-      "packageRegistries": []
+      "packageRegistries": [],
+      "paused": false
     },
     {
       "id": "p2",
       "name": "Clock",
       "hosting": "Cloudflare",
       "hasFileStorage": false,
-      "packageRegistries": []
+      "packageRegistries": [],
+      "paused": false
     }
   ],
   "works": [

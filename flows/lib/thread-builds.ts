@@ -3,6 +3,7 @@
 // code as an approval page. So every guard on the way into Plan accepted holds, and Triage starts as
 // after any approval. The build flow (../build-from-chat.ts) and the reconcile pass both call it.
 import { createPlanApprovals, newestPlanRequest } from "../../src/core/plans.ts";
+import { isProjectPaused } from "../../src/core/project-pause.ts";
 import { submitThread } from "../../src/core/thread-builds.ts";
 import { recordAnswer } from "./approval.ts";
 import type { FlowDeps } from "./compose.ts";
@@ -52,6 +53,8 @@ export async function takeThreadBuilds(deps: FlowDeps): Promise<ThreadBuildsResu
   if (held !== null) return { heldBy: held, builds: [] };
   const builds: ThreadBuildStep[] = [];
   for (const thread of await deps.threadBuilds.waiting()) {
+    // The tap is kept, and lifting the pause starts this again.
+    if (await isProjectPaused(deps.store, thread.projectId ?? "")) continue;
     try {
       builds.push({ threadId: thread.id, ...(await build(deps, thread)) });
     } catch {

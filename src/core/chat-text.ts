@@ -157,8 +157,11 @@ export function mainTurn(
     ...(workspace.settings.paused ? ["Everything is paused by Didi's setting."] : []),
     quoted(
       "projects",
-      workspace.projects.map(({ id, name }) => `- id ${id}: ${name}`).join("\n") ||
-        "none",
+      workspace.projects
+        .map(
+          ({ id, name, paused }) => `- id ${id}: ${name}${paused ? " (paused)" : ""}`,
+        )
+        .join("\n") || "none",
     ),
     quoted(
       "status",

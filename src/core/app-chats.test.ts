@@ -181,6 +181,7 @@ describe("what a chat's model reads", () => {
           hosting: "",
           hasFileStorage: false,
           packageRegistries: [],
+          paused: true,
         },
       ],
       works: [threadWork(thread([didi(), QUESTION]))],
@@ -198,7 +199,7 @@ describe("what a chat's model reads", () => {
         docsSites: 0,
       },
     });
-    expect(text).toContain("- id p1: Notes");
+    expect(text).toContain("- id p1: Notes (paused)");
     expect(text).toContain("- id t1, project Notes: Search the notes; being planned");
     expect(text).toContain("needs Didi: Which?");
     expect(text).toContain("- Notes: 0.75 dollars");

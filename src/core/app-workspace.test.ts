@@ -260,6 +260,7 @@ describe("the rest of the answer", () => {
         daily_spend_call_usd: null,
         trusted_docs_hosts: ["a.example", "b.example"],
         package_registries: { notes: ["registry.example"], other: ["no.example"] },
+        paused_projects: ["p1"],
       },
     }).workspace;
     expect(settings).toEqual({
@@ -276,6 +277,7 @@ describe("the rest of the answer", () => {
       hosting: "Cloudflare",
       hasFileStorage: false,
       packageRegistries: ["registry.example"],
+      paused: true,
     });
   });
 });

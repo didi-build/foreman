@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AppStore } from "../adapters/store-postgres/app-store.ts";
 import { appMessages, NEWEST_MESSAGES, type ChatRecord } from "../core/app-chats.ts";
+import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
 import type { Logger } from "../service-kit/logger.ts";
@@ -54,6 +55,7 @@ export const APP_ROUTES = [
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
   "POST /api/app/works/build",
+  "POST /api/app/settings",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
 
@@ -100,11 +102,11 @@ export const WAIT_MS = 25_000;
 const LOOK_AGAIN_MS = 3_000;
 
 export interface AppHandlerOptions {
-  store: Pick<AppStore, "readRecords">;
+  store: Pick<AppStore, "readRecords" | "changeSetting">;
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
-  chat: Pick<Chat, "say" | "tryAgain" | "build" | "changed">;
+  chat: Pick<Chat, "say" | "tryAgain" | "build" | "startWaiting" | "changed">;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
   /** The one Google account that may sign in. */
@@ -468,6 +470,23 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     else sendNothing(response);
   };
 
+  /** Changes one setting (D-601). It works while Windmill is down, so a pause always takes. */
+  const changeSetting: Route = async (request, response) => {
+    const fields = await readFields(request);
+    const change = settingChange(fields);
+    if (change === null) {
+      sendJson(response, 400, { error: "not a setting" });
+      return;
+    }
+    if (!(await store.changeSetting(change))) {
+      sendJson(response, 404, { error: "no such project" });
+      return;
+    }
+    logger.info("setting changed", { key: change.key });
+    sendNothing(response);
+    if (fields.name === "paused" && fields.value === false) await chat.startWaiting();
+  };
+
   /** The messages before one the app has, newest page first and oldest message first. */
   const olderMessages: Route = async (request, response) => {
     const query = queryOf(request.url);
@@ -508,6 +527,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),
     "POST /api/app/works/build": signedIn(buildWork),
+    "POST /api/app/settings": signedIn(changeSetting),
   };
 
   return async (request, response) => {
