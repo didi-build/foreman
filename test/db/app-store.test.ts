@@ -14,6 +14,7 @@ import {
   applyMigrations,
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
+import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
@@ -43,6 +44,7 @@ const ids = Object.fromEntries(NAMES.map((name) => [name, randomUUID()])) as Rec
 describe.skipIf(!adminUrl)(
   "the app's store on Postgres as factory_app (database integration, ADR 0126)",
   () => {
+    let databaseUrl: string;
     let owner: pg.Pool;
     let app: pg.Pool;
     let store: AppStore;
@@ -107,8 +109,29 @@ describe.skipIf(!adminUrl)(
         at: new Date(AT.getTime() + minutes * 60_000),
       });
 
+    const agentRun = (bot: string, startedAt: string, end: Record<string, unknown>) =>
+      insert("runs", {
+        id: randomUUID(),
+        project_id: ids.project,
+        node_id: ids.code,
+        bot,
+        runtime: "test",
+        model: "maker/model-1",
+        bot_version: "1",
+        task_type: "developer:code",
+        provider: "test",
+        model_family: "test",
+        service_tier_requested: "standard",
+        routing_policy_version: "p.1",
+        model_catalog_version: "c.1",
+        budget: { note: "not for the app" },
+        started_at: startedAt,
+        ...end,
+      });
+
     beforeAll(async () => {
       const url = createTestDatabase(DB);
+      databaseUrl = url;
       owner = new pg.Pool({ connectionString: url, max: 1 });
       await applyMigrations(owner, readMigrations());
       app = new pg.Pool({
@@ -147,6 +170,36 @@ describe.skipIf(!adminUrl)(
       await move("in_qa_review", "escalated_to_council", 3);
       await move("escalated_to_council", "escalated_to_didi", 4);
       await move("verifying_on_staging", "escalated_to_council", 5, "dry_run");
+      const ended = (at: string, cost: number | null) => ({
+        ended_at: at,
+        outcome: "success",
+        cost_usd: cost,
+      });
+      // The day before the week starts, by a minute, and its first minute, in Toronto.
+      await agentRun("qa", "2026-12-14T04:00:00Z", ended("2026-12-14T04:59:00Z", 8));
+      await agentRun("qa", "2026-12-14T04:30:00Z", ended("2026-12-14T05:00:00Z", 0.5));
+      await agentRun(
+        "developer",
+        "2026-12-20T09:00:00Z",
+        ended("2026-12-20T10:00:00Z", 0.75),
+      );
+      await agentRun("developer", "2026-12-20T11:30:00Z", {});
+      await insert("github_deliveries", {
+        delivery_id: "delivery-1",
+        event_type: "pull_request",
+        repository: "example/notes",
+        received_at: AT,
+        outcome: "recorded",
+      });
+      await insert("scans", {
+        id: randomUUID(),
+        project_id: ids.project,
+        commit_sha: "c".repeat(40),
+        outcome: "scanned",
+        summary: { words: "not for the app" },
+        recorded_by: "runner:scanner",
+        recorded_at: AT,
+      });
       await gate("ask", {});
       await gate("councils", { owner: "council" });
       await gate("answered", { status: "cancelled" });
@@ -158,7 +211,7 @@ describe.skipIf(!adminUrl)(
     });
 
     it("reads the ideas with their items, the reworks and the items with no idea", async () => {
-      const { nodes, edges } = await store.readRecords();
+      const { nodes, edges } = await store.readRecords(AT);
       expect(nodes.map(({ title }) => title).sort()).toEqual([
         "The cancelled",
         "The code",
@@ -172,14 +225,14 @@ describe.skipIf(!adminUrl)(
     });
 
     it("finds where an escalated item was, past the Council and past a dry run", async () => {
-      const { nodes } = await store.readRecords();
+      const { nodes } = await store.readRecords(AT);
       expect(nodes.find(({ id }) => id === ids.code)?.escalatedFrom).toBe(
         "in_qa_review",
       );
     });
 
     it("reads only Didi's open requests, with their question and no link", async () => {
-      const { requests } = await store.readRecords();
+      const { requests } = await store.readRecords(AT);
       expect(requests).toEqual([
         {
           id: ids.ask,
@@ -193,14 +246,14 @@ describe.skipIf(!adminUrl)(
     });
 
     it("reads the app's settings and no other", async () => {
-      const { settings } = await store.readRecords();
+      const { settings } = await store.readRecords(AT);
       expect(Object.keys(settings).sort()).toEqual([...APP_SETTING_KEYS].sort());
       const all = await app.query("select key from factory.settings");
       expect(all.rows).toHaveLength(APP_SETTING_KEYS.length);
     });
 
     it("gives the app one piece of work with its steps and its request", async () => {
-      const { workspace, leftOut } = appWorkspace(await store.readRecords(), AT);
+      const { workspace, leftOut } = appWorkspace(await store.readRecords(AT), AT);
       expect(leftOut).toEqual([]);
       const work = workspace.works.find(({ id }) => id === ids.idea);
       const titles = work?.steps.map(({ title }) => title) ?? [];
@@ -224,6 +277,84 @@ describe.skipIf(!adminUrl)(
       expect(await store.findSession(HASH)).toBeNull();
     });
 
+    it("reads the week's costs by Toronto day, project and role", async () => {
+      const { insights } = await store.readRecords(AT);
+      expect(insights.costs).toEqual([
+        { day: "2026-12-14", projectId: ids.project, bot: "qa", usd: 0.5 },
+        { day: "2026-12-20", projectId: ids.project, bot: "developer", usd: 0.75 },
+      ]);
+    });
+
+    it("reads the runner's daily reports, newest first", async () => {
+      const report = {
+        movedForward: 3,
+        waitingForDidi: 1,
+        spentUsd: 1.25,
+        scans: 2,
+        scansFailed: 1,
+        scanFindings: 4,
+        scanNewIdeas: 1,
+      };
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      try {
+        const runnerStore = createPostgresStore(runner);
+        for (const [day, movedForward] of [
+          ["2026-12-19", 1],
+          ["2026-12-20", 3],
+        ] as const)
+          await runnerStore.insertDailyReport({
+            ...report,
+            id: randomUUID(),
+            madeAt: new Date(`${day}T11:00:00Z`),
+            movedForward,
+          });
+        await expect(
+          runner.query("update factory.daily_checks set moved_forward = 9"),
+        ).rejects.toThrow();
+      } finally {
+        await runner.end();
+      }
+      const { insights } = await store.readRecords(AT);
+      expect(insights.reports).toEqual([
+        { ...report, madeAt: new Date("2026-12-20T11:00:00Z") },
+        { ...report, movedForward: 1, madeAt: new Date("2026-12-19T11:00:00Z") },
+      ]);
+    });
+
+    it("reads the latest runs, moves, deliveries and scans for the log", async () => {
+      const { latest } = (await store.readRecords(AT)).insights;
+      expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
+        ["developer", "The code"],
+        ["developer", "The code"],
+        ["qa", "The code"],
+        ["qa", "The code"],
+      ]);
+      expect(latest.runs[0]).toMatchObject({
+        project: "notes",
+        model: "maker/model-1",
+        outcome: null,
+        costUsd: null,
+      });
+      expect(latest.moves).toHaveLength(5);
+      expect(latest.moves[0]).toMatchObject({ mode: "dry_run", title: "The code" });
+      expect(latest.deliveries).toEqual([
+        {
+          id: "delivery-1",
+          eventType: "pull_request",
+          repository: "example/notes",
+          outcome: "recorded",
+          reason: null,
+          at: AT,
+        },
+      ]);
+      expect(latest.scans).toMatchObject([{ project: "notes", outcome: "scanned" }]);
+      expect(JSON.stringify(latest)).not.toContain("not for the app");
+    });
+
     // Every statement here must be refused by the database itself.
     it.each([
       ["move an item", "update factory.nodes set state = 'done'"],
@@ -236,6 +367,13 @@ describe.skipIf(!adminUrl)(
       ["read the run tokens", "select token_hash from factory.run_tokens"],
       ["read decisions", "select id from factory.decisions"],
       ["read evidence", "select id from factory.evidence"],
+      ["read what a scan found", "select summary from factory.scans"],
+      ["read why an item moved", "select reason from factory.transitions"],
+      ["read a run's transcript link", "select transcript_ref from factory.runs"],
+      [
+        "add a daily report",
+        "insert into factory.daily_checks (id) values (gen_random_uuid())",
+      ],
     ])("may not %s", async (_what, sql) => {
       await expect(app.query(sql)).rejects.toThrow(/permission denied/);
     });

@@ -33,6 +33,12 @@ const otherKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 let now: Date;
 let sessions: Map<string, AppSession & { ended: boolean }>;
 let records: AppRecords;
+
+const NO_INSIGHTS: AppRecords["insights"] = {
+  costs: [],
+  reports: [],
+  latest: { runs: [], moves: [], deliveries: [], scans: [] },
+};
 let logs: string[];
 /** What the stand-in for Google changes in its next answer. */
 let google: {
@@ -129,6 +135,7 @@ beforeEach(() => {
     requests: [],
     runs: [],
     settings: {},
+    insights: NO_INSIGHTS,
   };
   logs = [];
   google = {};
@@ -537,6 +544,95 @@ describe("the workspace", () => {
         },
       ],
       settings: { kill_switch: false, dry_run: false, failure_threshold: 3 },
+      insights: {
+        costs: [
+          { day: "2026-12-21", projectId: "p1", bot: "designer", usd: 0.42 },
+          { day: "2026-12-22", projectId: "p1", bot: "developer", usd: 0.2154 },
+          { day: "2026-12-22", projectId: "p2", bot: "council", usd: 0.03 },
+        ],
+        reports: [
+          {
+            madeAt: new Date("2026-12-22T11:00:00Z"),
+            movedForward: 2,
+            waitingForDidi: 1,
+            spentUsd: 0.42,
+            scans: 2,
+            scansFailed: 0,
+            scanFindings: 3,
+            scanNewIdeas: 1,
+          },
+          {
+            madeAt: new Date("2026-12-21T11:00:00Z"),
+            movedForward: 0,
+            waitingForDidi: 1,
+            spentUsd: 0,
+            scans: 0,
+            scansFailed: 0,
+            scanFindings: 0,
+            scanNewIdeas: 0,
+          },
+        ],
+        latest: {
+          runs: [
+            {
+              id: "run-2",
+              bot: "developer",
+              model: "maker/model-1",
+              startedAt: new Date("2026-12-22T14:00:00Z"),
+              endedAt: null,
+              outcome: null,
+              turns: null,
+              minutes: null,
+              costUsd: null,
+              title: "Build the search",
+              project: "notes",
+            },
+            {
+              id: "run-1",
+              bot: "developer",
+              model: "maker/model-1",
+              startedAt: new Date("2026-12-22T13:00:00Z"),
+              endedAt: new Date("2026-12-22T13:12:00Z"),
+              outcome: "budget_exceeded",
+              turns: 100,
+              minutes: 12,
+              costUsd: 0.2154,
+              title: "Build the search",
+              project: "notes",
+            },
+          ],
+          moves: [
+            {
+              id: "move-1",
+              title: "Build the search",
+              project: "notes",
+              fromState: "ready_for_dev",
+              toState: "in_development",
+              mode: "applied",
+              at: new Date("2026-12-22T13:00:00Z"),
+            },
+          ],
+          deliveries: [
+            {
+              id: "delivery-1",
+              eventType: "pull_request",
+              repository: "example/notes",
+              outcome: "ignored",
+              reason: "not a merge",
+              at: new Date("2026-12-22T12:30:00Z"),
+            },
+          ],
+          scans: [
+            {
+              id: "scan-1",
+              project: "notes",
+              outcome: "scanned",
+              commitSha: "c".repeat(40),
+              at: new Date("2026-12-22T10:00:00Z"),
+            },
+          ],
+        },
+      },
     };
     const answer = await call("/workspace", { cookie: await signedInCookie() });
     await expect(

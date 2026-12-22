@@ -391,6 +391,23 @@ export interface ScanRecord {
   recordedAt: Date;
 }
 
+/** One saved daily check (`factory.daily_checks`, migration 0047). Append-only. */
+export interface DailyReportRecord {
+  id: string;
+  madeAt: Date;
+  /** Ideas and items that took a step towards done in the check's 24 hours. */
+  movedForward: number;
+  /** Open requests that Didi owns. */
+  waitingForDidi: number;
+  /** The recorded cost of the runs that ended in the check's 24 hours. */
+  spentUsd: number;
+  /** The projects whose last scan ran in the check's 24 hours, and how many of those failed. */
+  scans: number;
+  scansFailed: number;
+  scanFindings: number;
+  scanNewIdeas: number;
+}
+
 /**
  * One weekly model test Job (migration 0027, D-430, D-432, D-433, O-156), written by the runner
  * only: recorded when the weekly flow starts it, ended once when a later run of the flow reads its
@@ -660,6 +677,9 @@ export interface StoreOps {
     projectId: string,
     outcome?: ScanRecord["outcome"],
   ): Promise<ScanRecord | null>;
+
+  /** Records the numbers of one daily check (migration 0047). */
+  insertDailyReport(report: DailyReportRecord): Promise<void>;
 
   /** Records a weekly model test Job as started, with no end (migration 0027). */
   insertModelEvalJob(job: ModelEvalJob): Promise<void>;

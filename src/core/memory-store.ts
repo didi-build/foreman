@@ -24,6 +24,7 @@ import {
   type ProjectSecretName,
   type Run,
   type RunToken,
+  type DailyReportRecord,
   type ScanRecord,
   type Setting,
   type SettingChange,
@@ -58,6 +59,7 @@ interface State {
   decisionPointRecords: Map<string, DecisionPointRecord>;
   decisionPointOutcomes: Map<string, DecisionPointOutcome>;
   scans: Map<string, ScanRecord>;
+  dailyReports: Map<string, DailyReportRecord>;
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
@@ -85,6 +87,7 @@ const emptyState = (): State => ({
   decisionPointRecords: new Map(),
   decisionPointOutcomes: new Map(),
   scans: new Map(),
+  dailyReports: new Map(),
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
@@ -540,6 +543,10 @@ function ops(state: State): StoreOps {
       return copy(scans.at(-1) ?? null);
     },
 
+    async insertDailyReport(report) {
+      insertUnique(state.dailyReports, report.id, report, "daily_checks_pkey");
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       if ([...state.modelEvalJobs.values()].some((j) => j.end === null)) {
@@ -645,6 +652,7 @@ function cloneState(state: State): State {
     decisionPointRecords: new Map(state.decisionPointRecords),
     decisionPointOutcomes: new Map(state.decisionPointOutcomes),
     scans: new Map(state.scans),
+    dailyReports: new Map(state.dailyReports),
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),
