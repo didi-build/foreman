@@ -1,6 +1,7 @@
 // The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
 // (migrations 0046 to 0049). Every read names its columns, since the role may read no others, and has a
 // limit, so an answer does not grow with Foreman's history.
+import type { SettingChange } from "../../core/app-settings.ts";
 import type pg from "pg";
 
 import {
@@ -63,6 +64,8 @@ export interface AppSession {
 export interface AppStore {
   /** Everything the app shows at `now`, which sets the days of costs. */
   readRecords(now: Date): Promise<AppRecords>;
+  /** Changes a setting. False for a project that does not exist. */
+  changeSetting(change: SettingChange): Promise<boolean>;
   createSession(session: AppSession): Promise<void>;
   /** The session, unless it was ended. Its times are for the caller to judge. */
   findSession(tokenHash: string): Promise<AppSession | null>;
@@ -237,6 +240,14 @@ const PASSKEY_COLUMNS = `id, public_key as "publicKey", counter::float8 as count
 
 export function createAppStore(pool: pg.Pool): AppStore {
   return {
+    async changeSetting({ key, value }) {
+      const { rows } = await pool.query<{ known: boolean }>(
+        "select factory.app_change_setting($1, $2) as known",
+        [key, JSON.stringify(value)],
+      );
+      return rows[0]!.known;
+    },
+
     // One snapshot, so an item and its request never disagree.
     async readRecords(now) {
       const client = await pool.connect();

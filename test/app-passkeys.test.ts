@@ -70,7 +70,10 @@ beforeAll(async () => {
     port: 0,
     logger,
     handle: createAppHandler({
-      store: { readRecords: () => Promise.reject(new Error("not read here")) },
+      store: {
+        readRecords: () => Promise.reject(new Error("not read here")),
+        changeSetting: noChat,
+      },
       sessions,
       google: {
         authorizeUrl: () => "https://google.example.com",
@@ -82,7 +85,13 @@ beforeAll(async () => {
         androidOrigin: ANDROID.origin,
         now: clock,
       }),
-      chat: { say: noChat, tryAgain: noChat, build: noChat, changed: noChat },
+      chat: {
+        say: noChat,
+        tryAgain: noChat,
+        build: noChat,
+        startWaiting: noChat,
+        changed: noChat,
+      },
       readChat: noChat,
       ownerAccountId: "1",
       origin: ORIGIN,

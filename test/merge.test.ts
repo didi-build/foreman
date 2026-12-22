@@ -289,6 +289,21 @@ describe("the merge on a QA pass (unit: src/core/merge.ts, M3.3)", () => {
     expect(t.github.reads).toBe(0);
   });
 
+  it("waits while the project is paused, and merges after", async () => {
+    const t = await setup();
+    await t.passedOn(HEAD);
+    await t.setting("paused_projects", [t.node.projectId]);
+    expect(await t.merges().mergeOnPass(t.node.id, t.trigger)).toMatchObject({
+      outcome: "refused",
+      reason: "project_paused",
+    });
+    expect(await t.state()).toBe("in_qa_review");
+    await t.setting("paused_projects", []);
+    expect(await t.merges().mergeOnPass(t.node.id, t.trigger)).toMatchObject({
+      outcome: "applied",
+    });
+  });
+
   it("refuses at the QA round cap, and passes after two failed rounds (no double count)", async () => {
     const t = await setup();
     await t.passedOn(HEAD);

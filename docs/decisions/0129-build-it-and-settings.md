@@ -1,6 +1,6 @@
 # 0129. "Build it", the settings Didi can change, and pausing one project
 
-- **Status:** accepted on 2026-12-22 (D-597 to D-601). It settles how ADR 0125 items 5 and 7 are built. Slice 5a is built in the pull request after this one's.
+- **Status:** accepted on 2026-12-22 (D-597 to D-601). It settles how ADR 0125 items 5 and 7 are built. Slice 5a is built in pull request 398, and slice 7a in the one after it, which also corrects item 6.
 - **Date:** 2026-12-22
 - **Related:** D-117, D-164, D-230, D-254, D-266, D-274, D-307, D-333, D-501, D-574, D-578, D-580, D-592, D-593, [ADR 0104](./0104-state-store.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -48,7 +48,9 @@ Foreman reads `kill_switch` from the settings before each step. It has no way to
    - It goes around Windmill on purpose. A pause that waits for the thing it should stop is not a pause. This changes one line of ADR 0126, which said that every later write goes through the runner. It still does for Foreman's work: ideas, items, decisions and runs.
    - Rejected: a direct right on the settings table. The role could then turn off dry run or change a model's route.
 
-6. **A paused project starts nothing new.** The new setting `paused_projects` lists project ids. For a project in it, the runner starts no run and makes no move, as under the kill switch. A run that is already going finishes and its result is recorded. Its next step waits. The overall pause always wins, and a project cannot undo it.
+6. **A paused project starts nothing new.** The new setting `paused_projects` lists project ids. For a project in it, the runner starts no agent run, merges no pull request and takes no tap on "Build it". A run that is already going finishes and its result is recorded, with the move it asks for. Its next step waits. The overall pause always wins, and a project cannot undo it.
+   - Rejected: refusing every move, as the kill switch does. A run reports its result once, so a move refused at that moment would be lost after the pause. The kill switch does not have this problem, because it also stops the runs.
+   - After a pause, taps start again at once. The project's other work goes on at the next reconcile pass, within two hours, as after the kill switch.
 
 ## Constraints
 
@@ -69,7 +71,7 @@ Item 6, the builders' step notes, waits until the builder stalls are fixed, as A
 - A ready plan becomes an idea in Plan accepted from one tap, with the same records as a plan approved on Windmill.
 - A tap on an old version starts nothing. Two taps, a repeated flow and the reconcile pass together make one idea.
 - With `kill_switch` on, a tap is kept and nothing starts until it is off.
-- A paused project starts no run and makes no move, and the other projects go on.
+- A paused project starts no run and merges nothing, a run that was going keeps its result, and the other projects go on.
 - The app's role can change none of the other settings, checked against a real database.
 
 ## What changes for earlier decisions

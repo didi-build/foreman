@@ -3,7 +3,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readChatInstructions } from "../src/adapters/contracts-file/chat.ts";
 import { createChatModel } from "../src/app-server/chat-model.ts";
@@ -12,6 +12,7 @@ import type { GoogleSignIn } from "../src/app-server/google.ts";
 import { createAppHandler, MAX_MESSAGE_CHARS } from "../src/app-server/handler.ts";
 import type { Passkeys } from "../src/app-server/passkeys.ts";
 import type { Sessions } from "../src/app-server/sessions.ts";
+import type { SettingChange } from "../src/core/app-settings.ts";
 import type { AppMessage } from "../src/core/app-chats.ts";
 import {
   appWorkspace,
@@ -67,6 +68,7 @@ type Answer = (request: Request) => Promise<object> | object;
 let store: MemoryChatStore;
 let chat: Chat;
 let buildStarts: number;
+let changes: SettingChange[];
 let isWindmillDown: boolean;
 let service: RunningService;
 let requests: Request[];
@@ -148,7 +150,13 @@ async function start(): Promise<void> {
     port: 0,
     logger,
     handle: createAppHandler({
-      store: { readRecords },
+      store: {
+        readRecords,
+        changeSetting: async (change) => {
+          changes.push(change);
+          return !JSON.stringify(change).includes("p9");
+        },
+      },
       sessions: {
         find: async (token: string | undefined) => (token === "good" ? {} : null),
       } as unknown as Sessions,
@@ -170,6 +178,7 @@ beforeEach(async () => {
   logs = [];
   isProxySet = true;
   buildStarts = 0;
+  changes = [];
   isWindmillDown = false;
   answer = () => ({ text: "Hello." });
   store = createMemoryChatStore(ROUTING, now);
@@ -428,6 +437,42 @@ describe("Build it", () => {
       "product: That starts as a new idea.",
     );
     expect((await work())?.plan?.plan).toBe("A box.");
+  });
+});
+
+describe("the settings", () => {
+  const change = (body: object) => post("/settings", body);
+
+  it("pauses one project, and starts nothing", async () => {
+    const pause = { name: "paused", value: true, projectId: "p1" };
+    expect((await change(pause)).status).toBe(204);
+    expect(changes).toEqual([
+      { key: "paused_projects", value: { projectId: "p1", paused: true } },
+    ]);
+    expect(buildStarts).toBe(0);
+  });
+
+  it("starts the builds that waited once a pause is lifted, also when Windmill is down", async () => {
+    expect((await change({ name: "paused", value: false })).status).toBe(204);
+    await vi.waitFor(() => expect(buildStarts).toBe(1));
+    isWindmillDown = true;
+    const lift = { name: "paused", value: false, projectId: "p1" };
+    expect((await change(lift)).status).toBe(204);
+    await vi.waitFor(() => expect(buildStarts).toBe(2));
+  });
+
+  it("answers for a value it does not take, and for an unknown project", async () => {
+    expect((await change({ name: "dryRun", value: false })).status).toBe(400);
+    expect(changes).toEqual([]);
+    const unknown = { name: "paused", value: true, projectId: "p9" };
+    expect((await change(unknown)).status).toBe(404);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    const pause = { name: "paused", value: true };
+    expect((await post("/settings", pause, { headers })).status).toBe(401);
+    expect(changes).toEqual([]);
   });
 });
 

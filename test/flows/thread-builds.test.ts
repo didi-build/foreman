@@ -126,6 +126,15 @@ describe("a tap on Build it", () => {
     },
   );
 
+  it("waits while its project is paused", async () => {
+    const { f } = await tapped();
+    await f.setting("paused_projects", [f.projectId]);
+    expect((await buildFlow(f.deps)).builds).toEqual([]);
+    expect(await ideas(f)).toEqual([]);
+    await f.setting("paused_projects", []);
+    expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
+  });
+
   it("goes on after a run that was cut short once the idea was there", async () => {
     const { f, id } = await tapped();
     const { transaction } = f.store;
