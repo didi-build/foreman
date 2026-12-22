@@ -11,7 +11,8 @@ export const MAIN_CHAT_EVENTS = 40;
 /** A thread longer than this is not sent. About 150,000 tokens (D-405). */
 export const MAX_THREAD_CHARS = 500_000;
 
-const quoted = (tag: string, text: string, attributes = ""): string =>
+/** Text as data, between tags that nothing inside can close. */
+export const quoted = (tag: string, text: string, attributes = ""): string =>
   `<${tag}${attributes}>\n${text.replaceAll("</", "<\\/")}\n</${tag}>`;
 
 const attribute = (name: string, value: string): string =>
@@ -68,6 +69,18 @@ const BUILT =
 const speakerLine = (speaker: PersonaId): string =>
   `You speak now as ${PERSONA_NAMES[speaker]}, and only as ${PERSONA_NAMES[speaker]}.`;
 
+/** The most other pieces of work a thread's personas read. */
+export const OTHER_WORKS = 25;
+
+/** What was settled in another thread is all that is known of it until its plan is accepted. */
+const otherWork = ({ title, stage, settled }: AppWork): string =>
+  [
+    `- ${title}: ${STAGES[stage]}`,
+    ...(stage === "planning" || stage === "ready"
+      ? settled.map(({ text }) => `  settled there: ${text}`)
+      : []),
+  ].join("\n");
+
 /** How a thread stands, and who speaks. */
 export function threadTurn(options: {
   project: { name: string; hosting: string };
@@ -76,12 +89,18 @@ export function threadTurn(options: {
   team: readonly PersonaId[];
   turn: NextTurn;
   isBuilt: boolean;
+  /** The project's other work, newest first. */
+  others: readonly AppWork[];
 }): string {
-  const { project, title, plan, team, turn, isBuilt } = options;
+  const { project, title, plan, team, turn, isBuilt, others } = options;
   const { draft } = plan;
   return [
     quoted("project", `${project.name}, hosted on ${project.hosting}`),
     quoted("idea", title),
+    quoted(
+      "other_work_in_this_project",
+      others.slice(0, OTHER_WORKS).map(otherWork).join("\n") || "none",
+    ),
     `In the thread so far: ${team.map((persona) => PERSONA_NAMES[persona]).join(", ") || "nobody yet"}.`,
     plan.settled.length === 0
       ? "Nothing is settled yet."

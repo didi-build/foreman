@@ -393,6 +393,12 @@ The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. 
 
 Roles: `factory_app` inserts and reads. The runner reads.
 
+## project_summaries and the plan views (migration 0053, ADR 0128, D-602)
+
+`project_summaries`: the newest repo map brief of each project: `project_id` (its key), `commit_sha`, `summary` and `at`. The runner writes it when Triage reads the map. The app's role reads it.
+
+`app_accepted_plans` and `app_returned_plans` are views for the app's role, which reads neither `decisions` nor `evidence`. The first holds each active `plan_accepted` with its title, plan, product direction and who accepted it. The second holds Didi's words on each plan they sent back.
+
 ## daily_checks (migration 0047)
 
 One row per daily check, for the app's daily report (ADR 0126, slice 3b). Counts and one amount, and none of the check's words. Append-only.

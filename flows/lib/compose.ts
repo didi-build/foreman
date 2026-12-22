@@ -117,6 +117,10 @@ import { createGitHubWriteHttp } from "../../src/adapters/github/write-http.ts";
 import { createPublicNames } from "../../src/adapters/dns/public-names.ts";
 import { createGitHubScreenshotBundles } from "../../src/adapters/screenshots/github-artifacts.ts";
 import { createThreadBuilds } from "../../src/adapters/store-postgres/chat-store.ts";
+import {
+  createProjectSummaries,
+  type ProjectSummaries,
+} from "../../src/adapters/store-postgres/project-summaries.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { databasePoolConfig } from "../../src/adapters/store-postgres/tls.ts";
 import type { AddOnlyApplies } from "../../src/core/add-only-applies.ts";
@@ -265,6 +269,7 @@ export interface FlowDeps extends ReconcileDeps {
   tasks: TaskSource;
   /** Didi's taps on "Build it" in the app (ADR 0129). */
   threadBuilds: ThreadBuilds;
+  projectSummaries: ProjectSummaries;
   /**
    * CI's screenshot bundles for option capture, the screen lock and the Council's visual call
    * (D-242, ADR 0120), read as workflow artifacts with the runner App's `actions: read` token
@@ -855,6 +860,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
   return {
     store,
     threadBuilds: createThreadBuilds(pool),
+    projectSummaries: createProjectSummaries(pool),
     contracts,
     guards: GUARDS,
     clock,

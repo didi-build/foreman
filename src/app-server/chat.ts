@@ -37,6 +37,7 @@ import {
   type ChatFailure,
   type NextTurn,
 } from "../core/chat.ts";
+import { projectRecords } from "../core/project-records.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import type { AskModel, ChatQuestion } from "./chat-model.ts";
 
@@ -119,18 +120,27 @@ export function createChat(options: ChatOptions): Chat {
           }),
       };
     }
-    const { events, plan, title, projectId, build } = chat;
+    const { id, events, plan, title, projectId, build } = chat;
     const isBuilt = build !== null;
     const read = isBuilt ? readBuiltForm : readThreadForm;
     const conversation = chatTranscript(events);
     if (conversation.length > MAX_THREAD_CHARS) return { failure: "too_long" };
-    const { projects } = await readWorkspace();
+    const { projects, works } = await readWorkspace();
     const project = projects.find(({ id }) => id === projectId);
     if (project === undefined) throw new Error("the thread's project is gone");
     return {
       instructions: instructions.thread,
+      records: projectRecords(await store.readProjectRecords(projectId)),
       conversation,
-      turn: threadTurn({ project, title, plan, team: chatTeam(events), turn, isBuilt }),
+      turn: threadTurn({
+        project,
+        title,
+        plan,
+        team: chatTeam(events),
+        turn,
+        isBuilt,
+        others: works.filter((work) => work.projectId === projectId && work.id !== id),
+      }),
       form: isBuilt ? BUILT_FORM : THREAD_FORM,
       read: (answer) => read(answer, { events, plan, turn }),
     };

@@ -16,6 +16,7 @@ import {
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { asked, said } from "../../src/core/chat-testing.ts";
+import { createProjectSummaries } from "../../src/adapters/store-postgres/project-summaries.ts";
 import { chatPlanHash, MAIN_CHAT, NO_PLAN } from "../../src/core/chat.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
@@ -249,6 +250,113 @@ describe.skipIf(!adminUrl)(
         } finally {
           await runner.end();
         }
+      });
+    });
+
+    describe("what a thread reads of its project (migration 0053, D-602)", () => {
+      const other = randomUUID();
+      const idea = randomUUID();
+      const decide = async (over: Record<string, unknown>) => {
+        const row = {
+          id: randomUUID(),
+          project_id: PROJECT,
+          node_id: idea,
+          kind: "council_decision",
+          scope: {},
+          text_verbatim: "",
+          by_actor: "runner",
+          recorded_at: AT,
+          ...over,
+        };
+        await owner.query(
+          `insert into factory.decisions (${Object.keys(row).join(", ")})
+           values (${Object.keys(row)
+             .map((_, index) => `$${index + 1}`)
+             .join(", ")})`,
+          Object.values(row),
+        );
+        return row.id;
+      };
+      const accepted = { kind: "plan_accepted", recordedBy: "runner" };
+
+      it("gets the accepted plans, the returned ones and the summary, and nothing else", async () => {
+        await owner.query(
+          "insert into factory.projects (id, slug, name, repo, deploy_target, created_at) values ($1, 'other-one', 'Other', 'example/other', 'cloudflare', $2)",
+          [other, AT],
+        );
+        await owner.query(
+          `insert into factory.nodes (id, project_id, type, state, owner_role, title,
+             state_since, created_at, updated_at)
+           values ($1, $2, 'idea', 'triage', 'triage', 'Tags', $3, $3, $3)`,
+          [idea, PROJECT, AT],
+        );
+        const submission = randomUUID();
+        await owner.query(
+          `insert into factory.evidence (id, node_id, kind, ref, payload, recorded_by, recorded_at)
+           values ($1, $2, 'agent_report', 'plan', $3, 'planning', $4)`,
+          [submission, idea, { productDirection: "Simple.", secret: "no" }, AT],
+        );
+        await decide({
+          scope: { ...accepted, submissionId: submission },
+          text_verbatim: "Labels.",
+        });
+        await decide({ text_verbatim: "a private decision" });
+        const reversed = await decide({ scope: accepted, text_verbatim: "undone" });
+        await owner.query(
+          "insert into factory.decision_events (id, decision_id, kind, recorded_by, recorded_at) values ($1, $2, 'reversed', 'didi', $3)",
+          [randomUUID(), reversed, AT],
+        );
+        for (const topic of [`plan-approval:${idea}`, "another-topic"]) {
+          const answer = await decide({
+            kind: "answer",
+            by_actor: "didi",
+            text_verbatim: `words on ${topic === "another-topic" ? "something else" : "the plan"}`,
+          });
+          await owner.query(
+            `insert into factory.gate_requests (id, project_id, node_id, topic_key, kind, owner,
+               blocking, status, payload, decision_id, created_at, answered_at)
+             values ($1, $2, $3, $4, 'scope', 'didi', true, 'answered', '{}', $5, $6, $6)`,
+            [randomUUID(), PROJECT, idea, topic, answer, AT],
+          );
+        }
+        const runner = new pg.Pool({
+          connectionString: owner.options.connectionString,
+          max: 1,
+          options: "-c role=factory_runner",
+        });
+        const summaries = createProjectSummaries(runner);
+        const summary = { commitSha: "a".repeat(40), text: "old", at: AT };
+        try {
+          await summaries.save(PROJECT, summary);
+          await summaries.save(PROJECT, { ...summary, text: "- src/ (3 files)" });
+        } finally {
+          await runner.end();
+        }
+
+        expect(await store.readProjectRecords(PROJECT)).toEqual({
+          summary: { ...summary, text: "- src/ (3 files)" },
+          accepted: [
+            {
+              title: "Tags",
+              plan: "Labels.",
+              productDirection: "Simple.",
+              acceptedBy: "didi",
+              at: AT,
+            },
+          ],
+          returned: [{ title: "Tags", words: "words on the plan", at: AT }],
+        });
+        for (const sql of [
+          "update factory.project_summaries set summary = 'x'",
+          "select id from factory.decisions",
+          "select id from factory.evidence",
+        ])
+          await expect(app.query(sql)).rejects.toThrow(/permission denied/);
+        expect(await store.readProjectRecords(other)).toEqual({
+          summary: null,
+          accepted: [],
+          returned: [],
+        });
       });
     });
 
