@@ -11,6 +11,7 @@ import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { chatEvents, didi, said } from "../../src/core/chat-testing.ts";
 import { chatPlanHash } from "../../src/core/chat.ts";
 import { latestSubmission, planApprovalTopic } from "../../src/core/plans.ts";
+import { repoMapBrief } from "../../src/core/repo-map.ts";
 import { REPO } from "../reconcile-fixture.ts";
 import { REPO_MAP } from "../triage-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
@@ -94,6 +95,17 @@ describe("a tap on Build it", () => {
       }),
     );
     expect(await f.store.listRuns({ nodeId: id })).toMatchObject([{ bot: "triage" }]);
+    // Triage read the code's map, so the next thread of the project knows the code (D-602).
+    expect(f.summaries.get(f.projectId)).toMatchObject({
+      commitSha: REPO_MAP.commitSha,
+      text: repoMapBrief(REPO_MAP),
+    });
+  });
+
+  it("starts Triage also when the code's summary cannot be kept", async () => {
+    const { f } = await tapped();
+    f.deps.projectSummaries.save = () => Promise.reject(new Error("no such table"));
+    expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
   });
 
   it("makes one idea however often it is taken", async () => {

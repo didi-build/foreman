@@ -357,6 +357,35 @@ describe("a thread", () => {
   });
 });
 
+describe("what a thread knows of its project", () => {
+  it("reads the records before the conversation, and the project's other work after it", async () => {
+    store.records.accepted.push({
+      title: "Tags",
+      plan: "Labels on each note.",
+      productDirection: null,
+      acceptedBy: "didi",
+      at: NOW,
+    });
+    store.put("t1", "p1", didi("Search"));
+    store.put("t2", "p1", didi("Something else"));
+    store.chats.get("t2")!.title = "Sharing";
+    await chat.resume();
+    await chat.settled();
+    const request = requests.find((sent) => conversationOf(sent).includes("Search"))!;
+    const blocks = request.messages[0]!.content as { text: string }[];
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]!.text).toContain("Labels on each note.");
+    expect(blocks[1]!.text).toContain("Search");
+    expect(blocks[2]!.text).toContain("- Sharing: being planned");
+  });
+
+  it("tells the main chat nothing of them", async () => {
+    await send(MAIN_CHAT, "Hello");
+    await chat.settled();
+    expect(conversationOf(requests[0]!)).not.toContain("project_records");
+  });
+});
+
 describe("Build it", () => {
   const PLAN = {
     settled: [],

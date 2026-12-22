@@ -16,6 +16,10 @@ import {
 import type { PersonaId } from "../../core/personas.ts";
 import { SUBMITTABLE_STATES } from "../../core/plans.ts";
 import {
+  PROJECT_RECORD_LIMITS,
+  type ProjectRecords,
+} from "../../core/project-records.ts";
+import {
   ROUTING_SETTINGS,
   type Route,
   type RoutingSettingValues,
@@ -73,6 +77,8 @@ export interface ChatStore {
     at: Date,
   ): Promise<BuildTap>;
   readRoutingSettings(): Promise<RoutingSettingValues>;
+  /** What a thread reads of its project (D-602). */
+  readProjectRecords(projectId: string): Promise<ProjectRecords>;
 }
 
 type Query = Pick<pg.PoolClient, "query">;
@@ -281,6 +287,31 @@ export function createChatStore(pool: pg.Pool): ChatStore {
         catalog: valueOf(ROUTING_SETTINGS.catalog),
         providers: valueOf(ROUTING_SETTINGS.providers),
         outputNeeds: valueOf(ROUTING_SETTINGS.outputNeeds),
+      };
+    },
+
+    async readProjectRecords(projectId) {
+      const summaries = await pool.query<NonNullable<ProjectRecords["summary"]>>(
+        `select commit_sha as "commitSha", summary as text, at
+         from factory.project_summaries where project_id = $1`,
+        [projectId],
+      );
+      const accepted = await pool.query<ProjectRecords["accepted"][number]>(
+        `select title, plan, product_direction as "productDirection",
+                accepted_by as "acceptedBy", at
+         from factory.app_accepted_plans where project_id = $1
+         order by at desc, id limit $2`,
+        [projectId, PROJECT_RECORD_LIMITS.accepted],
+      );
+      const returned = await pool.query<ProjectRecords["returned"][number]>(
+        `select title, words, at from factory.app_returned_plans
+         where project_id = $1 order by at desc, id limit $2`,
+        [projectId, PROJECT_RECORD_LIMITS.returned],
+      );
+      return {
+        summary: summaries.rows[0] ?? null,
+        accepted: accepted.rows,
+        returned: returned.rows,
       };
     },
   };

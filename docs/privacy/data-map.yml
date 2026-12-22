@@ -118,7 +118,10 @@ other_items:
     who_can_see: >-
       operator, the app's service, the runner (read only), and the model provider the chat's route
       names, which gets the conversation it answers and, in the main chat, a short list of every
-      project's work, open questions and costs
+      project's work, open questions and costs. In a thread it also gets the project's accepted
+      plans, the plans the operator sent back with their words, what was settled in the project's
+      other threads, and a summary of its code (folder and file names and what they export, table
+      factory.project_summaries)
     source: src/adapters/store-postgres/chat-store.ts
     verified: false
   # Windmill's job history (D-294). Flow inputs and results stay in Windmill after each run.

@@ -60,6 +60,8 @@ export interface ChatQuestion {
   speaker: PersonaId;
   /** The same for every turn of a kind of conversation. */
   instructions: string;
+  /** What the project's records say, for a thread. */
+  records?: string;
   conversation: string;
   /** How things stand and who speaks now. */
   turn: string;
@@ -151,6 +153,7 @@ export function createChatModel(options: ChatModelOptions): AskModel {
       maxOutputTokens,
       system: question.instructions,
       tools: [],
+      ...(question.records === undefined ? {} : { context: question.records }),
       input: question.conversation,
       turn: question.turn,
       outputSchema: question.form,

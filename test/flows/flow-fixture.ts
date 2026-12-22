@@ -275,6 +275,8 @@ export function flowDepsFor(
   const modelEval = createFakeModelEval();
   /** The app's threads whose plan Didi tapped "Build it" on (ADR 0129). */
   const threads: ChatRecord[] = [];
+  /** The summaries of code kept for the app's chat, by project (D-602). */
+  const summaries = new Map<string, { commitSha: string; text: string; at: Date }>();
   const tasksFor: RunToStart[] = [];
   const tokens: string[] = [];
   let executions: number | null = 120;
@@ -300,6 +302,11 @@ export function flowDepsFor(
     bootstrapRuns: bootstrap,
     addOnlyApplies,
     modelEval,
+    projectSummaries: {
+      async save(projectId, summary) {
+        summaries.set(projectId, summary);
+      },
+    },
     threadBuilds: {
       async waiting() {
         const states = await Promise.all(
@@ -357,6 +364,7 @@ export function flowDepsFor(
     addOnlyApplies,
     modelEval,
     threads,
+    summaries,
     tasksFor,
     tokens,
     setExecutions: (count: number | null) => {
@@ -392,6 +400,7 @@ export async function createFlowFixture(
     addOnlyApplies,
     modelEval,
     threads,
+    summaries,
     tasksFor,
     tokens,
     setExecutions,
@@ -434,6 +443,7 @@ export async function createFlowFixture(
     addOnlyApplies,
     modelEval,
     threads,
+    summaries,
     tasksFor,
     tokens,
     setExecutions,

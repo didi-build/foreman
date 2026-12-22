@@ -5,10 +5,13 @@ import { randomUUID } from "node:crypto";
 import type { ChatCall, ChatStore } from "../src/adapters/store-postgres/chat-store.ts";
 import type { ChatRecord } from "../src/core/app-chats.ts";
 import { chatPlanHash, MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
+import type { ProjectRecords } from "../src/core/project-records.ts";
 import type { RoutingSettingValues } from "../src/core/routing.ts";
 
 export interface MemoryChatStore extends ChatStore {
   chats: Map<string, ChatRecord>;
+  /** The same for every project. */
+  records: ProjectRecords;
   calls: (ChatCall & { chatId: string })[];
   /** A conversation as it was before the service started. */
   put(id: string, projectId: string | null, ...entries: ChatEntry[]): void;
@@ -20,6 +23,7 @@ export function createMemoryChatStore(
 ): MemoryChatStore {
   const chats = new Map<string, ChatRecord>();
   const calls: MemoryChatStore["calls"] = [];
+  const records: ProjectRecords = { summary: null, accepted: [], returned: [] };
   let seq = 0;
 
   function add(chatId: string, id: string, entry: ChatEntry, at: Date): void {
@@ -44,6 +48,7 @@ export function createMemoryChatStore(
 
   return {
     chats,
+    records,
     calls,
     put,
     listChatIds: async () => [...chats.keys()],
@@ -83,5 +88,6 @@ export function createMemoryChatStore(
       return "added";
     },
     readRoutingSettings: async () => routing,
+    readProjectRecords: async () => structuredClone(records),
   };
 }

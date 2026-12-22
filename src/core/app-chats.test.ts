@@ -164,8 +164,19 @@ describe("what a chat's model reads", () => {
         last: false,
       },
       isBuilt: false,
+      others: [
+        { ...threadWork(thread([])), title: "Tags" },
+        { ...threadWork(thread([])), title: "Export", stage: "done" },
+      ].map((work) => ({
+        ...work,
+        settled: [{ persona: "product", text: "Only on the web" }],
+      })) as AppWork[],
     });
     expect(text).toContain("1. On the phone");
+    // What was settled counts until the plan is accepted, which then says it.
+    expect(text).toContain(
+      "- Tags: being planned\n  settled there: Only on the web\n- Export: done\n</other_work_in_this_project>",
+    );
     expect(text).toContain("There is no plan yet.");
     expect(text).toContain("You speak now as the Developer");
     expect(text).toContain("Is it hard?");

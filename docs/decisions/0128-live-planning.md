@@ -1,6 +1,6 @@
 # 0128. Live planning: how the chat runs, what it stores and what it reads
 
-- **Status:** accepted on 2026-12-22 (D-591 to D-596). It settles how ADR 0125 item 4 is built. Slice 4a is built in its first two pull requests (PR 394 and the one after it).
+- **Status:** accepted on 2026-12-22 (D-591 to D-596; D-602 and D-603 added the same day with slice 4b). It settles how ADR 0125 item 4 is built. Slice 4a is built in its first two pull requests (PR 394 and the one after it).
 - **Date:** 2026-12-22
 - **Related:** D-117, D-162, D-230, D-273, D-396, D-400, D-401, D-403, D-404, D-405, D-409, D-411, D-462, D-463, D-464, D-483, D-498, D-531, D-572 to D-576, D-583, N-125, [ADR 0114](./0114-model-evaluation-routing-and-tiers.md), [ADR 0116](./0116-planning-chat.md), [ADR 0119](./0119-personas-and-tasks.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md)
 
@@ -40,7 +40,11 @@ Foreman's agents run as Windmill flows that start a Kubernetes Job for each ques
    - The chat has its own key at `platform/app-server/models/<provider>`, so its spending can have its own limit at the provider.
 6. **What the chat reads grows in slices (D-596).** Didi's words are the only instructions. Everything else is framed as data.
    - First slice: the conversation, the plan card and, in the main chat, the short status list of ADR 0125: each piece of work's project, title, stage, whether it needs Didi and its cost.
-   - Second slice: the planning reads of D-273 and the project's summary (D-403), and the notes file of D-404.
+   - Second slice, in threads only: the project's accepted plans, the plans Didi sent back with their words, and a summary of the project's code (D-602). The project's other work comes with what was settled there (D-603).
+     - The app's role still reads no decision and no evidence. It gets two views that hold only plans.
+     - The summary is the repo map brief of D-251, which names folders, files and what they export. The runner keeps the newest one each time Triage reads the map, with its commit. A project has none until its first Triage, and the thread then says so.
+     - These records change seldom, so they come before the conversation with a cache breakpoint of their own.
+   - The notes file of D-404 is not built. It was meant to carry over what was set aside or already answered from one chat to the next. A thread now keeps each settled point as a record, and every other thread of the project reads those directly. So no model has to write a file, and nothing in it has to be checked for secrets or deleted. If threads turn out to miss something, the file can still come.
    - Later: reading the code when a question needs it, in a Job of its own as ADR 0116 says.
    - Until a slice is there, the instructions tell the personas what they cannot see, so they say so and do not guess.
 
@@ -97,19 +101,20 @@ The main chat has no end, so it sends its newest 40 messages. A thread sends all
 ## Order of the work
 
 - **4a.** The tables, the rules, the service's side and the app's read. Then the key's place in the cluster, which switches the chat on.
-- **4b.** The planning reads, the project's summary and the notes file.
+- **4b.** The planning reads, the project's summary and what other threads settled.
 - **4c.** Reading the code.
 
 Item 5 of ADR 0125, "Build it", follows 4a and does not wait for 4b or 4c.
 
 ## What changes for earlier decisions
 
-| Decision            | What happens to it                                                                            |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| ADR 0126, tables    | Kept. The role gets four more tables of its own and no new right on Foreman's records         |
-| D-583               | One read stays. It can wait for a change, in place of a stream                                |
-| D-400               | Kept as the start. The model is a setting, so another one is a change of one row, not of code |
-| D-403, D-404, D-405 | Kept, and built in the later slices                                                           |
+| Decision         | What happens to it                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| ADR 0126, tables | Kept. The role gets four more tables of its own and no new right on Foreman's records         |
+| D-583            | One read stays. It can wait for a change, in place of a stream                                |
+| D-400            | Kept as the start. The model is a setting, so another one is a change of one row, not of code |
+| D-403, D-405     | Kept. D-403's usual reads and summary are slice 4b, and reading the code is 4c                |
+| D-404            | Not built. What other threads settled takes its place (D-603), unless Didi wants the file     |
 
 ## Open points
 
