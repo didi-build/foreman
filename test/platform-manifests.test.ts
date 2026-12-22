@@ -31,14 +31,17 @@ import type {
   NetworkPolicyPeer,
   Resources,
 } from "../src/adapters/agent-runtime/kubernetes/objects.ts";
+import { appServerSettings } from "../src/app-server/settings.ts";
 import { readProxyConfig } from "../src/egress-proxy/config.ts";
 import { parseStateApiUpstream } from "../src/egress-proxy/state-api.ts";
 import {
+  APP_SERVER,
   CLOUDFLARED,
   PLATFORM_NAMESPACE,
   PLATFORM_POOL,
   PLATFORM_SECRETS,
   DEFAULT_DATABASE_PORT,
+  GOOGLE_PROXY,
   RECEIVER,
   RUN_WATCHER,
   STATE_API,
@@ -77,6 +80,7 @@ const PLATFORM: PlatformSettings = {
     receiver: `registry.example.com/foreman/github-receiver${digest("e")}`,
     egressProxy: `registry.example.com/foreman/egress-proxy${digest("a")}`,
     runWatcher: `registry.example.com/foreman/run-watcher${digest("b")}`,
+    appServer: `registry.example.com/foreman/app-server${digest("c")}`,
   },
   serviceUser: 1000,
   resources: {
@@ -85,8 +89,11 @@ const PLATFORM: PlatformSettings = {
     cloudflared: resources,
     windmillProxy: resources,
     runWatcher: resources,
+    appServer: resources,
+    googleProxy: resources,
   },
   windmill: { host: "windmill.example.com", workspace: "rehearsal" },
+  app: { host: "app.example.com" },
   receiver: {
     developerAppLogin: "example-developer[bot]",
     designerAppLogin: "example-designer[bot]",
@@ -229,13 +236,15 @@ describe("platform namespace (unit: ADR 0106 section 1)", () => {
     }
   });
 
-  it("runs the state API, the receiver, the tunnel connector, the Windmill proxy and the run watcher, each with a ClusterIP Service where called", () => {
+  it("runs the state API, the receiver, the tunnel connector, the Windmill proxy, the run watcher, and the app's service with its proxy, each with a ClusterIP Service where called", () => {
     expect(deployments.map((d) => d.metadata.name)).toEqual([
       STATE_API.name,
       RECEIVER.name,
       CLOUDFLARED.name,
       WINDMILL_PROXY.name,
       RUN_WATCHER.name,
+      APP_SERVER.name,
+      GOOGLE_PROXY.name,
     ]);
     const services = ofKind("Service");
     expect(
@@ -245,6 +254,8 @@ describe("platform namespace (unit: ADR 0106 section 1)", () => {
       [STATE_API_PUBLIC.name, "ClusterIP", STATE_API_PUBLIC.port],
       [RECEIVER.name, "ClusterIP", RECEIVER.port],
       [WINDMILL_PROXY.name, "ClusterIP", WINDMILL_PROXY.port],
+      [APP_SERVER.name, "ClusterIP", APP_SERVER.port],
+      [GOOGLE_PROXY.name, "ClusterIP", GOOGLE_PROXY.port],
     ]);
     for (const s of services) {
       const target =
@@ -537,7 +548,7 @@ describe("tunnel connector and receiver (unit: D-195)", () => {
     expect(ingressPorts(STATE_API.name, platformPod(RECEIVER.name))).toEqual([]);
   });
 
-  it("the connector takes no ingress, and reaches only DNS, the receiver, the state API's public port, public 443 and the tunnel edge", () => {
+  it("the connector takes no ingress, and reaches only DNS, the receiver, the state API's public port, the app's service, public 443 and the tunnel edge", () => {
     const policy = policyOf(CLOUDFLARED.name);
     expect(policy.spec.ingress).toEqual([]);
     const reachable = policy.spec.egress.map((rule) => ({
@@ -559,6 +570,10 @@ describe("tunnel connector and receiver (unit: D-195)", () => {
       {
         ports: [`TCP/${STATE_API_PUBLIC.port}`],
         to: [`pods:${JSON.stringify(STATE_API.podLabels)}`],
+      },
+      {
+        ports: [`TCP/${APP_SERVER.port}`],
+        to: [`pods:${JSON.stringify(APP_SERVER.podLabels)}`],
       },
       { ports: ["TCP/443"], to: ["public:0.0.0.0/0"] },
       { ports: ["TCP/7844", "UDP/7844"], to: ["public:0.0.0.0/0"] },
@@ -1041,12 +1056,16 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
       expect(egressPorts(p).join(",")).not.toContain("/7844");
   });
 
-  it("only the state API and the receiver may reach the database port", () => {
-    expect(allows("TCP/5432")).toEqual([STATE_API.name, RECEIVER.name]);
+  it("only the state API, the receiver and the app's service may reach the database port", () => {
+    expect(allows("TCP/5432")).toEqual([
+      STATE_API.name,
+      RECEIVER.name,
+      APP_SERVER.name,
+    ]);
     for (const p of runPolicies) expect(egressPorts(p)).not.toContain("TCP/5432");
   });
 
-  it("only the tunnel connector and the Windmill proxy may reach 443 on public addresses (D-284); the run watcher only the API server's address", () => {
+  it("only the tunnel connector and the two proxies may reach 443 on public addresses (D-284); the run watcher only the API server's address", () => {
     const toPublic443 = policies
       .filter((p) =>
         p.spec.egress.some(
@@ -1056,13 +1075,116 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
         ),
       )
       .map((p) => p.metadata.name);
-    expect(toPublic443.sort()).toEqual([CLOUDFLARED.name, WINDMILL_PROXY.name]);
+    expect(toPublic443.sort()).toEqual([
+      CLOUDFLARED.name,
+      GOOGLE_PROXY.name,
+      WINDMILL_PROXY.name,
+    ]);
     // Here the API server's port is 443 too, but the watcher's rule names one address only.
     expect(allows("TCP/443").sort()).toEqual(
-      [CLOUDFLARED.name, RUN_WATCHER.name, WINDMILL_PROXY.name].sort(),
+      [
+        CLOUDFLARED.name,
+        GOOGLE_PROXY.name,
+        RUN_WATCHER.name,
+        WINDMILL_PROXY.name,
+      ].sort(),
     );
     expect(allows("UDP/443")).toEqual([]);
   });
+});
+
+describe("the app's service and its proxy (unit: ADR 0126, D-580, D-581)", () => {
+  const envOf = (name: string) =>
+    deploymentOf(name).spec.template.spec.containers.flatMap((c) => c.env);
+  const plainEnvOf = (name: string): Record<string, string> =>
+    Object.fromEntries(
+      envOf(name).flatMap((e) => ("value" in e ? [[e.name, e.value]] : [])),
+    );
+  const egressOf = (name: string) =>
+    policies
+      .find((p) => p.metadata.name === name)
+      ?.spec.egress.map((rule) => ({
+        ports: rule.ports.map((p) => p.port),
+        to: rule.to.map((peer) =>
+          peer.ipBlock
+            ? "public"
+            : (peer.podSelector?.matchLabels?.app ?? "cluster-dns"),
+        ),
+      }));
+
+  it("takes requests from the tunnel connector only", () => {
+    const callers = deployments
+      .map((d) => d.metadata.name)
+      .filter((name) => ingressPorts(APP_SERVER.name, platformPod(name)).length > 0);
+    expect(callers).toEqual([CLOUDFLARED.name]);
+    for (const pod of [agentProxyPod, agentPod])
+      expect(ingressPorts(APP_SERVER.name, pod)).toEqual([]);
+  });
+
+  it("reaches DNS, the database and its own proxy, and nothing else", () => {
+    expect(egressOf(APP_SERVER.name)).toEqual([
+      { ports: [53, 53], to: ["cluster-dns"] },
+      { ports: [DEFAULT_DATABASE_PORT], to: ["public"] },
+      { ports: [GOOGLE_PROXY.port], to: [GOOGLE_PROXY.name] },
+    ]);
+  });
+
+  it("has a proxy that only it may call, and that lets through Google's two addresses only", () => {
+    const callers = deployments
+      .map((d) => d.metadata.name)
+      .filter((name) => ingressPorts(GOOGLE_PROXY.name, platformPod(name)).length > 0);
+    expect(callers).toEqual([APP_SERVER.name]);
+    expect(egressOf(GOOGLE_PROXY.name)).toEqual([
+      { ports: [53, 53], to: ["cluster-dns"] },
+      { ports: [443], to: ["public"] },
+    ]);
+    const config = readProxyConfig(plainEnvOf(GOOGLE_PROXY.name));
+    expect([...config.allowedHosts].sort()).toEqual([
+      "oauth2.googleapis.com",
+      "www.googleapis.com",
+    ]);
+    expect(config.providers).toEqual([]);
+    expect(config.credentials.size).toBe(0);
+  });
+
+  it("starts with the manifest's environment, and lets nobody in before Didi's account id is stored", () => {
+    const required = Object.fromEntries(
+      envOf(APP_SERVER.name).flatMap((e) =>
+        "valueFrom" in e &&
+        "secretKeyRef" in e.valueFrom &&
+        e.valueFrom.secretKeyRef.optional !== true
+          ? [
+              [
+                e.name,
+                e.name === "DATABASE_URL"
+                  ? "postgresql://test-only@db.example.com:5432/postgres"
+                  : "test-only",
+              ],
+            ]
+          : [],
+      ),
+    );
+    const config = readConfig(appServerSettings(), {
+      ...plainEnvOf(APP_SERVER.name),
+      ...required,
+    });
+    expect(config).toMatchObject({
+      port: APP_SERVER.port,
+      origin: "https://app.example.com",
+      windmillHost: PLATFORM.windmill.host,
+      ownerAccountId: "not-set",
+    });
+    expect(plainEnvOf(APP_SERVER.name).HTTPS_PROXY).toBe(serviceUrl(GOOGLE_PROXY));
+  });
+
+  it.each(["https://app.example.com", "App.example.com", "app"])(
+    "refuses %s as the app's host name",
+    (host) => {
+      expect(() => platformObjects({ ...PLATFORM, app: { host } }, PROJECTS)).toThrow(
+        /app host/,
+      );
+    },
+  );
 });
 
 describe("the shared Windmill proxy (unit: D-284, D-328, O-101)", () => {

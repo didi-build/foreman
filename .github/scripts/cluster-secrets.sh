@@ -29,6 +29,10 @@ SECRETS=(
   "state-api-windmill-plan-approval-token token   STATE_API_WINDMILL_TOKEN    state-api"
   "github-receiver-windmill-token         token   RECEIVER_WINDMILL_TOKEN     github-receiver"
   "run-watcher-windmill-token             token   RUN_WATCHER_WINDMILL_TOKEN  run-watcher"
+  "app-server-database                    url     APP_SERVER_DATABASE_URL     app-server"
+  "app-server-google-client-id            value   APP_SERVER_GOOGLE_CLIENT_ID app-server"
+  "app-server-google-client-secret        value   APP_SERVER_GOOGLE_CLIENT_SECRET app-server"
+  "app-server-google-account-id           value   APP_SERVER_GOOGLE_ACCOUNT_ID app-server"
 )
 
 changed=()

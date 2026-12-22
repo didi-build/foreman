@@ -1026,6 +1026,7 @@ describe("the images workflow (unit: D-336)", () => {
       receiver: "foreman-github-receiver",
       egressProxy: "foreman-egress-proxy",
       runWatcher: "foreman-run-watcher",
+      appServer: "foreman-app-server",
     };
     for (const [key, name] of Object.entries(expected)) {
       expect(build, key).toContain(`${key}: $r["${name}"]`);
