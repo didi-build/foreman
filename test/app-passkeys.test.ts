@@ -61,6 +61,7 @@ const store: SessionStore & PasskeyStore = {
   },
 };
 const sessions = createSessions(store, clock);
+const noChat = () => Promise.reject(new Error("not used here"));
 
 beforeAll(async () => {
   const logger = createLogger("app-server", (line) => logs.push(line));
@@ -81,6 +82,8 @@ beforeAll(async () => {
         androidOrigin: ANDROID.origin,
         now: clock,
       }),
+      chat: { say: noChat, tryAgain: noChat, changed: noChat },
+      readChat: noChat,
       ownerAccountId: "1",
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",

@@ -129,7 +129,7 @@ describe("what a chat's model reads", () => {
     );
     expect(text.match(/<\/didi>/g)).toHaveLength(1);
     expect(text.match(/<\/product>/g)).toHaveLength(1);
-    expect(text).toContain("- B (recommended)");
+    expect(text).toContain("</product>\n<choices>\n- A\n- B (recommended)\n</choices>");
     expect(text).not.toContain("unreachable");
   });
 

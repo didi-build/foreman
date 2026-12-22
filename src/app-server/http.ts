@@ -6,8 +6,8 @@ export type Route = (
   response: ServerResponse,
 ) => Promise<void>;
 
-/** Room for a passkey's answer, the largest body the app sends. */
-const MAX_BODY_BYTES = 10_000;
+/** Room for the longest message, in which a character can take four bytes. */
+const MAX_BODY_BYTES = 40_000;
 
 export function cookieOf(request: IncomingMessage, name: string): string | undefined {
   for (const pair of (request.headers.cookie ?? "").split(";")) {

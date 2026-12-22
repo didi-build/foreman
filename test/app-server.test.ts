@@ -54,6 +54,7 @@ let challenge: string;
 let nonce: string;
 let service: RunningService;
 let address = 0;
+const noChat = () => Promise.reject(new Error("not used here"));
 
 const encoded = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -121,6 +122,9 @@ beforeAll(async () => {
       }),
       // Passkeys are tested in test/app-passkeys.test.ts.
       passkeys: {} as Passkeys,
+      // The chat is tested in test/app-chat.test.ts.
+      chat: { say: noChat, tryAgain: noChat, changed: noChat },
+      readChat: noChat,
       ownerAccountId: OWNER,
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",

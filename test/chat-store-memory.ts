@@ -1,0 +1,72 @@
+// The chats' store in memory, for the chat service's tests. The one on Postgres is tested in
+// test/db/chat-store.test.ts.
+import { randomUUID } from "node:crypto";
+
+import type { ChatCall, ChatStore } from "../src/adapters/store-postgres/chat-store.ts";
+import type { ChatRecord } from "../src/core/app-chats.ts";
+import { MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
+import type { RoutingSettingValues } from "../src/core/routing.ts";
+
+export interface MemoryChatStore extends ChatStore {
+  chats: Map<string, ChatRecord>;
+  calls: (ChatCall & { chatId: string })[];
+  /** A conversation as it was before the service started. */
+  put(id: string, projectId: string | null, ...entries: ChatEntry[]): void;
+}
+
+export function createMemoryChatStore(
+  routing: RoutingSettingValues,
+  now: () => Date,
+): MemoryChatStore {
+  const chats = new Map<string, ChatRecord>();
+  const calls: MemoryChatStore["calls"] = [];
+  let seq = 0;
+
+  function add(chatId: string, id: string, entry: ChatEntry, at: Date): void {
+    seq += 1;
+    chats.get(chatId)!.events.push({ ...entry, id, seq, at });
+  }
+  function put(id: string, projectId: string | null, ...entries: ChatEntry[]): void {
+    chats.set(id, {
+      id,
+      projectId,
+      title: id === MAIN_CHAT ? "Foreman" : "An idea",
+      createdAt: now(),
+      events: [],
+      plan: NO_PLAN,
+      planVersion: 0,
+      costUsd: 0,
+    });
+    for (const entry of entries) add(id, randomUUID(), entry, now());
+  }
+  put(MAIN_CHAT, null);
+
+  return {
+    chats,
+    calls,
+    put,
+    listChatIds: async () => [...chats.keys()],
+    readChat: async (id) => structuredClone(chats.get(id) ?? null),
+    async addFromDidi(chatId, { id, ...entry }, at) {
+      const chat = chats.get(chatId);
+      if (chat === undefined) return "unknown";
+      if (chat.events.some((event) => event.id === id)) return "repeated";
+      add(chatId, id, entry, at);
+      return "added";
+    },
+    async addTurn(chatId, { entries, plan, thread, call }, at) {
+      const chat = chats.get(chatId)!;
+      for (const entry of entries) add(chatId, randomUUID(), entry, at);
+      if (plan) Object.assign(chat, { plan: plan.content, planVersion: plan.version });
+      if (thread) {
+        put(thread.id, thread.projectId, { kind: "didi", text: thread.opening });
+        chats.get(thread.id)!.title = thread.title;
+      }
+      if (call) {
+        calls.push({ ...call, chatId });
+        chat.costUsd += call.costUsd;
+      }
+    },
+    readRoutingSettings: async () => routing,
+  };
+}

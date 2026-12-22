@@ -104,6 +104,14 @@ describe("Product's turn in the main chat", () => {
     expect(result).toHaveProperty("problem", expect.stringContaining(problem));
   });
 
+  it("leaves marking the recommended answer to the app", () => {
+    const choices = { options: ["Yes (recommended)", "No"], recommended: 0 };
+    expect(read({ text: "a", choices })).toHaveProperty("result.entries.0.choices", {
+      options: ["Yes", "No"],
+      recommended: 0,
+    });
+  });
+
   it("takes an empty list of choices as no question", () => {
     expect(read({ text: "a", choices: { options: [] } })).toEqual({
       result: { entries: [{ ...product, text: "a" }] },
@@ -182,6 +190,18 @@ describe("a persona's turn in a thread", () => {
         },
       },
     });
+  });
+
+  it("settles a point once, also when a model repeats the list with its numbers", () => {
+    const plan: ChatPlan = {
+      ...NO_PLAN,
+      settled: [{ persona: "product", text: "On the phone" }],
+    };
+    const form = { text: "Fine.", settled: ["1. On the phone", "2. Offline too"] };
+    expect(read(form, { plan })).toHaveProperty("result.plan.settled", [
+      { persona: "product", text: "On the phone" },
+      { persona: "product", text: "Offline too" },
+    ]);
   });
 
   it("writes the plan, and marks it ready once the Developer was heard", () => {

@@ -33,12 +33,12 @@ function lineOf(event: ChatEvent): string[] {
           : event.card?.kind === "cost"
             ? ["[card of the costs]"]
             : [];
-      const text = [
-        ...(event.text === "" ? [] : [event.text]),
-        ...card,
-        ...(offered.length === 0 ? [] : ["Answers offered:", ...offered]),
-      ].join("\n");
-      return [quoted(event.persona, text)];
+      const text = [...(event.text === "" ? [] : [event.text]), ...card].join("\n");
+      // Apart from the text, or a model starts to write its choices into its own text.
+      return [
+        quoted(event.persona, text),
+        ...(offered.length === 0 ? [] : [quoted("choices", offered.join("\n"))]),
+      ];
     }
     case "asked":
       return [
