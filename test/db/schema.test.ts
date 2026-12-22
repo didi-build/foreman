@@ -207,8 +207,8 @@ describe.skipIf(!adminUrl)(
       expect(tables.out).toBe("");
       const count = sql("select count(*) from pg_tables where schemaname = 'factory';");
       // 0017 adds factory.scans (O-92), 0027 the weekly model test's two tables (O-156), and
-      // 0030 the product secret names (O-163).
-      expect(Number(count.out)).toBe(22);
+      // 0030 the product secret names (O-163), 0046 the app's sessions (D-582).
+      expect(Number(count.out)).toBe(23);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */

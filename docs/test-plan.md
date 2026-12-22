@@ -495,6 +495,13 @@ Tests are in `test/flows/`, with fake adapters on the memory store (`flow-fixtur
 8. A verdict citing a missing file or line range is rejected.
 9. The agent's token cannot create a check run, and a check run for a commit other than the run's `head_sha` is rejected.
 
+### The app's service (ADR 0126, D-580 to D-583)
+
+1. What the app shows, unit on plain records (`src/core/app-workspace.test.ts`): an idea's stage in each state; steps in the order they block each other; reworks and items with no idea; the tasks of a code and a design item in each state, and of an escalated one; every open request of Didi's shows, also one about no item; one odd item is left out and named, and the rest stay.
+2. The routes, over HTTP in process with a stand-in for Google (`test/app-server.test.ts`): only Didi's account gets in; each check on Google's answer refuses on its own; no session, no data; a session ends after 30 unused days, after 90 days and at once on sign-out; a change from another site is refused; the limit on tries; an unchanged answer is a 304; nothing secret is logged.
+3. The database (`test/db/app-store.test.ts`), as `factory_app`: the reads, the sessions, and that the role changes nothing in Foreman's records and reads no approval link, run token, item body, decision or evidence.
+4. Not covered by a test: Google itself, and the addresses. Checked once by hand on Didi's phone when the service is hosted.
+
 ### GitHub evidence ingestion (ADR 0113)
 
 Against the fake GitHub only (D-178): `test/github-ingest.test.ts` (core functions on the memory store; each delivery goes through the receiver's part and the ingest flow's part as production splits them, D-381, O-128), `test/github-receiver.test.ts` (the receiver over in-process HTTP with signed deliveries; its one path is `/api/github/webhook`, and the old `/github/webhook` and near misses answer 404 and store nothing, D-343), `test/infra-cluster.test.ts` (the tunnel forwards `^/api/github/webhook$` only, not the old path or a near miss), `src/adapters/github/*.test.ts` (signatures and the M3 stub), and `test/db/github-ingest.test.ts` (Postgres: the receiver's part as `factory_ingest`, the ingest flow's part and the polling backstop as `factory_runner`).

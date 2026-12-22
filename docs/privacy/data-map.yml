@@ -75,6 +75,26 @@ other_items:
       its route names
     source: src/agent-images/claude-api/browser-tools.ts
     verified: false
+  # Signing in to Foreman's app (ADR 0126, D-581, D-582). Google asks who is signing in and sends
+  # Foreman an account id only: Foreman asks for no name, email or picture.
+  - id: app_server.sign_in
+    whose: operator
+    data: >-
+      The operator's Google account id, a number that names one Google account, and one row for each
+      sign-in: the hash of its session token, how it was signed in, and when it started, was last
+      used, expires and ended. Another person who tries to sign in is refused, and their account id
+      is shown to them and not kept or logged.
+    purpose: Letting only the operator open Foreman's app.
+    storage: >-
+      The account id with the platform's secrets in the cluster. The sessions in Supabase Postgres,
+      ca-central-1, table factory.app_sessions. The session's token only in the operator's browser.
+    processors: [Google, Supabase]
+    retention: >-
+      The account id until the operator changes it. A session works for at most 90 days; its row is
+      kept for the life of the system, as the state store's other records are (D-169).
+    who_can_see: operator, the app's service, the runner (the session rows only)
+    source: src/app-server/google.ts
+    verified: false
   # Windmill's job history (D-294). Flow inputs and results stay in Windmill after each run.
   - id: windmill.job_history
     whose: operator

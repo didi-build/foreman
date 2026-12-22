@@ -1,0 +1,28 @@
+# The service behind Foreman's app (ADR 0126, ADR 0111). Build from the repo root:
+#   docker build -f src/app-server/Dockerfile -t app-server .
+# Base image pinned by digest. Dependabot keeps the version and digest current.
+FROM node:22.24.0-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
+ENV NODE_ENV=production
+# fetch goes through the egress proxy in HTTPS_PROXY.
+ENV NODE_USE_ENV_PROXY=1
+WORKDIR /app
+
+# Runtime dependencies only (the service uses pg). Scripts are skipped: the dev tooling's hooks are
+# not installed.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
+COPY src/service-kit ./src/service-kit
+COPY src/core ./src/core
+COPY src/adapters/store-postgres ./src/adapters/store-postgres
+COPY src/adapters/bundle-files/files.ts ./src/adapters/bundle-files/files.ts
+COPY src/app-server ./src/app-server
+
+USER node
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
+  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+# Node says on start that its proxy support is experimental, on a line that is not JSON. Every log
+# line is JSON (ADR 0111), so this one warning is off.
+CMD ["node", "--disable-warning=UNDICI-EHPA", "src/app-server/main.ts"]
