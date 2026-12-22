@@ -11,7 +11,7 @@
 - The app opens on one main chat with Foreman, for all projects. You can ask what needs you, what is running or what it cost, and the answer comes back as cards.
 - An idea opens its own thread, where the personas plan it with you. The main chat stays free, so several ideas can move at once.
 - A plan card expands where it is and stays up to date: what you settled, the steps, the sub-tasks and the reasons.
-- A dashboard with Needs me, List, Board and Insights, settings for everything and for each project, and a developer log.
+- A dashboard with Needs me, List and Board, an Insights page, settings for everything and for each project, and a developer log.
 
 **Four choices (recommended first)**
 
@@ -57,7 +57,7 @@ Didi called the prototype with the messenger and the group chat "really really g
 4. **The plan card is live, and expands in place (D-575).** One component shows a piece of work in the main chat, in its thread and on the dashboard. Closed, it shows the project, the title, progress and what is happening now. Open, it adds what was settled, the steps, the sub-tasks and the reasons. This replaces ADR 0116's pinned card that opens full screen.
 5. **Reasons are recorded notes, not raw thinking (D-576, choice 2).** A builder may leave a short note when it starts or finishes a sub-task. Each is one line of at most 300 characters, with known secret values removed, and there is a limit on notes per run. The card labels them with the persona's name. The model's raw reasoning and tool output are not kept or shown: ADR 0106 deletes them with the pod, and that stands.
 6. **The dashboard comes with version 1 (D-577).** Needs me, List and Board, filtered by project. D-397 placed these views after the chat. The main chat's cards need the same reads, so the views add little.
-7. **Insights and a developer log (D-579, choice 4).** Insights is the dashboard's fourth view: costs, metrics, reports, scans and model tests, each a card that opens in place and says what it does not cover. The developer log sits in the settings, lists technical events newest first, and lets Didi copy one to debug it. Both only read. Neither ever shows a secret, a token or an approval link.
+7. **Insights and a developer log (D-579, choice 4).** Insights is its own page in the menu, apart from the dashboard: costs, metrics, reports, scans and model tests, each a card that opens in place and says what it does not cover. The developer log sits in the settings, lists technical events newest first, and lets Didi copy one to debug it. Both only read. Neither ever shows a secret, a token or an approval link.
 8. **Settings, overall and per project (D-578, choice 3).** The rule when the two differ:
    - A project's own value wins for that project. A project with no value follows the overall one.
    - "Pause everything" always wins.
