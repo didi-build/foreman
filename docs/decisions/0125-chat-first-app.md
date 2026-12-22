@@ -1,6 +1,6 @@
 # 0125. Make the app a chat first: one main chat, threads for ideas, and a dashboard
 
-- **Status:** proposed on 2026-12-22 (D-572 to D-578). Didi set the direction on 2026-12-22 by trying a tap-through prototype. Merging the pull request that adds this ADR accepts it, with option A for each of the three choices below unless Didi says otherwise. Nothing here is built.
+- **Status:** proposed on 2026-12-22 (D-572 to D-579). Didi set the direction on 2026-12-22 by trying a tap-through prototype. Merging the pull request that adds this ADR accepts it, with option A for each of the four choices below unless Didi says otherwise. Nothing here is built.
 - **Date:** 2026-12-22
 - **Related:** D-011, D-117, D-230, D-266, D-271, D-273, D-307, D-396, D-397, D-400, D-403, D-404, D-409, D-454, D-462, D-463, D-464, D-483, D-488, D-498, N-135 (foreman PR 365, open), [ADR 0102](./0102-state-api-hosting-and-agent-auth.md), [ADR 0106](./0106-agent-execution-environment.md), [ADR 0115](./0115-foreman-app.md), [ADR 0116](./0116-planning-chat.md), [ADR 0119](./0119-personas-and-tasks.md)
 
@@ -11,9 +11,9 @@
 - The app opens on one main chat with Foreman, for all projects. You can ask what needs you, what is running or what it cost, and the answer comes back as cards.
 - An idea opens its own thread, where the personas plan it with you. The main chat stays free, so several ideas can move at once.
 - A plan card expands where it is and stays up to date: what you settled, the steps, the sub-tasks and the reasons.
-- A dashboard with Needs me, List and Board, and settings for everything and for each project.
+- A dashboard with Needs me, List, Board and Insights, settings for everything and for each project, and a developer log.
 
-**Three choices (recommended first)**
+**Four choices (recommended first)**
 
 1. **What "Build it" means.** Today you submit a plan, then approve the same plan again on a Windmill page.
    - A (recommended): your tap on "Build it" is the approval. One tap, and work starts. Plain code checks that it is you and that the plan is exactly the one on the card. The model can never do it.
@@ -25,7 +25,11 @@
    - A (recommended): pausing the project. Everything else is shown, and changed under the overall settings.
    - B: also its own alert time and its own number of failed tries, as the prototype shows. More to build before you can use the app.
 
-If you agree with all three recommendations, merge the pull request or answer "A".
+4. **Which insights come with version 1.** You asked for costs, metrics, reports, scans, model tests and a developer log.
+   - A (recommended): costs, the daily report and the developer log. Foreman already has their records, and they are what you need while the chat is being built. Scans and model tests come right after, and metrics last, since nothing works those numbers out yet.
+   - B: all of them. The chat then waits for work that does not help it run.
+
+If you agree with all four recommendations, merge the pull request or answer "A".
 
 **What it costs.** A chat with personas costs more than ADR 0116's 0.80 dollars, by an estimated 0.15 to 0.30 for a typical one. This is a guess until real chats are measured.
 
@@ -53,7 +57,8 @@ Didi called the prototype with the messenger and the group chat "really really g
 4. **The plan card is live, and expands in place (D-575).** One component shows a piece of work in the main chat, in its thread and on the dashboard. Closed, it shows the project, the title, progress and what is happening now. Open, it adds what was settled, the steps, the sub-tasks and the reasons. This replaces ADR 0116's pinned card that opens full screen.
 5. **Reasons are recorded notes, not raw thinking (D-576, choice 2).** A builder may leave a short note when it starts or finishes a sub-task. Each is one line of at most 300 characters, with known secret values removed, and there is a limit on notes per run. The card labels them with the persona's name. The model's raw reasoning and tool output are not kept or shown: ADR 0106 deletes them with the pod, and that stands.
 6. **The dashboard comes with version 1 (D-577).** Needs me, List and Board, filtered by project. D-397 placed these views after the chat. The main chat's cards need the same reads, so the views add little.
-7. **Settings, overall and per project (D-578, choice 3).** The rule when the two differ:
+7. **Insights and a developer log (D-579, choice 4).** Insights is the dashboard's fourth view: costs, metrics, reports, scans and model tests, each a card that opens in place and says what it does not cover. The developer log sits in the settings, lists technical events newest first, and lets Didi copy one to debug it. Both only read. Neither ever shows a secret, a token or an approval link.
+8. **Settings, overall and per project (D-578, choice 3).** The rule when the two differ:
    - A project's own value wins for that project. A project with no value follows the overall one.
    - "Pause everything" always wins.
    - A project can only be stricter on safety, never looser. Approving plans, picking designs and production releases always need Didi, and no setting turns that off.
@@ -79,6 +84,19 @@ The personas get blob characters as profile pictures. The final colours and type
 
 A setting whose alert is not built says so on the screen, so Didi never relies on an alert that does not come.
 
+## What the insights and the log hold
+
+| Part          | What Foreman has today                                                                                              | Missing                                                                                                            | When             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| Costs         | The cost of each run, with its project, bot and model (`runs`)                                                      | Totals by day and project. Chat costs, until the chat runs. Hosting, which is kept by hand in `docs/costs.md`      | Version 1        |
+| Reports       | The daily check, each morning at 6:00 Toronto time (D-319)                                                          | Reading it in the app: past checks are kept only as Windmill results. A weekly report does not exist               | Version 1, daily |
+| Developer log | Runs, moves, GitHub deliveries, scans and test jobs, each in its own table                                          | One list of them. The steps inside a run (ADR 0106 deletes them), apart from choice 2's notes. Service logs        | Version 1        |
+| Scans         | A daily scan with six fixed checks that a project agrees with itself, such as broken links in its documents (D-299) | Security and dependency checks. The scan does not look for either; GitHub's Dependabot proposes dependency updates | Next             |
+| Model tests   | Repeated tests of candidate models for QA, Triage and the Council (ADR 0117)                                        | Any automatic test for the Designer and the Developer. Their models were compared by hand                          | Next             |
+| Metrics       | The records behind them: moves, runs, review rounds and answers                                                     | The numbers. The scorecard of ADR 0114 section 4 is decided and not built                                          | Last             |
+
+The model tests' held-back cases show as totals only, as in the daily check (D-554).
+
 ## How it is built
 
 - **Server side.** The service of ADR 0115 decision 5, in the cluster under `/api`, stores the main chat, the threads and their messages. A thread names its project and, once built, its idea. Each conversation is a stream the app resumes from its last event.
@@ -86,6 +104,7 @@ A setting whose alert is not built says so on the screen, so Didi never relies o
 - **The approval.** The card carries the plan's version and a hash of its content. "Build it" is a request from the browser to the service, with the session, which plain code checks. The service then asks the runner to record the submission and the approval of that exact version. A changed plan makes the tap fail and shows the new card. The tap carries an idempotency key, so a retry on a bad network approves once.
 - **The model calls.** All personas in a thread share one cached prompt, and each persona's own text comes after it, as in D-483. The chat stays on Claude Sonnet 5.5 (D-400).
 - **Step notes.** The OpenCode image offers one small tool that sends a note to the state API with the run's own token. A note never moves an item, and a lost note never fails a run.
+- **Insights and the log** are read-only routes of the service. Costs add up `runs.cost_usd` when asked. The developer log merges the recent rows of the tables above by time, by a fixed list of fields, so a new column never shows by accident. No model reads either.
 - **Steps on the card** come from the item's transitions and evidence, never from the notes. A step shows as done only when the runner recorded it.
 
 ## Constraints
@@ -101,13 +120,14 @@ A setting whose alert is not built says so on the screen, so Didi never relies o
 
 1. This ADR.
 2. `foreman-app`: Didi picks the look on this layout, and pull request 26 is reworked to it, still on sample data behind the one client module.
-3. `foreman`: the service with sign-in, stored chats and threads, and the status read. The app shows real items on the dashboard.
+3. `foreman`: the service with sign-in, stored chats and threads, and the status read. The app shows real items on the dashboard, with costs, the daily report and the developer log (choice 4).
 4. Live planning: the main chat and the group chat in threads.
 5. "Build it", and the live card following real work.
 6. Step notes from the builders, after the builder stalls are fixed.
 7. Settings that can be changed, and the project pause.
+8. Scans and model tests in Insights, then metrics once the scorecard is built.
 
-Each slice is its own pull request and something Didi can try. Items 3 to 7 each start with a design note that names their routes and tables. The new credentials are Didi's gate (ADR 0115).
+Each slice is its own pull request and something Didi can try. Items 3 to 8 each start with a design note that names their routes and tables. The new credentials are Didi's gate (ADR 0115).
 
 **Later:** answering other approvals in the app, pausing or redirecting one build, a project's own alert settings (choice 3), and the Security and Privacy and the Cost personas (D-456).
 
@@ -118,6 +138,7 @@ Each slice is its own pull request and something Didi can try. Items 3 to 7 each
 - A settled plan starts with one tap, and exactly once on a bad network. A plan changed after the card was drawn is not approved by that tap.
 - Whatever waits for Didi shows in the main chat and in Needs me, and both show the same list.
 - An open card changes within a few seconds of the runner recording a move.
+- The week's cost in Insights matches the sum of the recorded runs, and a failed run can be found and copied from the developer log without opening Windmill or the database.
 - With a project paused, nothing new starts there and other projects go on.
 - The measured cost of a typical thread is compared with the estimate below.
 
@@ -143,6 +164,8 @@ Each slice is its own pull request and something Didi can try. Items 3 to 7 each
 
 ## Open points
 
+- Where past daily checks are kept so the app can list them.
+- Whether scans should also cover security and dependencies. That is a new kind of scan and its own decision (O-12).
 - How long chats, threads and step notes are kept, and how they go when a project is removed (D-411).
 - Whether approving a plan asks for the passkey again after a long idle time.
 - What "Pause this project" does to a run already going. Proposed: it finishes, and nothing new starts, as "Pause everything" is worded in the prototype.
