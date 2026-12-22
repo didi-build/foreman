@@ -1,0 +1,355 @@
+// The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
+// (migrations 0046 to 0049). Every read names its columns, since the role may read no others, and has a
+// limit, so an answer does not grow with Foreman's history.
+import type { SettingChange } from "../../core/app-settings.ts";
+import type pg from "pg";
+
+import {
+  firstCostDay,
+  TIME_ZONE,
+  torontoDay,
+  type AppCostRow,
+  type AppDeliveryRow,
+  type AppInsightRecords,
+  type AppMoveRow,
+  type AppReportRow,
+  type AppRunRow,
+  type AppScanRow,
+} from "../../core/app-insights.ts";
+import {
+  APP_SETTING_KEYS,
+  isEscalated,
+  type AppEdge,
+  type AppNode,
+  type AppProject,
+  type AppRecords,
+  type AppRequest,
+  type AppRunGroup,
+} from "../../core/app-workspace.ts";
+import type { Json } from "../../core/store.ts";
+import { MAX_THREADS, readChats } from "./chat-store.ts";
+
+/** The newest pieces of work the app shows. */
+const MAX_IDEAS = 300;
+/** Items and their requests are bounded by the ideas; these only stop a runaway answer. */
+const MAX_ITEMS = 3000;
+const MAX_REQUESTS = 300;
+/** The newest of each kind in the developer log, so a burst of one kind hides no other. */
+const MAX_LOG_ROWS = 40;
+/** The daily checks read, newest first: two weeks of them, with room for ones started by hand. */
+const MAX_REPORTS = 20;
+
+export interface AppPasskey {
+  /** The credential's id, as WebAuthn sends it. */
+  id: string;
+  publicKey: Uint8Array;
+  counter: number;
+  transports: string[];
+  /** What Didi called the device. */
+  name: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+}
+
+export interface AppSession {
+  tokenHash: string;
+  signedInWith: "google" | "passkey";
+  /** The passkey it was started with, or that was registered in it. */
+  passkeyId: string | null;
+  createdAt: Date;
+  lastUsedAt: Date;
+  expiresAt: Date;
+}
+
+export interface AppStore {
+  /** Everything the app shows at `now`, which sets the days of costs. */
+  readRecords(now: Date): Promise<AppRecords>;
+  /** Changes a setting. False for a project that does not exist. */
+  changeSetting(change: SettingChange): Promise<boolean>;
+  createSession(session: AppSession): Promise<void>;
+  /** The session, unless it was ended. Its times are for the caller to judge. */
+  findSession(tokenHash: string): Promise<AppSession | null>;
+  touchSession(tokenHash: string, at: Date): Promise<void>;
+  endSession(tokenHash: string, at: Date): Promise<void>;
+  setSessionPasskey(tokenHash: string, passkeyId: string): Promise<void>;
+  addPasskey(passkey: Omit<AppPasskey, "lastUsedAt">): Promise<void>;
+  /** The passkey, unless it was removed. */
+  findPasskey(id: string): Promise<AppPasskey | null>;
+  /** The passkeys that were not removed, oldest first. */
+  listPasskeys(): Promise<AppPasskey[]>;
+  usePasskey(id: string, counter: number, at: Date): Promise<void>;
+  /** Removes the passkey and ends its sessions, together. */
+  removePasskey(id: string, at: Date): Promise<void>;
+}
+
+type NodeRow = Omit<AppNode, "escalatedFrom">;
+
+type ReadRows = <T>(sql: string, values?: unknown[]) => Promise<T[]>;
+
+async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecords> {
+  return {
+    costs: await rows<AppCostRow>(
+      `select to_char(at at time zone $1, 'YYYY-MM-DD') as day, project_id as "projectId", bot,
+              sum(cost_usd)::float8 as usd
+       from (
+         select ended_at as at, project_id, bot, cost_usd from factory.runs
+         where ended_at is not null and cost_usd is not null
+           and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
+         union all
+         select c.at, chats.project_id, c.persona, c.cost_usd
+         from factory.chat_calls c join factory.chats on chats.id = c.chat_id
+         where c.at >= ($2::date)::timestamp at time zone $1
+       ) spent
+       group by 1, 2, 3 order by 1, 2, 3`,
+      [TIME_ZONE, firstCostDay(torontoDay(now))],
+    ),
+    reports: await rows<AppReportRow>(
+      `select made_at as "madeAt", moved_forward as "movedForward",
+              waiting_for_didi as "waitingForDidi", spent_usd::float8 as "spentUsd", scans,
+              scans_failed as "scansFailed", scan_findings as "scanFindings",
+              scan_new_ideas as "scanNewIdeas"
+       from factory.daily_checks order by made_at desc limit $1`,
+      [MAX_REPORTS],
+    ),
+    latest: {
+      runs: await rows<AppRunRow>(
+        `select r.id, r.bot, r.model, r.started_at as "startedAt", r.ended_at as "endedAt",
+                r.outcome, r.turns, r.minutes::float8 as minutes, r.cost_usd::float8 as "costUsd",
+                n.title, p.slug as project
+         from factory.runs r
+         join factory.projects p on p.id = r.project_id
+         left join factory.nodes n on n.id = r.node_id
+         order by coalesce(r.ended_at, r.started_at) desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      moves: await rows<AppMoveRow>(
+        `select t.id, n.title, p.slug as project, t.from_state as "fromState",
+                t.to_state as "toState", t.mode, t.at
+         from factory.transitions t
+         join factory.nodes n on n.id = t.node_id
+         join factory.projects p on p.id = n.project_id
+         order by t.at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      deliveries: await rows<AppDeliveryRow>(
+        `select delivery_id as id, event_type as "eventType", repository, outcome, reason,
+                received_at as at
+         from factory.github_deliveries order by received_at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      scans: await rows<AppScanRow>(
+        `select s.id, p.slug as project, s.outcome, s.commit_sha as "commitSha",
+                s.recorded_at as at
+         from factory.scans s join factory.projects p on p.id = s.project_id
+         order by s.recorded_at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+    },
+  };
+}
+
+async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
+  const rows: ReadRows = async <T>(sql: string, values: unknown[] = []) =>
+    (await client.query(sql, values)).rows as T[];
+
+  const projects = await rows<AppProject>(
+    `select id, name, slug, deploy_target as "deployTarget", object_storage as "objectStorage"
+     from factory.projects order by name, id`,
+  );
+  // An idea, or an item that no idea was split into and that reworks no other item.
+  const nodes = await rows<NodeRow>(
+    `with ideas as (
+       (select id from factory.nodes where type = 'idea' and state not in ('rejected', 'parked')
+        order by created_at desc, id limit $1)
+       union
+       -- What became of each thread shown, even when its idea is old or was cancelled.
+       select n.id from factory.nodes n join factory.chat_builds b on b.chat_id = n.id::text
+       where b.chat_id in (select id from factory.chats order by created_at desc, id limit $3)
+     ), related as (
+       select id from ideas
+       union
+       select to_node from factory.edges where type = 'split_into' and from_node in (select id from ideas)
+     ), wanted as (
+       select id from related
+       union
+       select from_node from factory.edges where type = 'reworks' and to_node in (select id from related)
+       union
+       select n.id from factory.nodes n where n.type = 'work_item' and n.state <> 'cancelled'
+         and not exists (select from factory.edges e
+           where (e.type = 'split_into' and e.to_node = n.id) or (e.type = 'reworks' and e.from_node = n.id))
+     )
+     select id, project_id as "projectId", type, track, state, title, created_at as "createdAt"
+     from factory.nodes where id in (select id from wanted)
+     order by created_at desc, id limit $2`,
+    [MAX_IDEAS, MAX_ITEMS, MAX_THREADS + 1],
+  );
+  const ids = nodes.map(({ id }) => id);
+  const edges = await rows<AppEdge>(
+    `select from_node as "fromNode", to_node as "toNode", type
+     from factory.edges where from_node = any($1) and to_node = any($1)`,
+    [ids],
+  );
+  const escalated = nodes.filter(({ state }) => isEscalated(state)).map(({ id }) => id);
+  const escalations = await rows<{ nodeId: string; fromState: string }>(
+    `select distinct on (node_id) node_id as "nodeId", from_state as "fromState"
+     from factory.transitions
+     where node_id = any($1) and mode = 'applied'
+       and to_state in ('escalated_to_council', 'escalated_to_didi')
+       and from_state not in ('escalated_to_council', 'escalated_to_didi')
+     order by node_id, at desc`,
+    [escalated],
+  );
+  const runs = await rows<AppRunGroup>(
+    `select node_id as "nodeId", bot, min(started_at) as "firstStartedAt",
+            bool_or(ended_at is null) as active
+     from factory.runs where node_id = any($1) group by node_id, bot`,
+    [ids],
+  );
+  const requests = await rows<AppRequest>(
+    `select id, project_id as "projectId", node_id as "nodeId", kind, created_at as "createdAt",
+            case when jsonb_typeof(payload -> 'question') = 'string' then payload ->> 'question' end as question
+     from factory.gate_requests where owner = 'didi' and status = 'open'
+     order by created_at, id limit $1`,
+    [MAX_REQUESTS],
+  );
+  const settings = await rows<{ key: string; value: Json }>(
+    "select key, value from factory.settings where key = any($1)",
+    [APP_SETTING_KEYS],
+  );
+
+  const escalatedFrom = new Map(
+    escalations.map(({ nodeId, fromState }) => [nodeId, fromState]),
+  );
+  return {
+    projects,
+    nodes: nodes.map((node) => ({
+      ...node,
+      escalatedFrom: escalatedFrom.get(node.id) ?? null,
+    })),
+    edges,
+    requests,
+    runs,
+    settings: Object.fromEntries(settings.map(({ key, value }) => [key, value])),
+    insights: await readInsights(rows, now),
+    chats: await readChats(client),
+  };
+}
+
+const PASSKEY_COLUMNS = `id, public_key as "publicKey", counter::float8 as counter, transports, name,
+  created_at as "createdAt", last_used_at as "lastUsedAt"`;
+
+export function createAppStore(pool: pg.Pool): AppStore {
+  return {
+    async changeSetting({ key, value }) {
+      const { rows } = await pool.query<{ known: boolean }>(
+        "select factory.app_change_setting($1, $2) as known",
+        [key, JSON.stringify(value)],
+      );
+      return rows[0]!.known;
+    },
+
+    // One snapshot, so an item and its request never disagree.
+    async readRecords(now) {
+      const client = await pool.connect();
+      try {
+        await client.query("begin isolation level repeatable read read only");
+        const records = await readAll(client, now);
+        await client.query("commit");
+        client.release();
+        return records;
+      } catch (error) {
+        // The connection may be in an unknown state, so it is closed and not reused.
+        client.release(true);
+        throw error;
+      }
+    },
+
+    async createSession(session) {
+      await pool.query(
+        `insert into factory.app_sessions (token_hash, signed_in_with, passkey_id, created_at, last_used_at, expires_at)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [
+          session.tokenHash,
+          session.signedInWith,
+          session.passkeyId,
+          session.createdAt,
+          session.lastUsedAt,
+          session.expiresAt,
+        ],
+      );
+    },
+
+    async findSession(tokenHash) {
+      const { rows } = await pool.query(
+        `select token_hash as "tokenHash", signed_in_with as "signedInWith",
+                passkey_id as "passkeyId", created_at as "createdAt",
+                last_used_at as "lastUsedAt", expires_at as "expiresAt"
+         from factory.app_sessions where token_hash = $1 and ended_at is null`,
+        [tokenHash],
+      );
+      return (rows[0] as AppSession | undefined) ?? null;
+    },
+
+    async touchSession(tokenHash, at) {
+      await pool.query(
+        "update factory.app_sessions set last_used_at = $2 where token_hash = $1",
+        [tokenHash, at],
+      );
+    },
+
+    async endSession(tokenHash, at) {
+      await pool.query(
+        "update factory.app_sessions set ended_at = $2 where token_hash = $1 and ended_at is null",
+        [tokenHash, at],
+      );
+    },
+
+    async setSessionPasskey(tokenHash, passkeyId) {
+      await pool.query(
+        "update factory.app_sessions set passkey_id = $2 where token_hash = $1",
+        [tokenHash, passkeyId],
+      );
+    },
+
+    async addPasskey({ id, publicKey, counter, transports, name, createdAt }) {
+      await pool.query(
+        `insert into factory.app_passkeys (id, public_key, counter, transports, name, created_at)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [id, Buffer.from(publicKey), counter, transports, name, createdAt],
+      );
+    },
+
+    async findPasskey(id) {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from factory.app_passkeys where id = $1 and removed_at is null`,
+        [id],
+      );
+      return (rows[0] as AppPasskey | undefined) ?? null;
+    },
+
+    async listPasskeys() {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from factory.app_passkeys where removed_at is null
+         order by created_at, id`,
+      );
+      return rows as AppPasskey[];
+    },
+
+    async usePasskey(id, counter, at) {
+      await pool.query(
+        "update factory.app_passkeys set counter = $2, last_used_at = $3 where id = $1",
+        [id, counter, at],
+      );
+    },
+
+    async removePasskey(id, at) {
+      await pool.query(
+        `with removed as (
+           update factory.app_passkeys set removed_at = $2 where id = $1 and removed_at is null
+         )
+         update factory.app_sessions set ended_at = $2 where passkey_id = $1 and ended_at is null`,
+        [id, at],
+      );
+    },
+  };
+}

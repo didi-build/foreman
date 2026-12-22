@@ -53,6 +53,7 @@ import {
 import { createFailures } from "../../src/core/failures.ts";
 import { createPullRequestCloses } from "../../src/core/pr-close.ts";
 import { checkQaSite, type QaSiteCheck } from "../../src/core/qa-site.ts";
+import { repoMapBrief, type RepoMap } from "../../src/core/repo-map.ts";
 import { contextSection, gatherRunContext } from "../../src/core/run-context.ts";
 import { createRunStart } from "../../src/core/run-start.ts";
 import { createTriage } from "../../src/core/triage.ts";
@@ -123,6 +124,20 @@ async function stopStarted(deps: FlowDeps, runs: Runs, runId: string, handle: un
   await deps.runtime.cleanup?.(handle);
 }
 
+/** Keeps the map's brief for the app's chat (D-602). Only the chat needs it, so Triage goes on without. */
+async function keepSummary(
+  deps: FlowDeps,
+  projectId: string,
+  map: RepoMap,
+): Promise<void> {
+  const summary = {
+    commitSha: map.commitSha,
+    text: repoMapBrief(map),
+    at: deps.clock.now(),
+  };
+  await deps.projectSummaries.save(projectId, summary).catch(() => undefined);
+}
+
 export async function startRun(
   deps: FlowDeps,
   input: StartRunInput,
@@ -179,10 +194,9 @@ export async function startRun(
   // A Triage run's input is the idea's accepted plan and the repo map brief at the default
   // branch's head now; the run records that commit as its headSha, so its answer is checked
   // against the same map (src/core/triage.ts, D-251, D-262).
-  const triage =
-    input.role === "triage"
-      ? await createTriage(deps).taskFor(node.id, await deps.repoMaps.read(project))
-      : null;
+  const map = input.role === "triage" ? await deps.repoMaps.read(project) : null;
+  if (map) await keepSummary(deps, project.id, map);
+  const triage = map ? await createTriage(deps).taskFor(node.id, map) : null;
   if (input.role === "triage" && !triage) {
     return { outcome: "not_started", reason: "no_accepted_plan", failedGuards: [] };
   }

@@ -283,6 +283,7 @@ Built (M3.4 and M3.5). A failed staging check, or a failed staging deploy coveri
 | ---------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kill_switch`                            | false                    | When true, the runner takes no transitions and dispatches nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `dry_run`                                | true until cutover       | When true, the runner records planned actions (transitions with mode `dry_run`) and acts on nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `paused_projects`                        | []                       | The ids of the projects that Didi paused in the app (ADR 0129, migration 0052). They start no agent run and merge nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `reconcile_interval_minutes`             | 120                      | Every 2 hours until Kubernetes hosts Windmill, then 5 (D-164)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `windmill_monthly_execution_limit`       | 1000                     | Windmill Cloud free tier (D-163)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `windmill_alert_percent`                 | 80                       | Alert Didi at this share of the monthly limit (D-167)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -326,6 +327,95 @@ One row per GitHub webhook delivery the receiver authenticated (ADR 0113 section
 | reason      | text null   | A short fixed reason from the ingestion code, at most 200 |
 
 Roles: the receiver's `factory_ingest` inserts rows and can read only `delivery_id` (needed to skip a known id). The runner reads them for the daily check.
+
+## app_sessions (migration 0046)
+
+One row per sign-in to Foreman's app (ADR 0126, D-582).
+
+| Column         | Type             | Notes                                                                   |
+| -------------- | ---------------- | ----------------------------------------------------------------------- |
+| token_hash     | text pk          | SHA-256 of the session's token. The token itself is only in the browser |
+| signed_in_with | text             | `google` or `passkey`                                                   |
+| passkey_id     | text null fk     | The passkey it was started with, or that was registered in it (0048)    |
+| created_at     | timestamptz      |                                                                         |
+| last_used_at   | timestamptz      | Written at most once an hour. A session unused for 30 days has ended    |
+| expires_at     | timestamptz      | 90 days after `created_at`                                              |
+| ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
+
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats below are its own.
+
+## app_passkeys (migration 0048)
+
+One row per device registered to sign in to the app (ADR 0126 slice 3c, D-393).
+
+| Column       | Type             | Notes                                                                                      |
+| ------------ | ---------------- | ------------------------------------------------------------------------------------------ |
+| id           | text pk          | The credential's id, as WebAuthn sends it                                                  |
+| public_key   | bytea            | Not a secret. The private key never leaves the device                                      |
+| counter      | bigint           | The device's own count of uses. One that goes back is refused, as a copied passkey's would |
+| transports   | text[]           | A hint for the browser on how to reach it                                                  |
+| name         | text             | What Didi called the device                                                                |
+| created_at   | timestamptz      |                                                                                            |
+| last_used_at | timestamptz null |                                                                                            |
+| removed_at   | timestamptz null | Set when Didi removes it. It then signs nobody in                                          |
+
+Roles: `factory_app` inserts and reads, and updates only `counter`, `last_used_at` and `removed_at`.
+
+## chats, chat_messages, chat_plans, chat_calls, chat_builds (migrations 0049 and 0051)
+
+The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. The rules for what an entry means are in `src/core/chat.ts`.
+
+`chats`: the main chat, which the migration adds, and one row for each thread.
+
+| Column     | Type         | Notes                                                                       |
+| ---------- | ------------ | --------------------------------------------------------------------------- |
+| id         | text pk      | `main`, or a thread's UUID, which is also its piece of work's id in the app |
+| project_id | uuid null fk | `projects`. Null for the main chat only                                     |
+| title      | text         | The idea in a few words. A plan's own title takes its place in the app      |
+| created_at | timestamptz  |                                                                             |
+
+`chat_messages`: what happened in a conversation, in order.
+
+| Column  | Type          | Notes                                                                                                                                                                      |
+| ------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id      | uuid pk       | For Didi's own, made by the app, so sending one twice stores it once                                                                                                       |
+| chat_id | text fk       | `chats`                                                                                                                                                                    |
+| seq     | bigint unique | The order. Each write takes the conversation's advisory lock first, so none appears behind one already read                                                                |
+| kind    | text          | `didi`, `persona`, `asked` (a persona was asked to speak), `failed` (a turn gave no answer), `retry` (Didi asked again)                                                    |
+| body    | jsonb         | The rest of the entry: the text, choices or card, the persona, the reason or the failure's fixed code, and `seen`, the last event the persona had read when it was written |
+| at      | timestamptz   |                                                                                                                                                                            |
+
+`chat_plans`: each version of a thread's plan card, whole. `chat_id` and `version` are its key, `content` holds what was settled, the draft and whether it is ready, and `hash` is the SHA-256 that "Build it" names.
+
+`chat_calls`: one row for each turn that reached a model: `chat_id`, `persona`, `provider`, `model`, `tier`, `requests` (two when the first answer could not be used), `tokens`, `cost_usd` and `at`. No text.
+
+`chat_builds` (migration 0051, ADR 0129): Didi's tap on "Build it", at most one for each thread: `chat_id`, `plan_version`, `hash` and `at`. The runner submits and approves that plan. The idea it makes has the thread's id.
+
+Roles: `factory_app` inserts and reads. The runner reads.
+
+## project_summaries and the plan views (migration 0053, ADR 0128, D-602)
+
+`project_summaries`: the newest repo map brief of each project: `project_id` (its key), `commit_sha`, `summary` and `at`. The runner writes it when Triage reads the map. The app's role reads it.
+
+`app_accepted_plans` and `app_returned_plans` are views for the app's role, which reads neither `decisions` nor `evidence`. The first holds each active `plan_accepted` with its title, plan, product direction and who accepted it. The second holds Didi's words on each plan they sent back.
+
+## daily_checks (migration 0047)
+
+One row per daily check, for the app's daily report (ADR 0126, slice 3b). Counts and one amount, and none of the check's words. Append-only.
+
+| Column           | Type        | Notes                                                                 |
+| ---------------- | ----------- | --------------------------------------------------------------------- |
+| id               | uuid pk     |                                                                       |
+| made_at          | timestamptz | The app shows the newest of each Toronto day                          |
+| moved_forward    | integer     | Ideas and items that took a step towards done in the check's 24 hours |
+| waiting_for_didi | integer     | Open requests Didi owns                                               |
+| spent_usd        | numeric     | The recorded cost of the runs that ended in the 24 hours              |
+| scans            | integer     | Projects whose last scan ran in the 24 hours                          |
+| scans_failed     | integer     | Of those, how many failed                                             |
+| scan_findings    | integer     | What those scans found                                                |
+| scan_new_ideas   | integer     | The ideas they filed                                                  |
+
+Roles: the runner inserts and reads. `factory_app` reads.
 
 ## scans (append-only, migration 0017)
 

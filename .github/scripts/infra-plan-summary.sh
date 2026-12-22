@@ -44,6 +44,10 @@ names() {
         printf -- '  - %s `%s%s`\n' "$action" "${BASH_REMATCH[1]}" "$suffix"
       elif [[ "$address" == *.cloudflare_dns_record.receiver\[0\] ]]; then
         printf -- "  - %s the receiver's record \`%s\` (its host name is a placeholder in the plan below)\n" "$action" "$address"
+      elif [[ "$address" == *.cloudflare_workers_route.app_api\[0\] ]]; then
+        printf -- "  - %s Foreman's own \`/api/*\`, which names no Worker, so it reaches the tunnel (\`%s\`)\n" "$action" "$address"
+      elif [[ "$address" == *.cloudflare_workers_route.app\[0\] ]]; then
+        printf -- "  - %s Foreman's own \`/*\`, which the app's Worker serves (\`%s\`)\n" "$action" "$address"
       else
         printf -- '  - %s `%s`\n' "$action" "$address"
       fi
@@ -69,7 +73,7 @@ if has cloudflare_dns_record; then
   names cloudflare_dns_record ""
 fi
 if has cloudflare_workers_route; then
-  gate "**Workers route change** (DNS gate, D-357): each route sends every path of one project's host name to that project's staging Worker, \`<slug>-staging\`. Approve only the routes of the projects Didi added. Each route that changes:"
+  gate "**Workers route change** (DNS gate, D-357): each route sends every path of one project's host name to that project's staging Worker, \`<slug>-staging\`, and Foreman's own host name has two for its app (ADR 0126). Approve only the routes Didi asked for. Each route that changes:"
   names cloudflare_workers_route "/*"
 fi
 if has cloudflare_zero_trust_tunnel_cloudflared_config; then

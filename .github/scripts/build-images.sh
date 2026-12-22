@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Build and push the nine images first hosting needs (D-336, O-105, O-124, D-432) to GitHub
+# Build and push Foreman's ten images (D-336, O-105, O-124, D-432, D-580) to GitHub
 # Container Registry as public images, each tagged with the commit, and write their references
 # pinned by digest: a Markdown table on stdout for the job summary, and <images.json> in the shapes
 # the settings take (the cluster's settings file and Windmill's `agent_images` and
 # `agent_run_settings`). The weekly test job's image (`foreman-eval`, ADR 0117) is in `images`
-# only: no setting takes it yet, and the slice that starts its Job pins it.
+# only: no setting takes it yet, and the slice that starts its Job pins it. So is the app's service
+# (`foreman-app-server`, ADR 0126) until the slice that puts it in the cluster.
 #
 #   build-images.sh <images.json>
 #
@@ -31,25 +32,27 @@ IMAGES=(
   "foreman-state-api          src/api/Dockerfile"
   "foreman-github-receiver    src/github-receiver/Dockerfile"
   "foreman-run-watcher        src/run-watcher/Dockerfile"
+  "foreman-app-server         src/app-server/Dockerfile"
 )
 
 # GitHub's registry now and then refuses a push partway, for example with "unknown blob" while it
-# mounts a layer that another image shares (the Images run of 2026-11-18). Each push is tried up
-# to three times, 10 and then 30 seconds apart, so a passing hiccup does not fail the job; one that
-# lasts through all three tries still does.
+# mounts a layer that another image shares (the Images run of 2026-11-18). What got through stays
+# there, so the next try has less to push. On 2026-12-22 three tries were too few in five of eleven
+# runs. So each push is tried up to six times, with the waits below in seconds between them.
+PUSH_WAITS=(10 30 60 60 60)
 push_image() {
-  local ref="$1" attempt wait
-  for attempt in 1 2 3; do
+  local ref="$1" attempt wait tries=$((${#PUSH_WAITS[@]} + 1))
+  for ((attempt = 1; attempt <= tries; attempt++)); do
     if docker push "$ref" >&2; then
       return 0
     fi
-    if [ "$attempt" -lt 3 ]; then
-      if [ "$attempt" -eq 1 ]; then wait=10; else wait=30; fi
-      echo "::warning::Pushing $ref failed (try $attempt of 3); trying again in $wait seconds." >&2
+    if [ "$attempt" -lt "$tries" ]; then
+      wait="${PUSH_WAITS[attempt - 1]}"
+      echo "::warning::Pushing $ref failed (try $attempt of $tries); trying again in $wait seconds." >&2
       sleep "$wait"
     fi
   done
-  echo "::error::Pushing $ref failed three times." >&2
+  echo "::error::Pushing $ref failed $tries times." >&2
   return 1
 }
 
@@ -80,7 +83,8 @@ jq -n --arg commit "$COMMIT" --argjson r "$refs" '{
     stateApi: $r["foreman-state-api"],
     receiver: $r["foreman-github-receiver"],
     egressProxy: $r["foreman-egress-proxy"],
-    runWatcher: $r["foreman-run-watcher"]
+    runWatcher: $r["foreman-run-watcher"],
+    appServer: $r["foreman-app-server"]
   } } },
   windmill: {
     agent_images: { opencode: $r["foreman-agent-opencode"], "claude-api": $r["foreman-agent-claude-api"] },

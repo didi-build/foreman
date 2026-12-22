@@ -207,16 +207,32 @@ export const QA_VISUAL_REMOVED_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0045 leaves it (D-566): Triage stays on Kimi K2.6 on DeepInfra,
- * at Standard instead of Flex; every other entry is as 0041 left it. This is what a migrated store
- * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * at Standard instead of Flex; every other entry is as 0041 left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const TRIAGE_STANDARD_ROUTING_POLICY = {
   ...QA_VISUAL_REMOVED_ROUTING_POLICY,
   version: "2026-12-15.1",
   taskTypes: {
     ...QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes,
     triage: {
       candidates: [{ provider: "deepinfra", model: KIMI, tier: "standard" }],
+      onCapacity: "wait",
+    },
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0050 leaves it (D-595): the app's chat added, on Claude Sonnet
+ * 5.5. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...TRIAGE_STANDARD_ROUTING_POLICY,
+  version: "2026-12-22.1",
+  taskTypes: {
+    ...TRIAGE_STANDARD_ROUTING_POLICY.taskTypes,
+    chat: {
+      candidates: [{ provider: "anthropic", model: SONNET, tier: "standard" }],
       onCapacity: "wait",
     },
   },
@@ -446,17 +462,18 @@ export const QA_VISUAL_OUTPUT_TOKEN_NEEDS = {
 } satisfies Json;
 
 /**
- * The output needs as migration 0041 leaves them (D-551): the need 0038 added for QA's visual
- * comparison is removed, so they are as 0019 left them. This is what a migrated store holds, so
+ * The output needs as migration 0050 leaves them (D-595). 0041 removed what 0038 added (D-551), so
+ * they are as 0019 left them, with the app's chat added. This is what a migrated store holds, so
  * the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
  */
 export const SEEDED_OUTPUT_TOKEN_NEEDS = {
   ...CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS,
+  chat: 8000,
 } satisfies Json;
 
 /**
  * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029, 0038,
- * 0039, 0040 and 0041 leave them.
+ * 0039, 0040, 0041, 0045 and 0050 leave them.
  */
 export async function seedRoutingSettings(store: StoreOps, at: Date): Promise<void> {
   for (const [key, value] of [

@@ -397,6 +397,24 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
       reason: "kill_switch",
     });
   });
+
+  it("refuses only the paused project's runs, until the pause is lifted", async () => {
+    const t = await setup();
+    const { projectId } = await t.store.getNode(await t.item()).then((n) => n!);
+    await t.setting("paused_projects", ["another-project"]);
+    const other = await t.runs.planDispatch(t.request(await t.item()));
+    expect(other).toMatchObject({ admitted: true });
+    await t.setting("paused_projects", ["another-project", projectId]);
+    const request = t.request(await t.item());
+    expect(await t.runs.dispatch(request, credential())).toEqual({
+      admitted: false,
+      reason: "project_paused",
+    });
+    await t.setting("paused_projects", []);
+    expect(await t.runs.dispatch(request, credential())).toMatchObject({
+      admitted: true,
+    });
+  });
 });
 
 describe("the run's state API token (ADR 0102, ADR 0106 section 5)", () => {

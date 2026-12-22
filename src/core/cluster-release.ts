@@ -8,7 +8,7 @@
 // The signal, read from GitHub with the runner App's existing read tokens for the project's
 // repository only (D-267), never from the store, as the add-only applies are (O-158):
 //
-// - Built: the newest successful run of the Images workflow on main, and the four platform images
+// - Built: the newest successful run of the Images workflow on main, and the five platform images
 //   its artifact `foreman-images` gives (`settingsFile.platform.images`, written by
 //   .github/scripts/build-images.sh). Each Images run rebuilds every image, so the newest run's
 //   images hold every change merged before its commit.
@@ -41,6 +41,7 @@ export const PLATFORM_IMAGE_KEYS = [
   "receiver",
   "egressProxy",
   "runWatcher",
+  "appServer",
 ] as const;
 
 export type PlatformImageKey = (typeof PLATFORM_IMAGE_KEYS)[number];
@@ -52,7 +53,7 @@ export const PINNED_IMAGE =
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/** Exactly the four platform images, each pinned by digest; null for anything else. */
+/** Exactly the five platform images, each pinned by digest; null for anything else. */
 export function parsePlatformImages(value: unknown): PlatformImages | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;

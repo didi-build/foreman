@@ -66,6 +66,7 @@ describe("database connections (repo guard: D-364, O-117)", () => {
       "flows/lib/compose.ts",
       "src/adapters/store-postgres/migrate.ts",
       "src/api/main.ts",
+      "src/app-server/main.ts",
       "src/github-receiver/main.ts",
     ]);
   });
@@ -88,23 +89,24 @@ describe("database connections (repo guard: D-364, O-117)", () => {
     }
   });
 
-  it.each(["src/api/Dockerfile", "src/github-receiver/Dockerfile"])(
-    "%s copies the CA certificate to the path the code reads",
-    (dockerfile) => {
-      const lines = readFileSync(dockerfile, "utf8").split("\n");
-      expect(lines).toContain("WORKDIR /app");
-      const copies = lines
-        .filter((line) => /^COPY\s/.test(line))
-        .map((line) => line.split(/\s+/).slice(1))
-        .filter(
-          ([from, to]) =>
-            from !== undefined &&
-            (SUPABASE_CA_PATH === from || SUPABASE_CA_PATH.startsWith(`${from}/`)) &&
-            to === `./${from}`,
-        );
-      expect(copies.length, dockerfile).toBe(1);
-    },
-  );
+  it.each([
+    "src/api/Dockerfile",
+    "src/app-server/Dockerfile",
+    "src/github-receiver/Dockerfile",
+  ])("%s copies the CA certificate to the path the code reads", (dockerfile) => {
+    const lines = readFileSync(dockerfile, "utf8").split("\n");
+    expect(lines).toContain("WORKDIR /app");
+    const copies = lines
+      .filter((line) => /^COPY\s/.test(line))
+      .map((line) => line.split(/\s+/).slice(1))
+      .filter(
+        ([from, to]) =>
+          from !== undefined &&
+          (SUPABASE_CA_PATH === from || SUPABASE_CA_PATH.startsWith(`${from}/`)) &&
+          to === `./${from}`,
+      );
+    expect(copies.length, dockerfile).toBe(1);
+  });
 
   it("keeps the CA certificate in the image build context", () => {
     /** A .dockerignore line as a regular expression: `**` + `/`, `*` and `?` as Docker reads them. */
@@ -189,6 +191,18 @@ const SERVICES = [
       GITHUB_DEVELOPER_APP_LOGIN: "example-developer[bot]",
       GITHUB_DESIGNER_APP_LOGIN: "example-designer[bot]",
       GITHUB_RUNNER_APP_SLUG: "example-runner",
+    }),
+  },
+  {
+    name: "app service",
+    entry: "src/app-server/main.ts",
+    env: async () => ({
+      ...WINDMILL,
+      PORT: String(await freePort()),
+      APP_ORIGIN: "https://app.example.com",
+      WINDMILL_PROXY: "http://127.0.0.1:1",
+      [secretEnvName("platform/app-server/google-client-id")]: "not-a-real-client",
+      [secretEnvName("platform/app-server/google-client-secret")]: "not-a-real-secret",
     }),
   },
 ];

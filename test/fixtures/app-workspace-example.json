@@ -1,0 +1,397 @@
+{
+  "today": "2026-12-22",
+  "projects": [
+    {
+      "id": "p1",
+      "name": "Notes",
+      "hosting": "Cloudflare",
+      "hasFileStorage": true,
+      "packageRegistries": [],
+      "paused": false
+    },
+    {
+      "id": "p2",
+      "name": "Clock",
+      "hosting": "Cloudflare",
+      "hasFileStorage": false,
+      "packageRegistries": [],
+      "paused": false
+    }
+  ],
+  "works": [
+    {
+      "id": "thread-1",
+      "projectId": "p1",
+      "title": "Notes that work offline",
+      "stage": "planning",
+      "working": false,
+      "team": ["product", "developer"],
+      "steps": [],
+      "needs": [
+        {
+          "kind": "question",
+          "id": "thread-1",
+          "persona": "product",
+          "text": "Read only, or write too?",
+          "since": "2026-12-22T12:00:04.000Z"
+        }
+      ],
+      "settled": [
+        {
+          "persona": "product",
+          "text": "Notes open without a network"
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "hash": "d773172f17f8c448941853e7e1ccabc0182d459072c8333bac58023527e8625b",
+        "plan": "Keep a copy of the notes on the phone.",
+        "productDirection": "Notes are there when Didi needs them."
+      },
+      "chatCostUsd": 0.12
+    },
+    {
+      "id": "r2",
+      "projectId": "p2",
+      "title": "Decide how to go on",
+      "stage": "planning",
+      "working": false,
+      "team": [],
+      "steps": [],
+      "needs": [
+        {
+          "kind": "request",
+          "id": "r2",
+          "persona": "product",
+          "text": "Decide how to go on",
+          "since": "2026-12-22T12:00:00.000Z"
+        }
+      ],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
+    },
+    {
+      "id": "summary",
+      "projectId": "p1",
+      "title": "Weekly summary",
+      "stage": "building",
+      "working": false,
+      "team": [],
+      "steps": [
+        {
+          "id": "design",
+          "title": "Design the summary",
+          "persona": "designer",
+          "tasks": [
+            {
+              "text": "Explore designs",
+              "state": "done"
+            },
+            {
+              "text": "You pick one",
+              "state": "active"
+            },
+            {
+              "text": "Finish the design",
+              "state": "todo"
+            },
+            {
+              "text": "Review it",
+              "state": "todo"
+            },
+            {
+              "text": "Check it on staging",
+              "state": "todo"
+            }
+          ]
+        },
+        {
+          "id": "build",
+          "title": "Build the summary",
+          "persona": "developer",
+          "tasks": [
+            {
+              "text": "Build it",
+              "state": "todo"
+            },
+            {
+              "text": "Review it",
+              "state": "todo"
+            },
+            {
+              "text": "Check it on staging",
+              "state": "todo"
+            }
+          ]
+        }
+      ],
+      "needs": [
+        {
+          "kind": "request",
+          "id": "r1",
+          "persona": "designer",
+          "text": "Which design do you want?",
+          "since": "2026-12-21T12:00:00.000Z"
+        }
+      ],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
+    },
+    {
+      "id": "search",
+      "projectId": "p1",
+      "title": "Search in the notes",
+      "stage": "building",
+      "working": true,
+      "team": ["developer"],
+      "steps": [
+        {
+          "id": "find",
+          "title": "Build the search",
+          "persona": "developer",
+          "tasks": [
+            {
+              "text": "Build it",
+              "state": "active"
+            },
+            {
+              "text": "Review it",
+              "state": "todo"
+            },
+            {
+              "text": "Check it on staging",
+              "state": "todo"
+            }
+          ]
+        }
+      ],
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
+    },
+    {
+      "id": "login",
+      "projectId": "p1",
+      "title": "Sign in",
+      "stage": "done",
+      "working": false,
+      "team": [],
+      "steps": [
+        {
+          "id": "form",
+          "title": "Build the sign-in form",
+          "persona": "developer",
+          "tasks": [
+            {
+              "text": "Build it",
+              "state": "done"
+            },
+            {
+              "text": "Review it",
+              "state": "done"
+            },
+            {
+              "text": "Check it on staging",
+              "state": "done"
+            }
+          ]
+        }
+      ],
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
+    },
+    {
+      "id": "export",
+      "projectId": "p1",
+      "title": "Export a note",
+      "stage": "planning",
+      "working": false,
+      "team": [],
+      "steps": [],
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
+    }
+  ],
+  "conversations": {
+    "main": {
+      "messages": [
+        {
+          "kind": "didi",
+          "id": "event-1",
+          "text": "Can my notes work offline?"
+        },
+        {
+          "kind": "persona",
+          "id": "event-2",
+          "persona": "product",
+          "text": "I opened a thread for it.",
+          "card": {
+            "kind": "work",
+            "workId": "thread-1"
+          }
+        }
+      ],
+      "hasOlder": false,
+      "typing": null
+    },
+    "thread-1": {
+      "messages": [
+        {
+          "kind": "didi",
+          "id": "event-1",
+          "text": "Can my notes work offline?"
+        },
+        {
+          "kind": "persona",
+          "id": "event-2",
+          "persona": "product",
+          "text": "Good idea. I am asking the Developer."
+        },
+        {
+          "kind": "joined",
+          "id": "event-3",
+          "persona": "developer",
+          "reason": "a reason"
+        },
+        {
+          "kind": "persona",
+          "id": "event-4",
+          "persona": "developer",
+          "text": "It needs a copy of the notes on the phone."
+        },
+        {
+          "kind": "persona",
+          "id": "event-5",
+          "persona": "product",
+          "text": "Read only, or write too?",
+          "choices": {
+            "options": ["Read only", "Write too"],
+            "recommended": 0,
+            "answered": false
+          }
+        }
+      ],
+      "hasOlder": false,
+      "typing": null
+    }
+  },
+  "settings": {
+    "paused": false,
+    "dryRun": false,
+    "stuckAfterMinutes": null,
+    "failedTries": 3,
+    "dailySpendUsd": null,
+    "docsSites": 0
+  },
+  "costs": [
+    {
+      "day": "2026-12-21",
+      "projectId": "p1",
+      "persona": "designer",
+      "usd": 0.42
+    },
+    {
+      "day": "2026-12-22",
+      "projectId": "p1",
+      "persona": "developer",
+      "usd": 0.2154
+    },
+    {
+      "day": "2026-12-22",
+      "projectId": "p2",
+      "persona": "product",
+      "usd": 0.03
+    }
+  ],
+  "reports": [
+    {
+      "day": "2026-12-22",
+      "movedForward": 2,
+      "waitingForDidi": 1,
+      "spentUsd": 0.42,
+      "scan": "3 findings, 1 new idea filed"
+    },
+    {
+      "day": "2026-12-21",
+      "movedForward": 0,
+      "waitingForDidi": 1,
+      "spentUsd": 0,
+      "scan": "No scan ran"
+    }
+  ],
+  "log": [
+    {
+      "id": "run-run-2",
+      "at": "2026-12-22T14:00:00.000Z",
+      "area": "run",
+      "level": "ok",
+      "text": "Developer run started",
+      "details": {
+        "project": "notes",
+        "item": "Build the search",
+        "run": "run-2",
+        "model": "maker/model-1"
+      }
+    },
+    {
+      "id": "run-run-1",
+      "at": "2026-12-22T13:12:00.000Z",
+      "area": "run",
+      "level": "error",
+      "text": "Developer run stopped: over its budget",
+      "details": {
+        "project": "notes",
+        "item": "Build the search",
+        "run": "run-1",
+        "model": "maker/model-1",
+        "outcome": "budget_exceeded",
+        "turns": "100",
+        "minutes": "12.0",
+        "cost": "$0.2154"
+      }
+    },
+    {
+      "id": "move-move-1",
+      "at": "2026-12-22T13:00:00.000Z",
+      "area": "system",
+      "level": "ok",
+      "text": "\"Build the search\" is now in development",
+      "details": {
+        "project": "notes",
+        "from": "ready_for_dev",
+        "to": "in_development"
+      }
+    },
+    {
+      "id": "github-delivery-1",
+      "at": "2026-12-22T12:30:00.000Z",
+      "area": "github",
+      "level": "ok",
+      "text": "GitHub sent pull request: not needed",
+      "details": {
+        "repository": "example/notes",
+        "delivery": "delivery-1",
+        "reason": "not a merge"
+      }
+    },
+    {
+      "id": "scan-scan-1",
+      "at": "2026-12-22T10:00:00.000Z",
+      "area": "system",
+      "level": "ok",
+      "text": "Scan of notes finished",
+      "details": {
+        "project": "notes",
+        "commit": "cccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  ],
+  "answerPage": "https://windmill.example.com/answer"
+}

@@ -76,6 +76,12 @@ module "edge" {
   # only once Didi passes the tunnel gate at first hosting.
   planning_service_url = var.expose_planning_route ? var.planning_service_url : null
 
+  # ADR 0126, D-584: Foreman's app and its server on the receiver's host name.
+  app = {
+    service_url = var.app_service_url
+    worker      = var.app_worker
+  }
+
   # D-357: a proxied record and a Workers route for each project. A project whose host name is the
   # receiver's gets neither (O-112).
   project_staging = {

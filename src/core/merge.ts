@@ -47,6 +47,7 @@ import {
   type TransitionRequest,
   type Trigger,
 } from "./library.ts";
+import { isProjectPaused } from "./project-pause.ts";
 import { createStaging, type StagingResult } from "./staging.ts";
 import type { Evidence, Json, Node, Store } from "./store.ts";
 
@@ -387,6 +388,9 @@ export function createMerges(deps: MergeDeps) {
         reason: check.reason ?? "guard_failed",
         failedGuards: names,
       };
+    }
+    if (await isProjectPaused(store, target.node.projectId)) {
+      return { outcome: "refused", reason: "project_paused", failedGuards: [] };
     }
     if (dryRun) return planned(target, trigger);
 

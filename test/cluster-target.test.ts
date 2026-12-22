@@ -46,6 +46,7 @@ const IMAGES = (digit: string): PlatformImages => ({
   receiver: `ghcr.io/didi-build/foreman-github-receiver@sha256:${digit.repeat(64)}`,
   egressProxy: `ghcr.io/didi-build/foreman-egress-proxy@sha256:${digit.repeat(64)}`,
   runWatcher: `ghcr.io/didi-build/foreman-run-watcher@sha256:${digit.repeat(64)}`,
+  appServer: `ghcr.io/didi-build/foreman-app-server@sha256:${digit.repeat(64)}`,
 });
 
 /** One item in QA review on a project of the given target, with QA's pass on its head. */
