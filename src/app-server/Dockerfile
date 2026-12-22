@@ -8,7 +8,7 @@ ENV NODE_ENV=production
 ENV NODE_USE_ENV_PROXY=1
 WORKDIR /app
 
-# Runtime dependencies only (the service uses pg). Scripts are skipped: the dev tooling's hooks are
+# Runtime dependencies only (the service uses pg, yaml and the Anthropic SDK). Scripts are skipped: the dev tooling's hooks are
 # not installed.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
@@ -17,6 +17,13 @@ COPY src/service-kit ./src/service-kit
 COPY src/core ./src/core
 COPY src/adapters/store-postgres ./src/adapters/store-postgres
 COPY src/adapters/bundle-files/files.ts ./src/adapters/bundle-files/files.ts
+# The chat's instructions, with their reader, and the Messages API loop it runs on (ADR 0128).
+COPY contracts/personas ./contracts/personas
+COPY contracts/chat.yaml ./contracts/chat.yaml
+COPY src/adapters/contracts-file/chat.ts ./src/adapters/contracts-file/chat.ts
+COPY src/adapters/contracts-file/personas.ts ./src/adapters/contracts-file/personas.ts
+COPY src/agent-images/claude-api/loop.ts ./src/agent-images/claude-api/loop.ts
+COPY src/agent-images/shared ./src/agent-images/shared
 COPY src/app-server ./src/app-server
 
 USER node

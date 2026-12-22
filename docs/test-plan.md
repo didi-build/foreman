@@ -509,6 +509,8 @@ Tests are in `test/flows/`, with fake adapters on the memory store (`flow-fixtur
 1. The rules, on plain values (`src/core/chat.test.ts`, `src/core/chat-forms.test.ts`): who speaks next, also when Didi writes while a persona is writing, after a failed turn and at the end of a long round; what each form may hold and why one is refused; when a plan is ready.
 2. What the app shows and what the model reads (`src/core/app-chats.test.ts`): joins, answered questions, failed turns, the newest messages, a thread as a piece of work, and that no quoted text can end its own quote.
 3. The database (`test/db/chat-store.test.ts`), as `factory_app`: a turn is stored whole or not at all, a message sent twice is stored once, two conversations do not wait for each other, and nothing stored can be changed.
+4. The chat over HTTP (`test/app-chat.test.ts`), with the store in memory and a stand-in for the model that answers the Messages API: a message is kept when the model fails and trying again answers it; a slow thread holds up no other; Didi's message during a turn is answered; a restart picks up where it stopped; a message sent twice is stored once; a waiting request ends as soon as something changes; the logs hold no message.
+5. The instructions, by hand on a real model with made-up projects, before each change to `contracts/chat.yaml` merges. Not covered by a test: how good the planning is.
 
 ### GitHub evidence ingestion (ADR 0113)
 

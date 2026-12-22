@@ -1,6 +1,6 @@
 # 0128. Live planning: how the chat runs, what it stores and what it reads
 
-- **Status:** proposed on 2026-12-22 (D-591 to D-596). It settles how ADR 0125 item 4 is built. Merging the pull request that adds it accepts it. Nothing here is built.
+- **Status:** accepted on 2026-12-22 (D-591 to D-596). It settles how ADR 0125 item 4 is built. Slice 4a is built in its first two pull requests (PR 394 and the one after it).
 - **Date:** 2026-12-22
 - **Related:** D-117, D-162, D-230, D-273, D-396, D-400, D-401, D-403, D-404, D-405, D-409, D-411, D-462, D-463, D-464, D-483, D-498, D-531, D-572 to D-576, D-583, N-125, [ADR 0114](./0114-model-evaluation-routing-and-tiers.md), [ADR 0116](./0116-planning-chat.md), [ADR 0119](./0119-personas-and-tasks.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md)
 
@@ -67,6 +67,8 @@ A thread's id is also its piece of work's id in the app, before and after it is 
 ## Calls and caching
 
 All personas of a thread share one prompt that does not change: the shared base, the four personas, the chat's own instructions and the tool. The conversation follows, then one last line that says who speaks now. So each call reads almost everything from the cache (D-483).
+
+The cache lasts five minutes in the first slice. ADR 0116 picked an hour for a prompt with the project's plans and code in it. That prompt comes with the second slice, and so does the longer cache.
 
 The main chat has no end, so it sends its newest 40 messages. A thread sends all of its messages. The automatic summary of D-405 starts past 150,000 tokens. Few threads get there, so it is not in the first slice: a thread that reaches the limit says so and offers to go on in a new one.
 

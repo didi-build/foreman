@@ -5,7 +5,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AppStore } from "../adapters/store-postgres/app-store.ts";
+import { appMessages, NEWEST_MESSAGES, type ChatRecord } from "../core/app-chats.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
+import { UUID } from "../core/plans.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import {
   pathOnly,
@@ -14,6 +16,7 @@ import {
   type RequestHandler,
 } from "../service-kit/server.ts";
 import { challengeOf, createAppCodes, isChallenge } from "./app-codes.ts";
+import type { Chat } from "./chat.ts";
 import { GoogleSignInError, type GoogleSignIn } from "./google.ts";
 import {
   cookieOf,
@@ -47,6 +50,9 @@ export const APP_ROUTES = [
   "POST /api/app/passkeys",
   "POST /api/app/passkeys/remove",
   "GET /api/app/workspace",
+  "GET /api/app/messages",
+  "POST /api/app/messages",
+  "POST /api/app/messages/try-again",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
 
@@ -81,11 +87,25 @@ export const REGISTER_WITHIN_MS = 10 * 60_000;
 export const SIGN_INS_PER_MINUTE = 10;
 const MAX_ADDRESSES = 10_000;
 
+/** The longest message Didi can send. */
+export const MAX_MESSAGE_CHARS = 8_000;
+
+/** How long `GET /workspace?wait=1` is held when nothing changes (D-594). */
+export const WAIT_MS = 25_000;
+/**
+ * How often a held request looks again by itself. A message of the chat ends the wait at once, but a
+ * move the runner records is only seen by looking.
+ */
+const LOOK_AGAIN_MS = 3_000;
+
 export interface AppHandlerOptions {
   store: Pick<AppStore, "readRecords">;
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
+  chat: Pick<Chat, "say" | "tryAgain" | "changed">;
+  /** A whole conversation, for the messages before the newest ones. */
+  readChat(id: string): Promise<ChatRecord | null>;
   /** The one Google account that may sign in. */
   ownerAccountId: string;
   /** The app's own address, for example https://foreman.didi.build. */
@@ -153,6 +173,8 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     sessions,
     google,
     passkeys,
+    chat,
+    readChat,
     ownerAccountId,
     origin,
     answerPage,
@@ -362,21 +384,84 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     sendNothing(response);
   };
 
-  const workspace: Route = async (request, response) => {
+  /** The app's whole answer now, with its tag. */
+  async function workspaceNow(): Promise<{ body: string; tag: string }> {
     const at = now();
     const result = appWorkspace(await store.readRecords(at), at);
     reportLeftOut(result.leftOut);
     const body = JSON.stringify({ ...result.workspace, answerPage });
     const tag = `"${createHash("sha256").update(body).digest("base64url")}"`;
-    response.setHeader("etag", tag);
+    return { body, tag };
+  }
+
+  const workspace: Route = async (request, response) => {
     // Cloudflare marks the tag as weak when it compresses the answer.
-    if (request.headers["if-none-match"]?.replace(/^W\//, "") === tag) {
+    const known = request.headers["if-none-match"]?.replace(/^W\//, "");
+    const looks =
+      queryOf(request.url).get("wait") === "1" ? Math.ceil(WAIT_MS / LOOK_AGAIN_MS) : 0;
+    const gone = new AbortController();
+    response.on("close", () => gone.abort());
+
+    // It listens before it looks, so a change during the look is not missed.
+    const listen = () =>
+      looks > 0 ? chat.changed(LOOK_AGAIN_MS, gone.signal) : Promise.resolve();
+    let change = listen();
+    let current = await workspaceNow();
+    for (let look = 0; look < looks && current.tag === known; look += 1) {
+      await change;
+      if (gone.signal.aborted) return;
+      change = listen();
+      current = await workspaceNow();
+    }
+
+    response.setHeader("etag", current.tag);
+    if (current.tag === known) {
       response.writeHead(304);
       response.end();
       return;
     }
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(body);
+    response.end(current.body);
+  };
+
+  /** Adds something to a conversation, and answers for one that is not there. */
+  async function addToChat(
+    request: IncomingMessage,
+    response: ServerResponse,
+    add: (chatId: string, id: string, text: unknown) => Promise<boolean> | null,
+  ): Promise<void> {
+    const { chatId, id, text } = await readFields(request);
+    const added =
+      typeof chatId === "string" && typeof id === "string" && UUID.test(id)
+        ? add(chatId, id, text)
+        : null;
+    if (added === null) sendJson(response, 400, { error: "not a message" });
+    else if (await added) sendNothing(response);
+    else sendJson(response, 404, { error: "no such conversation" });
+  }
+
+  const sendMessage: Route = (request, response) =>
+    addToChat(request, response, (chatId, id, text) =>
+      typeof text === "string" && text.trim() !== "" && text.length <= MAX_MESSAGE_CHARS
+        ? chat.say(chatId, id, text)
+        : null,
+    );
+
+  const tryAgain: Route = (request, response) =>
+    addToChat(request, response, (chatId, id) => chat.tryAgain(chatId, id));
+
+  /** The messages before one the app has, newest page first and oldest message first. */
+  const olderMessages: Route = async (request, response) => {
+    const query = queryOf(request.url);
+    const record = await readChat(query.get("chatId") ?? "");
+    const all = record === null ? [] : appMessages(record.events);
+    const end = all.findIndex(({ id }) => id === query.get("before"));
+    if (end === -1) {
+      sendJson(response, 404, { error: "no such message" });
+      return;
+    }
+    const start = Math.max(0, end - NEWEST_MESSAGES);
+    sendJson(response, 200, { messages: all.slice(start, end), hasOlder: start > 0 });
   };
 
   const signedIn =
@@ -401,6 +486,9 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/passkeys": signedIn(passkeyStep(registerPasskey)),
     "POST /api/app/passkeys/remove": signedIn(removePasskey),
     "GET /api/app/workspace": signedIn(workspace),
+    "GET /api/app/messages": signedIn(olderMessages),
+    "POST /api/app/messages": signedIn(sendMessage),
+    "POST /api/app/messages/try-again": signedIn(tryAgain),
   };
 
   return async (request, response) => {

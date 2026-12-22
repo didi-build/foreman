@@ -22,7 +22,7 @@ export const FORM_LIMITS = {
   optionChars: 120,
   reasonChars: 300,
   cards: 5,
-  newlySettled: 6,
+  newlySettled: 15,
   settled: 40,
   settledChars: 300,
 } as const;
@@ -47,7 +47,11 @@ export const MAIN_FORM: OutputSchema = {
   additionalProperties: false,
   required: ["text"],
   properties: {
-    text: { type: "string", description: "What you say to Didi, in plain text." },
+    text: {
+      type: "string",
+      description:
+        "What you say to Didi, in plain text: at most 40 words, and no list of choices.",
+    },
     choices: CHOICES,
     works: {
       type: "array",
@@ -83,12 +87,16 @@ export const THREAD_FORM: OutputSchema = {
   additionalProperties: false,
   required: ["text"],
   properties: {
-    text: { type: "string", description: "What you say in the thread, in plain text." },
+    text: {
+      type: "string",
+      description:
+        "What you say in the thread, in plain text: at most 60 words, and no list of choices.",
+    },
     choices: CHOICES,
     settled: {
       type: "array",
       description:
-        "What Didi has just decided, one short sentence each. Never something Didi has not said or chosen.",
+        "Only what Didi decided in their last message, one short sentence each. Never a point that is already in the list, and never something Didi has not said or chosen.",
       items: { type: "string" },
     },
     noLongerSettled: {
@@ -200,7 +208,12 @@ function choicesOf(raw: ChatChoices | undefined): { choices?: ChatChoices } {
   if (raw.options.length < minOptions || raw.options.length > maxOptions)
     refuse(`choices.options does not have ${minOptions} to ${maxOptions} answers`);
   const options = raw.options.map((option, index) =>
-    lineOf(option, `choices.options[${index}]`, optionChars),
+    // The app marks the recommended one itself.
+    lineOf(
+      option.replace(/\s*\(recommended\)\s*$/i, ""),
+      `choices.options[${index}]`,
+      optionChars,
+    ),
   );
   if (new Set(options).size !== options.length)
     refuse("choices.options has the same answer twice");
@@ -342,13 +355,16 @@ export function readThreadForm(answer: string, context: ThreadContext): FormRead
     const added = form.settled ?? [];
     if (added.length > FORM_LIMITS.newlySettled)
       refuse(`settled has more than ${FORM_LIMITS.newlySettled} points`);
-    const settled = [
-      ...plan.settled.filter((_, index) => !dropped.has(index + 1)),
-      ...added.map((point, index) => ({
-        persona: speaker,
-        text: lineOf(point, `settled[${index}]`, FORM_LIMITS.settledChars),
-      })),
-    ];
+    const settled = plan.settled.filter((_, index) => !dropped.has(index + 1));
+    for (const [index, point] of added.entries()) {
+      // A model that repeats the list repeats its numbers too.
+      const line = point.replace(/^\s*\d+\.\s+/, "");
+      const text = lineOf(line, `settled[${index}]`, FORM_LIMITS.settledChars);
+      const isKnown = settled.some(
+        (known) => known.text.toLowerCase() === text.toLowerCase(),
+      );
+      if (!isKnown) settled.push({ persona: speaker, text });
+    }
     if (settled.length > FORM_LIMITS.settled)
       refuse(`settled would hold more than ${FORM_LIMITS.settled} points`);
 

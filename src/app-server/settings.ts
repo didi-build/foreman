@@ -1,8 +1,8 @@
 // The app service's settings (ADR 0126, ADR 0111), only from the environment: PORT, DATABASE_URL (a
 // login user in the factory_app role), APP_ORIGIN (the app's own address), ANDROID_CERTIFICATE
 // (the SHA-256 fingerprint of the Android app's signing certificate, which is public; empty until
-// there is one), WINDMILL_HOST and
-// WINDMILL_WORKSPACE (only to link to the Answer a request form: it never calls Windmill), and three
+// there is one), MODEL_PROXY (the way to the chat's model), WINDMILL_HOST and WINDMILL_WORKSPACE
+// (only to link to the Answer a request form: it never calls Windmill), and three
 // secrets by path. infra/kubernetes/platform.ts writes them, and its test reads the manifest's
 // environment with this same reader. HTTPS_PROXY is Node's own: the image sets NODE_USE_ENV_PROXY.
 import { databaseSetting } from "../adapters/store-postgres/tls.ts";
@@ -13,6 +13,9 @@ export const ANDROID_CERTIFICATE_ENV = "ANDROID_CERTIFICATE";
 
 /** A SHA-256 fingerprint as Android's tools print it: 32 pairs of hex digits. */
 export const CERTIFICATE_SHA256 = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
+
+/** The egress proxy that adds the model's key (ADR 0128). Empty until the chat is switched on. */
+export const MODEL_PROXY_ENV = "MODEL_PROXY";
 
 export const GOOGLE_CLIENT_ID_PATH = "platform/app-server/google-client-id";
 export const GOOGLE_CLIENT_SECRET_PATH = "platform/app-server/google-client-secret";
@@ -28,6 +31,12 @@ const origin = (env: string): Setting<string> => ({
   },
 });
 
+const originOrNone = (env: string): Setting<string | null> => ({
+  env,
+  fallback: "",
+  parse: (raw) => (raw === "" ? null : origin(env).parse(raw)),
+});
+
 const certificate = (env: string): Setting<string> => ({
   env,
   fallback: "",
@@ -41,9 +50,10 @@ const certificate = (env: string): Setting<string> => ({
 export function appServerSettings() {
   return {
     port: port("PORT", "8080"),
-    database: databaseSetting("DATABASE_URL", 3),
+    database: databaseSetting("DATABASE_URL", 5),
     origin: origin(APP_ORIGIN_ENV),
     androidCertificate: certificate(ANDROID_CERTIFICATE_ENV),
+    modelProxy: originOrNone(MODEL_PROXY_ENV),
     windmillHost: text("WINDMILL_HOST"),
     windmillWorkspace: text("WINDMILL_WORKSPACE"),
     googleClientId: secret(GOOGLE_CLIENT_ID_PATH),
