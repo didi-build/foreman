@@ -56,10 +56,12 @@ import type {
   Volume,
   VolumeMount,
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
+import { CHAT_PROVIDERS, chatKeyPath } from "../../src/app-server/chat-model.ts";
 import { GOOGLE_KEYS_URL, GOOGLE_TOKEN_URL } from "../../src/app-server/google.ts";
 import {
   ANDROID_CERTIFICATE_ENV,
   APP_ORIGIN_ENV,
+  MODEL_PROXY_ENV,
   CERTIFICATE_SHA256,
   GOOGLE_ACCOUNT_ID_PATH,
   GOOGLE_CLIENT_ID_PATH,
@@ -166,6 +168,32 @@ export const GOOGLE_PROXY = {
   hosts: [GOOGLE_TOKEN_URL, GOOGLE_KEYS_URL].map((url) => new URL(url).hostname),
 } as const;
 
+/** The provider the chat's model is on (ADR 0128): the one its route names (migration 0050). */
+const CHAT_PROVIDER = "anthropic";
+
+/**
+ * The chat's way to its model (ADR 0128, D-595): the same image again, which adds the model's key.
+ * Its own, so that a missing key stops the chat and not the sign-in.
+ */
+export const CHAT_PROXY = {
+  name: "chat-proxy",
+  port: SERVICE_PORT,
+  podLabels: { app: "chat-proxy" },
+  provider: {
+    name: CHAT_PROVIDER,
+    upstream: CHAT_PROVIDERS[CHAT_PROVIDER].upstream,
+    credential: "x-api-key",
+    secretPath: chatKeyPath(CHAT_PROVIDER),
+  },
+} as const;
+
+/**
+ * The proxy counts model requests over its own life, as an agent run's proxy does over its run.
+ * This one serves the chat for as long as it stays up, so the count must never end it. What holds
+ * the chat's cost is the limit on each turn and on the turns for one message.
+ */
+const CHAT_MODEL_REQUESTS = 1_000_000;
+
 /** The tunnel connector (D-195). Its metrics port serves /ready for the kubelet only. */
 export const CLOUDFLARED = {
   name: "cloudflared",
@@ -224,6 +252,8 @@ export const PLATFORM_SECRETS = {
    * everyone and shows Didi the id to store.
    */
   appServerGoogleAccountId: { name: "app-server-google-account-id", key: "value" },
+  /** The key of the chat's model (ADR 0128). Until it is there, `chat-proxy` waits for it. */
+  chatModelKey: { name: "chat-proxy-model-key", key: "value" },
 } as const;
 
 /** The receiver's webhook secret path (src/github-receiver/main.ts). */
@@ -270,6 +300,7 @@ export interface PlatformSettings {
     runWatcher: Resources;
     appServer: Resources;
     googleProxy: Resources;
+    chatProxy: Resources;
   };
   /**
    * Where the state API, the receiver and the run watcher start their flows (D-283, D-291,
@@ -579,8 +610,8 @@ export function platformObjects(
       ],
       [dns, publicHttps],
     ),
-    // The app's service: only the tunnel connector brings it requests. Its calls to Google go
-    // through its own proxy (ADR 0126).
+    // The app's service: only the tunnel connector brings it requests. Its calls to Google and
+    // to the chat's model go through a proxy each (ADR 0126, ADR 0128).
     policy(
       APP_SERVER.name,
       APP_SERVER.podLabels,
@@ -597,7 +628,22 @@ export function platformObjects(
           to: [samePods(GOOGLE_PROXY.podLabels)],
           ports: [{ protocol: "TCP", port: GOOGLE_PROXY.port }],
         },
+        {
+          to: [samePods(CHAT_PROXY.podLabels)],
+          ports: [{ protocol: "TCP", port: CHAT_PROXY.port }],
+        },
       ],
+    ),
+    policy(
+      CHAT_PROXY.name,
+      CHAT_PROXY.podLabels,
+      [
+        {
+          from: [samePods(APP_SERVER.podLabels)],
+          ports: [{ protocol: "TCP", port: CHAT_PROXY.port }],
+        },
+      ],
+      [dns, publicHttps],
     ),
     policy(
       GOOGLE_PROXY.name,
@@ -658,6 +704,7 @@ export function platformObjects(
     WINDMILL_PROXY,
     APP_SERVER,
     GOOGLE_PROXY,
+    CHAT_PROXY,
   ].map((svc): Service => ({
     apiVersion: "v1",
     kind: "Service",
@@ -760,13 +807,18 @@ export function platformObjects(
     },
   );
 
-  // The agents' egress proxy, configured from the environment with a fixed list of hosts: no model
-  // provider, no state API route and no Secret (D-284, D-328). The proxy also reads a run id, which
-  // is only its log label, and two model request ceilings, which have no meaning here (O-101).
+  // The agents' egress proxy, configured from the environment with a fixed list of hosts: no state
+  // API route, and a model provider with its Secret only for the chat (D-284, D-328, ADR 0128). The proxy also reads a run id, which
+  // is only its log label, and two model request ceilings, which have no meaning without a provider (O-101).
   const proxy = (
     { name, podLabels, port }: { name: string; podLabels: Labels; port: number },
     hosts: readonly string[],
     resources: Resources,
+    model: { providers: object[]; requests: number; env: EnvVar[] } = {
+      providers: [],
+      requests: 1,
+      env: [],
+    },
   ): Deployment =>
     deployment(name, podLabels, settings.serviceUser, {
       name,
@@ -775,10 +827,11 @@ export function platformObjects(
         { name: "PORT", value: String(port) },
         { name: "RUN_ID", value: name },
         { name: "ALLOWED_HOSTS", value: hosts.join(",") },
-        { name: "MODEL_PROVIDERS", value: "[]" },
-        { name: "MAX_MODEL_REQUESTS", value: "1" },
-        { name: "MAX_REJECTED_MODEL_REQUESTS", value: "1" },
+        { name: "MODEL_PROVIDERS", value: JSON.stringify(model.providers) },
+        { name: "MAX_MODEL_REQUESTS", value: String(model.requests) },
+        { name: "MAX_REJECTED_MODEL_REQUESTS", value: String(model.requests) },
         { name: "STATE_API_UPSTREAM", value: "" },
+        ...model.env,
       ],
       port,
       probe: health(port, "/health"),
@@ -794,6 +847,17 @@ export function platformObjects(
     GOOGLE_PROXY.hosts,
     settings.resources.googleProxy,
   );
+  // It tunnels nowhere: the one way out is the provider's own route.
+  const chat = proxy(CHAT_PROXY, [], settings.resources.chatProxy, {
+    providers: [CHAT_PROXY.provider],
+    requests: CHAT_MODEL_REQUESTS,
+    env: [
+      secretEnv(
+        secretEnvName(CHAT_PROXY.provider.secretPath),
+        PLATFORM_SECRETS.chatModelKey,
+      ),
+    ],
+  });
 
   const appServer = deployment(
     APP_SERVER.name,
@@ -811,6 +875,7 @@ export function platformObjects(
         { name: WINDMILL_ENV.host, value: settings.windmill.host },
         { name: WINDMILL_ENV.workspace, value: settings.windmill.workspace },
         { name: "HTTPS_PROXY", value: serviceUrl(GOOGLE_PROXY) },
+        { name: MODEL_PROXY_ENV, value: serviceUrl(CHAT_PROXY) },
         secretEnv(
           secretEnvName(GOOGLE_CLIENT_ID_PATH),
           PLATFORM_SECRETS.appServerGoogleClientId,
@@ -888,6 +953,7 @@ export function platformObjects(
     watcher,
     appServer,
     google,
+    chat,
   ];
 }
 

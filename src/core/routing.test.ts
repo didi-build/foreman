@@ -147,7 +147,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040, 0041 and 0045, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551, D-566)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040, 0041, 0045 and 0050, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551, D-566, D-595)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -166,7 +166,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-12-15.1",
+    policyVersion: "2026-12-22.1",
     catalogVersion: "2026-12-06.1",
   };
 

@@ -36,6 +36,10 @@
       "googleProxy": {
         "requests": { "cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi" },
         "limits": { "cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi" }
+      },
+      "chatProxy": {
+        "requests": { "cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi" },
+        "limits": { "cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi" }
       }
     },
     "windmill": { "host": "app.windmill.dev", "workspace": "foreman" },

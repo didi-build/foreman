@@ -606,6 +606,7 @@ describe.skipIf(process.platform === "win32")(
         APP_SERVER_GOOGLE_CLIENT_ID: "test-only-google-client-0001",
         APP_SERVER_GOOGLE_CLIENT_SECRET: "test-only-google-secret-0001",
         APP_SERVER_GOOGLE_ACCOUNT_ID: "test-only-google-account-0001",
+        CHAT_MODEL_KEY: "test-only-chat-model-key-0001",
       };
       const TUNNEL = "test-only-tunnel-token-0001";
       const planningHash = createHash("sha256")
@@ -670,6 +671,7 @@ describe.skipIf(process.platform === "win32")(
           "app-server-google-client-id": VALUES.APP_SERVER_GOOGLE_CLIENT_ID,
           "app-server-google-client-secret": VALUES.APP_SERVER_GOOGLE_CLIENT_SECRET,
           "app-server-google-account-id": VALUES.APP_SERVER_GOOGLE_ACCOUNT_ID,
+          "chat-proxy-model-key": VALUES.CHAT_MODEL_KEY,
         });
         // The masks go to the log, never to the report.
         expect(result.stdout).toContain(`::add-mask::${TUNNEL}`);
@@ -681,7 +683,7 @@ describe.skipIf(process.platform === "win32")(
         const box = sandbox();
         const result = secretsRun(box);
         const applies = box.calls().filter((c) => c.args[0] === "apply");
-        expect(applies).toHaveLength(12);
+        expect(applies).toHaveLength(13);
         for (const call of applies) {
           expect(call.args).toContain("--server-side");
           expect(JSON.parse(call.stdin ?? "{}").metadata.namespace).toBe(
@@ -694,13 +696,14 @@ describe.skipIf(process.platform === "win32")(
           .map((c) => c.args[2]);
         expect(restarts).toEqual([
           "deployment/app-server",
+          "deployment/chat-proxy",
           "deployment/cloudflared",
           "deployment/github-receiver",
           "deployment/run-watcher",
           "deployment/state-api",
         ]);
         expect(result.report).toContain(
-          "Restarted: `app-server`, `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
+          "Restarted: `app-server`, `chat-proxy`, `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
         );
       });
 

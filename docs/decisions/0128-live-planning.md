@@ -36,7 +36,7 @@ Foreman's agents run as Windmill flows that start a Kubernetes Job for each ques
 4. **New messages arrive through a waiting request (D-594).** `GET /api/app/workspace?wait=1` with the last tag is held for up to 25 seconds and answers as soon as something changed. It gives the speed of a stream with the read the app already has, in the browser and in the Android app. This settles the stream ADR 0126 left open.
 5. **The model is a setting, and its key stays outside the service (D-595).** The task type `chat` joins the routing policy of ADR 0114, so its model must be in the catalog with a price and an approved provider.
    - It starts as Claude Sonnet 5.5 at Standard (D-400). Flex is not used, since Didi is waiting.
-   - The service's own egress proxy adds the key to each call, as it does for the agents' runs. The service never holds it.
+   - An egress proxy of the chat's own (`chat-proxy`) adds the key to each call, as for the agents' runs. The service never holds it, and a missing key stops the chat but not the sign-in, which has its own proxy.
    - The chat has its own key at `platform/app-server/models/<provider>`, so its spending can have its own limit at the provider.
 6. **What the chat reads grows in slices (D-596).** Didi's words are the only instructions. Everything else is framed as data.
    - First slice: the conversation, the plan card and, in the main chat, the short status list of ADR 0125: each piece of work's project, title, stage, whether it needs Didi and its cost.
