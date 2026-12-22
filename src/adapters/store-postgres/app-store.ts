@@ -1,8 +1,20 @@
 // The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
-// (migration 0046). Every read names its columns, since the role may read no others, and has a
+// (migrations 0046 and 0047). Every read names its columns, since the role may read no others, and has a
 // limit, so an answer does not grow with Foreman's history.
 import type pg from "pg";
 
+import {
+  firstCostDay,
+  TIME_ZONE,
+  torontoDay,
+  type AppCostRow,
+  type AppDeliveryRow,
+  type AppInsightRecords,
+  type AppMoveRow,
+  type AppReportRow,
+  type AppRunRow,
+  type AppScanRow,
+} from "../../core/app-insights.ts";
 import {
   APP_SETTING_KEYS,
   isEscalated,
@@ -20,6 +32,10 @@ const MAX_IDEAS = 300;
 /** Items and their requests are bounded by the ideas; these only stop a runaway answer. */
 const MAX_ITEMS = 3000;
 const MAX_REQUESTS = 300;
+/** The newest of each kind in the developer log, so a burst of one kind hides no other. */
+const MAX_LOG_ROWS = 40;
+/** The daily checks read, newest first: two weeks of them, with room for ones started by hand. */
+const MAX_REPORTS = 20;
 
 export interface AppSession {
   tokenHash: string;
@@ -29,7 +45,8 @@ export interface AppSession {
 }
 
 export interface AppStore {
-  readRecords(): Promise<AppRecords>;
+  /** Everything the app shows at `now`, which sets the days of costs. */
+  readRecords(now: Date): Promise<AppRecords>;
   createSession(session: AppSession): Promise<void>;
   /** The session, unless it was ended. Its times are for the caller to judge. */
   findSession(tokenHash: string): Promise<AppSession | null>;
@@ -39,8 +56,66 @@ export interface AppStore {
 
 type NodeRow = Omit<AppNode, "escalatedFrom">;
 
-async function readAll(client: pg.PoolClient): Promise<AppRecords> {
-  const rows = async <T>(sql: string, values: unknown[] = []): Promise<T[]> =>
+type ReadRows = <T>(sql: string, values?: unknown[]) => Promise<T[]>;
+
+async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecords> {
+  return {
+    costs: await rows<AppCostRow>(
+      `select to_char(ended_at at time zone $1, 'YYYY-MM-DD') as day,
+              project_id as "projectId", bot, sum(cost_usd)::float8 as usd
+       from factory.runs
+       where ended_at is not null and cost_usd is not null
+         and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
+       group by 1, 2, 3 order by 1, 2, 3`,
+      [TIME_ZONE, firstCostDay(torontoDay(now))],
+    ),
+    reports: await rows<AppReportRow>(
+      `select made_at as "madeAt", moved_forward as "movedForward",
+              waiting_for_didi as "waitingForDidi", spent_usd::float8 as "spentUsd", scans,
+              scans_failed as "scansFailed", scan_findings as "scanFindings",
+              scan_new_ideas as "scanNewIdeas"
+       from factory.daily_checks order by made_at desc limit $1`,
+      [MAX_REPORTS],
+    ),
+    latest: {
+      runs: await rows<AppRunRow>(
+        `select r.id, r.bot, r.model, r.started_at as "startedAt", r.ended_at as "endedAt",
+                r.outcome, r.turns, r.minutes::float8 as minutes, r.cost_usd::float8 as "costUsd",
+                n.title, p.slug as project
+         from factory.runs r
+         join factory.projects p on p.id = r.project_id
+         left join factory.nodes n on n.id = r.node_id
+         order by coalesce(r.ended_at, r.started_at) desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      moves: await rows<AppMoveRow>(
+        `select t.id, n.title, p.slug as project, t.from_state as "fromState",
+                t.to_state as "toState", t.mode, t.at
+         from factory.transitions t
+         join factory.nodes n on n.id = t.node_id
+         join factory.projects p on p.id = n.project_id
+         order by t.at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      deliveries: await rows<AppDeliveryRow>(
+        `select delivery_id as id, event_type as "eventType", repository, outcome, reason,
+                received_at as at
+         from factory.github_deliveries order by received_at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+      scans: await rows<AppScanRow>(
+        `select s.id, p.slug as project, s.outcome, s.commit_sha as "commitSha",
+                s.recorded_at as at
+         from factory.scans s join factory.projects p on p.id = s.project_id
+         order by s.recorded_at desc limit $1`,
+        [MAX_LOG_ROWS],
+      ),
+    },
+  };
+}
+
+async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
+  const rows: ReadRows = async <T>(sql: string, values: unknown[] = []) =>
     (await client.query(sql, values)).rows as T[];
 
   const projects = await rows<AppProject>(
@@ -117,17 +192,18 @@ async function readAll(client: pg.PoolClient): Promise<AppRecords> {
     requests,
     runs,
     settings: Object.fromEntries(settings.map(({ key, value }) => [key, value])),
+    insights: await readInsights(rows, now),
   };
 }
 
 export function createAppStore(pool: pg.Pool): AppStore {
   return {
     // One snapshot, so an item and its request never disagree.
-    async readRecords() {
+    async readRecords(now) {
       const client = await pool.connect();
       try {
         await client.query("begin isolation level repeatable read read only");
-        const records = await readAll(client);
+        const records = await readAll(client, now);
         await client.query("commit");
         client.release();
         return records;

@@ -7,6 +7,13 @@
 // - Every open request of Didi's shows. One that belongs to no loaded piece of work (the question
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
+import {
+  appInsights,
+  personaOfBot,
+  torontoDay,
+  type AppInsightRecords,
+  type AppInsights,
+} from "./app-insights.ts";
 import type { PersonaId } from "./personas.ts";
 import type { GateKind, Json, Node, Project } from "./store.ts";
 
@@ -55,6 +62,7 @@ export interface AppRecords {
   requests: AppRequest[];
   runs: AppRunGroup[];
   settings: Record<string, Json>;
+  insights: AppInsightRecords;
 }
 
 export type AppTaskState = "todo" | "active" | "done";
@@ -87,7 +95,7 @@ export interface AppWork {
   needs: AppNeed[];
 }
 
-export interface AppWorkspace {
+export interface AppWorkspace extends AppInsights {
   /** Today in Toronto, as YYYY-MM-DD. */
   today: string;
   projects: {
@@ -119,9 +127,6 @@ export const APP_SETTING_KEYS = [
   "trusted_docs_hosts",
   "package_registries",
 ] as const;
-
-/** The days in the app are Didi's days, as in the daily check. */
-const TIME_ZONE = "America/Toronto";
 
 const PLANNING_STATES = new Set([
   "submitted",
@@ -162,14 +167,6 @@ const WAITING_STATES = new Set([
   "ready_for_dev",
   "ready_for_design_exploration",
 ]);
-
-const PERSONA_OF_BOT: Readonly<Record<string, PersonaId>> = {
-  triage: "product",
-  council: "product",
-  designer: "designer",
-  developer: "developer",
-  qa: "quality",
-};
 
 /** What a request asks, when it does not say so in its own words. */
 const REQUEST_TEXT: Readonly<Record<GateKind, string>> = {
@@ -244,7 +241,7 @@ function stepOf(item: AppNode): AppStep | null {
 function teamOf(runs: AppRunGroup[]): PersonaId[] {
   const personas = [...runs]
     .sort((a, b) => a.firstStartedAt.getTime() - b.firstStartedAt.getTime())
-    .flatMap(({ bot }) => PERSONA_OF_BOT[bot] ?? []);
+    .flatMap(({ bot }) => personaOfBot(bot) ?? []);
   return [...new Set(personas)];
 }
 
@@ -296,16 +293,6 @@ function registriesOf(value: Json | undefined, slug: string): string[] {
   return Array.isArray(own)
     ? own.filter((host): host is string => typeof host === "string")
     : [];
-}
-
-function toronto(at: Date): string {
-  // The Canadian English date is written YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
 }
 
 export interface AppWorkspaceResult {
@@ -394,7 +381,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
   return {
     leftOut,
     workspace: {
-      today: toronto(now),
+      today: torontoDay(now),
       projects: records.projects.map((project) => ({
         id: project.id,
         name: project.name,
@@ -412,6 +399,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         dailySpendUsd: numberOf(settings.daily_spend_call_usd),
         docsSites: Array.isArray(docsHosts) ? docsHosts.length : 0,
       },
+      ...appInsights(records.insights, now),
     },
   };
 }

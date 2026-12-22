@@ -105,6 +105,7 @@ const ID = {
   record: "00000000-0000-4000-8000-00000000000a",
   outcome: "00000000-0000-4000-8000-00000000000b",
   scan: "00000000-0000-4000-8000-00000000000c",
+  dailyCheck: "00000000-0000-4000-8000-0000000000ac",
   evalJob: "00000000-0000-4000-8000-00000000000d",
   evalResult: "00000000-0000-4000-8000-00000000000e",
   secretName: "00000000-0000-4000-8000-00000000000f",
@@ -145,6 +146,9 @@ insert into factory.github_deliveries (delivery_id, event_type, repository, rece
   values ('delivery-1', 'pull_request', 'didi-build/rehearsal', ${AT}, 'ignored', 'fixture');
 insert into factory.scans (id, project_id, commit_sha, outcome, summary, recorded_by, recorded_at)
   values ('${ID.scan}', '${ID.project}', '${SHA}', 'scanned', '{}', 'runner:scanner', ${AT});
+insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi, spent_usd, scans,
+    scans_failed, scan_findings, scan_new_ideas)
+  values ('${ID.dailyCheck}', ${AT}, 1, 0, 0.5, 1, 0, 0, 0);
 insert into factory.model_eval_jobs (id, week_start, started_at, deadline_at, baseline, cap_usd,
     spent_before_usd, plan, recorded_by, ended_at, outcome, spent_usd)
   values ('${ID.evalJob}', '2026-10-25', ${AT}, '2026-10-29T12:00:00Z', false, 10, 0,
@@ -171,6 +175,7 @@ const APPEND_ONLY = [
   "settings_log",
   "github_deliveries",
   "scans",
+  "daily_checks",
   "model_eval_results",
   "project_secret_names",
 ];
@@ -207,8 +212,9 @@ describe.skipIf(!adminUrl)(
       expect(tables.out).toBe("");
       const count = sql("select count(*) from pg_tables where schemaname = 'factory';");
       // 0017 adds factory.scans (O-92), 0027 the weekly model test's two tables (O-156), and
-      // 0030 the product secret names (O-163), 0046 the app's sessions (D-582).
-      expect(Number(count.out)).toBe(23);
+      // 0030 the product secret names (O-163), 0046 the app's sessions (D-582), 0047 the daily
+      // checks' numbers (ADR 0126).
+      expect(Number(count.out)).toBe(24);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */
@@ -216,6 +222,7 @@ describe.skipIf(!adminUrl)(
       ({
         spec_versions: "loaded_at",
         transitions: "at",
+        daily_checks: "made_at",
         settings_log: "changed_at",
         github_deliveries: "received_at",
         project_secret_names: "set_at",

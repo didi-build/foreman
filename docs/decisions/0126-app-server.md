@@ -90,13 +90,13 @@ All under `https://foreman.didi.build/api/app`. Every answer is `Cache-Control: 
 | Table                    | Holds                                                                        | Written by            | Slice |
 | ------------------------ | ---------------------------------------------------------------------------- | --------------------- | ----- |
 | `factory.app_sessions`   | The token's hash, how it was signed in, start, last use, expiry and end time | `factory_app`         | 3a    |
-| `factory.daily_checks`   | One row for each daily check: when it was made and its content. Append-only  | The runner            | 3b    |
+| `factory.daily_checks`   | One row for each daily check: when it was made and its counts. Append-only   | The runner            | 3b    |
 | `factory.app_passkeys`   | The credential id, public key, counter, a name for the device, last use      | `factory_app`         | 3c    |
 | Chats, threads, messages | Not here. They are designed with live planning, which is what writes them    | Decided in that slice | Later |
 
 ADR 0125 listed stored chats and threads under this item. They move to the next one, because their shape depends on how a chat runs, and nothing would write them before then.
 
-What `factory_app` may read in 3a: `projects`, `nodes`, `edges`, `transitions`, `gate_requests`, `runs` and `settings`. In 3b, also `daily_checks`, `github_deliveries` and `scans`. It has no right to `gate_requests.approval_url`, to `run_tokens`, or to `decisions` and `evidence`, whose text can quote Didi or a run's input.
+What `factory_app` may read in 3a: `projects`, `nodes`, `edges`, `transitions`, `gate_requests`, `runs` and `settings`. In 3b, also `daily_checks`, `github_deliveries` and `scans` (not what a scan found, which carries titles). It has no right to `gate_requests.approval_url`, to `run_tokens`, or to `decisions` and `evidence`, whose text can quote Didi or a run's input.
 
 ## How the records become what the app shows
 
@@ -122,7 +122,7 @@ Settings are shown and cannot be changed yet. The message box, "Build it" and de
 Each slice is something Didi can open and try.
 
 - **3a. Sign in and see real work.** In `foreman`: the migration, the service, its image and its place in the cluster, the tunnel rule and the two routes. In `foreman-app`: the real client and the sign-in screen.
-- **3b. Costs, daily report and developer log.** The daily check flow starts saving its result. Days before that are not filled in.
+- **3b. Costs, daily report and developer log.** The daily check flow starts saving its result. Days before that are not filled in. Only its counts and its cost are saved, because the check itself quotes titles, questions and Didi's words, which the app's role may not read. The log shows the newest 40 of each kind, so a burst of one kind does not hide the others.
 - **3c. Passkeys.**
 
 3a is several pull requests. The order is: the service with its migration, so the role's rights are tested against the code that uses them; the cluster; the address; the app. Until the address is open, the service is tested against a local Postgres and a stand-in for Google.

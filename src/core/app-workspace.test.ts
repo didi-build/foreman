@@ -59,6 +59,11 @@ function show(over: Partial<AppRecords>) {
     requests: [],
     runs: [],
     settings: {},
+    insights: {
+      costs: [],
+      reports: [],
+      latest: { runs: [], moves: [], deliveries: [], scans: [] },
+    },
     ...over,
   };
   return appWorkspace(records, NOW);

@@ -301,7 +301,8 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   };
 
   const workspace: Route = async (request, response) => {
-    const result = appWorkspace(await store.readRecords(), now());
+    const at = now();
+    const result = appWorkspace(await store.readRecords(at), at);
     reportLeftOut(result.leftOut);
     const body = JSON.stringify({ ...result.workspace, answerPage });
     const tag = `"${createHash("sha256").update(body).digest("base64url")}"`;

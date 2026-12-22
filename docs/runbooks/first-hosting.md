@@ -887,7 +887,7 @@ Do the parts in this order. The names of Google's buttons come from search resul
 
 **Part 2. The database login**
 
-1. Approve the Database migrations run that adds `0046_app_server.sql` (step 9a). It makes the role `factory_app`.
+1. Approve the Database migrations run that adds `0046_app_server.sql` and `0047_app_insights.sql` (step 9a). They make the role `factory_app` and what it reads.
 2. Create the login as step 10 does for the other two, with `create role foreman_app login in role factory_app;` and its own new password.
 
 **Part 3. Start the service**
