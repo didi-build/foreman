@@ -72,14 +72,16 @@ Facts that shape the design:
 
 All under `https://foreman.didi.build/api/app`. Every answer is `Cache-Control: no-store`, apart from the 304 check, which only this browser uses.
 
-| Route                          | Signed in | What it does                                                    | Slice |
-| ------------------------------ | --------- | --------------------------------------------------------------- | ----- |
-| `GET /session`                 | No        | Says whether this browser is signed in                          | 3a    |
-| `GET /sign-in/google`          | No        | Sends the browser to Google                                     | 3a    |
-| `GET /sign-in/google/callback` | No        | Checks Google's answer, starts the session, returns to the app  | 3a    |
-| `POST /sign-out`               | Yes       | Ends this session                                               | 3a    |
-| `GET /workspace`               | Yes       | Everything the app shows. Costs, reports and the log join in 3b | 3a    |
-| `/passkeys` and its steps      | Mixed     | Registers, uses, lists and removes passkeys                     | 3c    |
+| Route                           | Signed in | What it does                                                                   | Slice |
+| ------------------------------- | --------- | ------------------------------------------------------------------------------ | ----- |
+| `GET /session`                  | No        | Says whether this browser is signed in                                         | 3a    |
+| `GET /sign-in/google`           | No        | Sends the browser to Google                                                    | 3a    |
+| `GET /sign-in/google/callback`  | No        | Checks Google's answer, starts the session, returns to the app                 | 3a    |
+| `GET /sign-in/android`          | No        | The same for the Android app, whose secret's hash it carries (D-589, ADR 0127) | 3a    |
+| `POST /sign-in/android/session` | No        | Trades the one-time code and the app's secret for a session (D-589)            | 3a    |
+| `POST /sign-out`                | Yes       | Ends this session                                                              | 3a    |
+| `GET /workspace`                | Yes       | Everything the app shows. Costs, reports and the log join in 3b                | 3a    |
+| `/passkeys` and its steps       | Mixed     | Registers, uses, lists and removes passkeys                                    | 3c    |
 
 `/health` stays inside the cluster. Sign-in routes have a small fixed request limit.
 

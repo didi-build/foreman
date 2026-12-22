@@ -66,6 +66,8 @@ A notification that starts on Foreman's side also needs a push channel into the 
    - The service sends the browser back to the app with a code that works once and for one minute. The app trades the code and its secret for a session. Another app that catches the link has no secret, so the code is useless to it.
    - The session follows D-582 and is kept in Android's encrypted storage. The app sends it in a header, never in an address.
    - The web version keeps the cookie. The service's side is built in this repository after pull request 370.
+   - As built (2026-12-22): the link back is `build.didi.foreman:/signed-in`. Any app on the phone could claim that name, and could also start a sign-in with a secret of its own. So this route always shows Google's account page, and nothing finishes without Didi's tap there. A verified `https` link, which only Foreman's own app can open, needs the signing key and the open address. It joins the passkey slice, which needs the same file on `foreman.didi.build`.
+   - The code is kept in the service's memory, not in the database. The service runs as one pod, and a restart in that minute only means signing in again.
 6. **Foreman's agents do not work on the app until they can check Flutter (D-590).** The app keeps being built directly (`foreman-app` ADR 0008). What would have to change is listed below. New projects from Launchpad stay web projects.
 
 ## What carries over

@@ -87,7 +87,8 @@ other_items:
     purpose: Letting only the operator open Foreman's app.
     storage: >-
       The account id with the platform's secrets in the cluster. The sessions in Supabase Postgres,
-      ca-central-1, table factory.app_sessions. The session's token only in the operator's browser.
+      ca-central-1, table factory.app_sessions. The session's token only in the operator's browser, and in
+      the Android app's encrypted storage (D-589).
     processors: [Google, Supabase]
     retention: >-
       The account id until the operator changes it. A session works for at most 90 days; its row is
