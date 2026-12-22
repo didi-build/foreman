@@ -18,6 +18,37 @@
   ],
   "works": [
     {
+      "id": "thread-1",
+      "projectId": "p1",
+      "title": "Notes that work offline",
+      "stage": "planning",
+      "working": false,
+      "team": ["product", "developer"],
+      "steps": [],
+      "needs": [
+        {
+          "kind": "question",
+          "id": "thread-1",
+          "persona": "product",
+          "text": "Read only, or write too?",
+          "since": "2026-12-22T12:00:04.000Z"
+        }
+      ],
+      "settled": [
+        {
+          "persona": "product",
+          "text": "Notes open without a network"
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "hash": "d773172f17f8c448941853e7e1ccabc0182d459072c8333bac58023527e8625b",
+        "plan": "Keep a copy of the notes on the phone.",
+        "productDirection": "Notes are there when Didi needs them."
+      },
+      "chatCostUsd": 0.12
+    },
+    {
       "id": "r2",
       "projectId": "p2",
       "title": "Decide how to go on",
@@ -27,12 +58,16 @@
       "steps": [],
       "needs": [
         {
+          "kind": "request",
           "id": "r2",
           "persona": "product",
           "text": "Decide how to go on",
           "since": "2026-12-22T12:00:00.000Z"
         }
-      ]
+      ],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
     },
     {
       "id": "summary",
@@ -91,12 +126,16 @@
       ],
       "needs": [
         {
+          "kind": "request",
           "id": "r1",
           "persona": "designer",
           "text": "Which design do you want?",
           "since": "2026-12-21T12:00:00.000Z"
         }
-      ]
+      ],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
     },
     {
       "id": "search",
@@ -126,7 +165,10 @@
           ]
         }
       ],
-      "needs": []
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
     },
     {
       "id": "login",
@@ -156,7 +198,10 @@
           ]
         }
       ],
-      "needs": []
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
     },
     {
       "id": "export",
@@ -166,9 +211,75 @@
       "working": false,
       "team": [],
       "steps": [],
-      "needs": []
+      "needs": [],
+      "settled": [],
+      "plan": null,
+      "chatCostUsd": null
     }
   ],
+  "conversations": {
+    "main": {
+      "messages": [
+        {
+          "kind": "didi",
+          "id": "event-1",
+          "text": "Can my notes work offline?"
+        },
+        {
+          "kind": "persona",
+          "id": "event-2",
+          "persona": "product",
+          "text": "I opened a thread for it.",
+          "card": {
+            "kind": "work",
+            "workId": "thread-1"
+          }
+        }
+      ],
+      "hasOlder": false,
+      "typing": null
+    },
+    "thread-1": {
+      "messages": [
+        {
+          "kind": "didi",
+          "id": "event-1",
+          "text": "Can my notes work offline?"
+        },
+        {
+          "kind": "persona",
+          "id": "event-2",
+          "persona": "product",
+          "text": "Good idea. I am asking the Developer."
+        },
+        {
+          "kind": "joined",
+          "id": "event-3",
+          "persona": "developer",
+          "reason": "a reason"
+        },
+        {
+          "kind": "persona",
+          "id": "event-4",
+          "persona": "developer",
+          "text": "It needs a copy of the notes on the phone."
+        },
+        {
+          "kind": "persona",
+          "id": "event-5",
+          "persona": "product",
+          "text": "Read only, or write too?",
+          "choices": {
+            "options": ["Read only", "Write too"],
+            "recommended": 0,
+            "answered": false
+          }
+        }
+      ],
+      "hasOlder": false,
+      "typing": null
+    }
+  },
   "settings": {
     "paused": false,
     "dryRun": false,

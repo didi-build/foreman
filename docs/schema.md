@@ -341,7 +341,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and seven rows of `settings`, and writes none.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and eleven rows of `settings`, and writes none. The chats below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -359,6 +359,36 @@ One row per device registered to sign in to the app (ADR 0126 slice 3c, D-393).
 | removed_at   | timestamptz null | Set when Didi removes it. It then signs nobody in                                          |
 
 Roles: `factory_app` inserts and reads, and updates only `counter`, `last_used_at` and `removed_at`.
+
+## chats, chat_messages, chat_plans, chat_calls (migration 0049)
+
+The conversations of Foreman's app (ADR 0128, D-593). All four are append-only. The rules for what an entry means are in `src/core/chat.ts`.
+
+`chats`: the main chat, which the migration adds, and one row for each thread.
+
+| Column     | Type         | Notes                                                                       |
+| ---------- | ------------ | --------------------------------------------------------------------------- |
+| id         | text pk      | `main`, or a thread's UUID, which is also its piece of work's id in the app |
+| project_id | uuid null fk | `projects`. Null for the main chat only                                     |
+| title      | text         | The idea in a few words. A plan's own title takes its place in the app      |
+| created_at | timestamptz  |                                                                             |
+
+`chat_messages`: what happened in a conversation, in order.
+
+| Column  | Type          | Notes                                                                                                                                                                      |
+| ------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id      | uuid pk       | For Didi's own, made by the app, so sending one twice stores it once                                                                                                       |
+| chat_id | text fk       | `chats`                                                                                                                                                                    |
+| seq     | bigint unique | The order. Each write takes the conversation's advisory lock first, so none appears behind one already read                                                                |
+| kind    | text          | `didi`, `persona`, `asked` (a persona was asked to speak), `failed` (a turn gave no answer), `retry` (Didi asked again)                                                    |
+| body    | jsonb         | The rest of the entry: the text, choices or card, the persona, the reason or the failure's fixed code, and `seen`, the last event the persona had read when it was written |
+| at      | timestamptz   |                                                                                                                                                                            |
+
+`chat_plans`: each version of a thread's plan card, whole. `chat_id` and `version` are its key, `content` holds what was settled, the draft and whether it is ready, and `hash` is the SHA-256 that "Build it" names.
+
+`chat_calls`: one row for each turn that reached a model: `chat_id`, `persona`, `provider`, `model`, `tier`, `requests` (two when the first answer could not be used), `tokens`, `cost_usd` and `at`. No text.
+
+Roles: `factory_app` inserts and reads. The runner reads.
 
 ## daily_checks (migration 0047)
 

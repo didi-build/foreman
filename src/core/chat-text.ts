@@ -1,0 +1,168 @@
+// What a chat's model call reads after its instructions (ADR 0128): the conversation as data, then
+// one closing part that says how things stand and who speaks now. Pure. Every quoted text sits
+// between tags that no text inside can close.
+import type { AppWork, AppWorkspace } from "./app-workspace.ts";
+import type { ChatEvent, ChatPlan, NextTurn } from "./chat.ts";
+import { PERSONA_NAMES, type PersonaId } from "./personas.ts";
+
+/** The main chat has no end, so a call reads only its newest events. */
+export const MAIN_CHAT_EVENTS = 40;
+
+/** A thread longer than this is not sent. About 150,000 tokens (D-405). */
+export const MAX_THREAD_CHARS = 500_000;
+
+const quoted = (tag: string, text: string, attributes = ""): string =>
+  `<${tag}${attributes}>\n${text.replaceAll("</", "<\\/")}\n</${tag}>`;
+
+const attribute = (name: string, value: string): string =>
+  ` ${name}=${JSON.stringify(value)}`;
+
+function lineOf(event: ChatEvent): string[] {
+  switch (event.kind) {
+    case "didi":
+      return [quoted("didi", event.text)];
+    case "persona": {
+      const { options = [], recommended } = event.choices ?? {};
+      const offered = options.map(
+        (option, index) =>
+          `- ${option}${index === recommended ? " (recommended)" : ""}`,
+      );
+      const card =
+        event.card?.kind === "work"
+          ? [`[card of the work ${event.card.workId}]`]
+          : event.card?.kind === "cost"
+            ? ["[card of the costs]"]
+            : [];
+      const text = [
+        ...(event.text === "" ? [] : [event.text]),
+        ...card,
+        ...(offered.length === 0 ? [] : ["Answers offered:", ...offered]),
+      ].join("\n");
+      return [quoted(event.persona, text)];
+    }
+    case "asked":
+      return [
+        quoted(
+          "asked",
+          event.reason,
+          attribute("by", event.by) + attribute("persona", event.persona),
+        ),
+      ];
+    // Neither says anything about the work.
+    case "retry":
+    case "failed":
+      return [];
+  }
+}
+
+/** The conversation, oldest first. */
+export const chatTranscript = (events: readonly ChatEvent[]): string =>
+  ["<conversation>", ...events.flatMap(lineOf), "</conversation>"].join("\n");
+
+const LAST_TURN =
+  "Didi has not written for a while, so finish this turn without asking another persona: say where things stand and what Didi has to decide.";
+
+const speakerLine = (speaker: PersonaId): string =>
+  `You speak now as ${PERSONA_NAMES[speaker]}, and only as ${PERSONA_NAMES[speaker]}.`;
+
+/** How a thread stands, and who speaks. */
+export function threadTurn(options: {
+  project: { name: string; hosting: string };
+  title: string;
+  plan: ChatPlan;
+  team: readonly PersonaId[];
+  turn: NextTurn;
+}): string {
+  const { project, title, plan, team, turn } = options;
+  const { draft } = plan;
+  return [
+    quoted("project", `${project.name}, hosted on ${project.hosting}`),
+    quoted("idea", title),
+    `In the thread so far: ${team.map((persona) => PERSONA_NAMES[persona]).join(", ") || "nobody yet"}.`,
+    plan.settled.length === 0
+      ? "Nothing is settled yet."
+      : quoted(
+          "settled",
+          plan.settled.map(({ text }, index) => `${index + 1}. ${text}`).join("\n"),
+        ),
+    draft === null
+      ? "There is no plan yet."
+      : quoted(
+          "plan",
+          [
+            `Title: ${draft.title}`,
+            `Changes the UI: ${draft.changesUi ? "yes" : "no"}`,
+            `Ready to build: ${plan.ready ? "yes" : "no"}`,
+            `Product direction:\n${draft.productDirection}`,
+            `Plan:\n${draft.plan}`,
+          ].join("\n\n"),
+        ),
+    speakerLine(turn.speaker),
+    ...(turn.asked === undefined
+      ? []
+      : [
+          `${PERSONA_NAMES[turn.asked.by]} asked you to speak:`,
+          quoted("reason", turn.asked.reason),
+        ]),
+    ...(turn.last ? [LAST_TURN] : []),
+  ].join("\n");
+}
+
+/** The most pieces of work the main chat's model reads, newest first. */
+export const STATUS_WORKS = 60;
+
+const STAGES: Readonly<Record<AppWork["stage"], string>> = {
+  planning: "being planned",
+  ready: "planned, waiting for Didi to tap Build it",
+  building: "being built",
+  done: "done",
+};
+
+function statusOf(work: AppWork, projectName: string): string {
+  const current = work.steps.find(({ tasks }) =>
+    tasks.some(({ state }) => state === "active"),
+  );
+  const done = work.steps.filter(({ tasks }) =>
+    tasks.every(({ state }) => state === "done"),
+  ).length;
+  return [
+    `- id ${work.id}, project ${projectName}: ${work.title}`,
+    STAGES[work.stage],
+    ...(work.steps.length > 0 ? [`${done} of ${work.steps.length} steps done`] : []),
+    ...(current ? [`now: ${current.title}`] : []),
+    work.working ? "someone is on it now" : "nobody is on it right now",
+    ...work.needs.map(({ text }) => `needs Didi: ${text}`),
+  ].join("; ");
+}
+
+/** What the main chat knows of every project: the short status list of ADR 0125. */
+export function mainTurn(
+  workspace: Pick<AppWorkspace, "today" | "projects" | "works" | "costs" | "settings">,
+): string {
+  const names = new Map(workspace.projects.map(({ id, name }) => [id, name]));
+  const nameOf = (id: string | null): string =>
+    id === null ? "the main chat" : (names.get(id) ?? "a removed project");
+  const works = workspace.works.slice(0, STATUS_WORKS);
+  const spent = new Map<string, number>();
+  for (const { projectId, usd } of workspace.costs)
+    spent.set(nameOf(projectId), (spent.get(nameOf(projectId)) ?? 0) + usd);
+  const costs = [...spent].map(([name, usd]) => `- ${name}: ${usd.toFixed(2)} dollars`);
+  return [
+    `Today is ${workspace.today}.`,
+    ...(workspace.settings.paused ? ["Everything is paused by Didi's setting."] : []),
+    quoted(
+      "projects",
+      workspace.projects.map(({ id, name }) => `- id ${id}: ${name}`).join("\n") ||
+        "none",
+    ),
+    quoted(
+      "status",
+      works.map((work) => statusOf(work, nameOf(work.projectId))).join("\n") || "none",
+    ),
+    ...(workspace.works.length > works.length
+      ? [`The list shows the newest ${works.length} of ${workspace.works.length}.`]
+      : []),
+    quoted("costs_of_the_last_seven_days", costs.join("\n") || "none"),
+    speakerLine("product"),
+  ].join("\n");
+}

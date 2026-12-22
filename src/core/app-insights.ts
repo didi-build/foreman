@@ -20,7 +20,9 @@ export const COST_DAYS = 7;
 export interface AppCostRow {
   /** The Toronto day the runs ended, as YYYY-MM-DD. */
   day: string;
-  projectId: string;
+  /** Null for the main chat, which belongs to no project. */
+  projectId: string | null;
+  /** The role of the runs, or the persona of a chat's calls. */
   bot: string;
   usd: number;
 }
@@ -73,7 +75,8 @@ export interface AppInsightRecords {
 
 export interface AppCost {
   day: string;
-  projectId: string;
+  /** Null for the main chat. */
+  projectId: string | null;
   persona: PersonaId;
   usd: number;
 }
@@ -110,6 +113,9 @@ const PERSONA_OF_BOT: Readonly<Record<string, PersonaId>> = {
   designer: "designer",
   developer: "developer",
   qa: "quality",
+  // A chat's calls are recorded by persona.
+  product: "product",
+  quality: "quality",
 };
 
 /** The persona a role shows as, or undefined for a role this module does not know. */
@@ -138,7 +144,7 @@ function costsOf(rows: AppCostRow[], today: string): AppCost[] {
   for (const { day, projectId, bot, usd } of rows) {
     const persona = personaOfBot(bot);
     if (persona === undefined || day < first || day > today) continue;
-    const key = `${day} ${projectId} ${persona}`;
+    const key = `${day} ${projectId ?? ""} ${persona}`;
     const earlier = costs.get(key)?.usd ?? 0;
     costs.set(key, { day, projectId, persona, usd: earlier + usd });
   }

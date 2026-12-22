@@ -16,6 +16,7 @@ import {
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
+import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
 const DB = `foreman_app_test_${process.pid}`;
@@ -248,8 +249,13 @@ describe.skipIf(!adminUrl)(
     it("reads the app's settings and no other", async () => {
       const { settings } = await store.readRecords(AT);
       expect(Object.keys(settings).sort()).toEqual([...APP_SETTING_KEYS].sort());
-      const all = await app.query("select key from factory.settings");
-      expect(all.rows).toHaveLength(APP_SETTING_KEYS.length);
+      const { rows } = await app.query<{ key: string }>(
+        "select key from factory.settings order by key",
+      );
+      // The chat also reads how to pick its model (ADR 0128).
+      expect(rows.map(({ key }) => key)).toEqual(
+        [...APP_SETTING_KEYS, ...Object.values(ROUTING_SETTINGS)].sort(),
+      );
     });
 
     it("gives the app one piece of work with its steps and its request", async () => {

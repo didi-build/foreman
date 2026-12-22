@@ -8,6 +8,13 @@
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
 import {
+  appConversation,
+  isThread,
+  threadWork,
+  type AppConversation,
+  type ChatRecord,
+} from "./app-chats.ts";
+import {
   appInsights,
   personaOfBot,
   torontoDay,
@@ -63,6 +70,8 @@ export interface AppRecords {
   runs: AppRunGroup[];
   settings: Record<string, Json>;
   insights: AppInsightRecords;
+  /** The main chat and the newest threads. */
+  chats: ChatRecord[];
 }
 
 export type AppTaskState = "todo" | "active" | "done";
@@ -75,7 +84,12 @@ export interface AppStep {
 }
 
 export interface AppNeed {
-  /** The request's id, which the Answer a request form asks for. */
+  /**
+   * `request`: an open request, which Didi answers outside the app. `question`: a thread waits for
+   * a message. `approval`: its plan waits for "Build it".
+   */
+  kind: "request" | "question" | "approval";
+  /** The request's id, which the Answer a request form asks for, or the thread's. */
   id: string;
   persona: PersonaId;
   text: string;
@@ -86,13 +100,26 @@ export interface AppWork {
   id: string;
   projectId: string;
   title: string;
-  stage: "planning" | "building" | "done";
+  /** `ready`: planned in a thread, and only "Build it" is missing. */
+  stage: "planning" | "ready" | "building" | "done";
   /** Someone is running on it now. */
   working: boolean;
   /** The personas who have worked on it, first to join first. */
   team: PersonaId[];
   steps: AppStep[];
   needs: AppNeed[];
+  /** What Didi decided in its thread. */
+  settled: { persona: PersonaId; text: string }[];
+  /** The plan written in its thread. */
+  plan: {
+    version: number;
+    /** Names exactly this plan, for "Build it". */
+    hash: string;
+    plan: string;
+    productDirection: string;
+  } | null;
+  /** What its thread cost so far. Null for work with no thread. */
+  chatCostUsd: number | null;
 }
 
 export interface AppWorkspace extends AppInsights {
@@ -107,6 +134,8 @@ export interface AppWorkspace extends AppInsights {
   }[];
   /** Newest first. */
   works: AppWork[];
+  /** By id: the main chat as `main`, and each thread by its work's id. */
+  conversations: Record<string, AppConversation>;
   settings: {
     paused: boolean;
     dryRun: boolean;
@@ -136,6 +165,9 @@ const PLANNING_STATES = new Set([
 ]);
 const HIDDEN_IDEA_STATES = new Set(["rejected", "parked"]);
 const ESCALATED_STATES = new Set(["escalated_to_council", "escalated_to_didi"]);
+
+/** Work that was not planned in a thread. */
+const NO_THREAD = { settled: [], plan: null, chatCostUsd: null };
 
 interface TaskOfTrack {
   text: string;
@@ -247,6 +279,7 @@ function teamOf(runs: AppRunGroup[]): PersonaId[] {
 
 function needOf(request: AppRequest, node: AppNode | undefined): AppNeed {
   return {
+    kind: "request",
     id: request.id,
     persona:
       request.kind === "visual_approval" || node?.track === "design"
@@ -353,6 +386,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         team: teamOf(runs),
         steps,
         needs: asked.map((request) => needOf(request, nodes.get(request.nodeId ?? ""))),
+        ...NO_THREAD,
       },
     });
     requests.delete(rootId);
@@ -373,9 +407,13 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         team: [],
         steps: [],
         needs: [needOf(request, undefined)],
+        ...NO_THREAD,
       },
     });
   }
+
+  for (const chat of records.chats.filter(isThread))
+    dated.push({ createdAt: chat.createdAt, id: chat.id, work: threadWork(chat) });
 
   const docsHosts = settings.trusted_docs_hosts;
   return {
@@ -391,6 +429,9 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         packageRegistries: registriesOf(settings.package_registries, project.slug),
       })),
       works: dated.sort((a, b) => byAge(b, a)).map(({ work }) => work),
+      conversations: Object.fromEntries(
+        records.chats.map(({ id, events }) => [id, appConversation(events)]),
+      ),
       settings: {
         paused: settings.kill_switch === true,
         dryRun: settings.dry_run === true,

@@ -98,6 +98,27 @@ other_items:
     who_can_see: operator, the app's service, the runner (the session and passkey rows only)
     source: src/app-server/google.ts
     verified: false
+  # The chats of Foreman's app (ADR 0128). The operator plans in them with the personas.
+  - id: app_server.chats
+    whose: operator
+    data: >-
+      What the operator writes in the app's main chat and threads, word for word, what the personas
+      answer, each version of a thread's plan, and for each model call its persona, model, tokens
+      and cost. The app asks for no personal data. It holds whatever the operator writes.
+    purpose: Planning work with the operator and answering questions about it.
+    storage: >-
+      Supabase Postgres, ca-central-1, tables factory.chats, factory.chat_messages,
+      factory.chat_plans and factory.chat_calls. The app's service logs no message.
+    processors: [Supabase, Anthropic, DeepInfra]
+    retention: >-
+      For the life of the system, until the operator removes the project (D-411). The rows are only
+      added to.
+    who_can_see: >-
+      operator, the app's service, the runner (read only), and the model provider the chat's route
+      names, which gets the conversation it answers and, in the main chat, a short list of every
+      project's work, open questions and costs
+    source: src/adapters/store-postgres/chat-store.ts
+    verified: false
   # Windmill's job history (D-294). Flow inputs and results stay in Windmill after each run.
   - id: windmill.job_history
     whose: operator

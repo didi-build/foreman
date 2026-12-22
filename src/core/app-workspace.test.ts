@@ -59,6 +59,7 @@ function show(over: Partial<AppRecords>) {
     requests: [],
     runs: [],
     settings: {},
+    chats: [],
     insights: {
       costs: [],
       reports: [],
