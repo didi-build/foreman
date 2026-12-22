@@ -3,10 +3,10 @@
 // test/daily-check-render.test.ts; this covers what the flow adds: the result Didi reads as a page
 // in the flow's Windmill run (D-320, O-100: Windmill's `render_all`, the page first, then the
 // check as JSON and as plain text), the link and the fresh-request flow each held item names, and
-// that the flow writes nothing under any switch. Synthetic data only.
+// that the flow changes no work under any switch and saves the check's numbers (ADR 0126). Synthetic data only.
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { run as dailyCheck } from "../../flows/daily-check.ts";
 import { run as requestRelease } from "../../flows/hold-release-request.ts";
@@ -102,7 +102,7 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     });
   });
 
-  it("writes nothing and asks nothing, under the kill switch, in dry run and live", async () => {
+  it("changes no work and asks nothing, under the kill switch, in dry run and live", async () => {
     const f = await createFlowFixture();
     const held = await rejectedHeldItem(f, "Not yet.");
     const blocked = await f.node("blocked");
@@ -156,5 +156,29 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     expect(source).not.toMatch(
       /requestAgain|openGateRequest|answerGateRequest|transaction|fetch\(/,
     );
+  });
+
+  it("saves the check's numbers for the app, and none of its words", async () => {
+    const f = await createFlowFixture();
+    await f.node("blocked", { title: "A title that is not saved" });
+    const insert = vi.spyOn(f.store, "insertDailyReport");
+    const [, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(json.saveError).toBeNull();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert.mock.calls[0]?.[0]).toMatchObject({
+      madeAt: json.check.generatedAt,
+      movedForward: 0,
+    });
+    expect(JSON.stringify(insert.mock.calls)).not.toContain("not saved");
+  });
+
+  it("still gives Didi the page when the numbers cannot be saved", async () => {
+    const f = await createFlowFixture();
+    vi.spyOn(f.store, "insertDailyReport").mockRejectedValue(
+      new Error("no such table"),
+    );
+    const [{ html }, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(html).toContain("Dry run: on");
+    expect(json.saveError).toBe("no such table");
   });
 });

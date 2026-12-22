@@ -353,6 +353,16 @@ describe("a Council discussion's calls (unit: the turn block and the run's one b
     ]);
   });
 
+  it("puts the context first, with a breakpoint of its own", () => {
+    expect(
+      firstMessage({ context: "The project.", input: "The input.", turn: "Go on." }),
+    ).toEqual([
+      { type: "text", text: "The project.", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "The input.", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "Go on." },
+    ]);
+  });
+
   it("sends the turn in the first message and keeps the system and top-level breakpoints", async () => {
     const { client, requests } = fakeClient([
       message([text('{"decision":"a"}')], "end_turn"),

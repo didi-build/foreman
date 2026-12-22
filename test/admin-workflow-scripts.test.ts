@@ -601,6 +601,13 @@ describe.skipIf(process.platform === "win32")(
         STATE_API_WINDMILL_TOKEN: "test-only-windmill-plan-approval-0001",
         RECEIVER_WINDMILL_TOKEN: "test-only-windmill-receiver-0001",
         RUN_WATCHER_WINDMILL_TOKEN: "test-only-windmill-watcher-0001",
+        APP_SERVER_DATABASE_URL:
+          "postgresql://test-only-app:pw0003@db.example.com:5432/postgres",
+        APP_SERVER_GOOGLE_CLIENT_ID: "test-only-google-client-0001",
+        APP_SERVER_GOOGLE_CLIENT_SECRET: "test-only-google-secret-0001",
+        APP_SERVER_GOOGLE_ACCOUNT_ID: "test-only-google-account-0001",
+        APP_SERVER_WINDMILL_TOKEN: "test-only-windmill-app-0001",
+        CHAT_MODEL_KEY: "test-only-chat-model-key-0001",
       };
       const TUNNEL = "test-only-tunnel-token-0001";
       const planningHash = createHash("sha256")
@@ -661,6 +668,12 @@ describe.skipIf(process.platform === "win32")(
           "state-api-windmill-plan-approval-token": VALUES.STATE_API_WINDMILL_TOKEN,
           "github-receiver-windmill-token": VALUES.RECEIVER_WINDMILL_TOKEN,
           "run-watcher-windmill-token": VALUES.RUN_WATCHER_WINDMILL_TOKEN,
+          "app-server-database": VALUES.APP_SERVER_DATABASE_URL,
+          "app-server-google-client-id": VALUES.APP_SERVER_GOOGLE_CLIENT_ID,
+          "app-server-google-client-secret": VALUES.APP_SERVER_GOOGLE_CLIENT_SECRET,
+          "app-server-google-account-id": VALUES.APP_SERVER_GOOGLE_ACCOUNT_ID,
+          "app-server-windmill-token": VALUES.APP_SERVER_WINDMILL_TOKEN,
+          "chat-proxy-model-key": VALUES.CHAT_MODEL_KEY,
         });
         // The masks go to the log, never to the report.
         expect(result.stdout).toContain(`::add-mask::${TUNNEL}`);
@@ -672,7 +685,7 @@ describe.skipIf(process.platform === "win32")(
         const box = sandbox();
         const result = secretsRun(box);
         const applies = box.calls().filter((c) => c.args[0] === "apply");
-        expect(applies).toHaveLength(8);
+        expect(applies).toHaveLength(14);
         for (const call of applies) {
           expect(call.args).toContain("--server-side");
           expect(JSON.parse(call.stdin ?? "{}").metadata.namespace).toBe(
@@ -684,13 +697,15 @@ describe.skipIf(process.platform === "win32")(
           .filter((c) => c.args[0] === "rollout" && c.args[1] === "restart")
           .map((c) => c.args[2]);
         expect(restarts).toEqual([
+          "deployment/app-server",
+          "deployment/chat-proxy",
           "deployment/cloudflared",
           "deployment/github-receiver",
           "deployment/run-watcher",
           "deployment/state-api",
         ]);
         expect(result.report).toContain(
-          "Restarted: `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
+          "Restarted: `app-server`, `chat-proxy`, `cloudflared`, `github-receiver`, `run-watcher`, `state-api`",
         );
       });
 
@@ -3353,7 +3368,7 @@ describe.skipIf(process.platform === "win32")(
     });
 
     describe("build-images.sh", () => {
-      it("builds and pushes the nine images by commit tag, with no build argument or secret, and writes their digests", () => {
+      it("builds and pushes the ten images by commit tag, with no build argument or secret, and writes their digests", () => {
         const box = sandbox();
         const commit = "0123456789abcdef0123456789abcdef01234567";
         const out = join(box.root, "images.json");
@@ -3375,6 +3390,7 @@ describe.skipIf(process.platform === "win32")(
           "src/api/Dockerfile",
           "src/github-receiver/Dockerfile",
           "src/run-watcher/Dockerfile",
+          "src/app-server/Dockerfile",
         ]);
         for (const call of calls) {
           for (const flag of ["--build-arg", "--secret", "--ssh"]) {
@@ -3392,6 +3408,7 @@ describe.skipIf(process.platform === "win32")(
             "foreman-state-api",
             "foreman-github-receiver",
             "foreman-run-watcher",
+            "foreman-app-server",
           ].map((name) => `ghcr.io/didi-build/${name}:${commit}`),
         );
         const digestOf = (name: string) =>
@@ -3406,6 +3423,7 @@ describe.skipIf(process.platform === "win32")(
               receiver: digestOf("foreman-github-receiver"),
               egressProxy: digestOf("foreman-egress-proxy"),
               runWatcher: digestOf("foreman-run-watcher"),
+              appServer: digestOf("foreman-app-server"),
             },
           },
         });
@@ -3444,7 +3462,7 @@ describe.skipIf(process.platform === "win32")(
             .filter((l) => l !== "");
       };
 
-      it("tries a refused push again, 10 and then 30 seconds later, and goes on", () => {
+      it("tries a refused push again, waiting longer each time, and goes on", () => {
         const box = sandbox();
         const sleeps = recordSleeps(box);
         const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -3462,18 +3480,18 @@ describe.skipIf(process.platform === "win32")(
           .filter((c) => c.args[0] === "push")
           .map((c) => c.args[1]);
         expect(pushes.filter((ref) => ref === repoMap)).toHaveLength(3);
-        expect(pushes).toHaveLength(11);
+        expect(pushes).toHaveLength(12);
         expect(sleeps()).toEqual(["10", "30"]);
         expect(result.stderr).toContain(
-          `::warning::Pushing ${repoMap} failed (try 1 of 3); trying again in 10 seconds.`,
+          `::warning::Pushing ${repoMap} failed (try 1 of 6); trying again in 10 seconds.`,
         );
         const images = JSON.parse(readFileSync(out, "utf8")) as {
           images: Record<string, string>;
         };
-        expect(Object.keys(images.images)).toHaveLength(9);
+        expect(Object.keys(images.images)).toHaveLength(10);
       });
 
-      it("fails after three refused pushes, building nothing after it and writing no images file", () => {
+      it("fails after six refused pushes, building nothing after it and writing no images file", () => {
         const box = sandbox();
         const sleeps = recordSleeps(box);
         const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -3483,16 +3501,14 @@ describe.skipIf(process.platform === "win32")(
           REGISTRY: "ghcr.io/didi-build",
           COMMIT: commit,
           SOURCE_URL: "https://github.com/didi-build/foreman",
-          FAKE_DOCKER_PUSH_FAILS: `${repoMap}=3`,
+          FAKE_DOCKER_PUSH_FAILS: `${repoMap}=6`,
         });
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain(
-          `::error::Pushing ${repoMap} failed three times.`,
-        );
+        expect(result.stderr).toContain(`::error::Pushing ${repoMap} failed 6 times.`);
         const calls = box.calls();
         expect(
           calls.filter((c) => c.args[0] === "push" && c.args[1] === repoMap),
-        ).toHaveLength(3);
+        ).toHaveLength(6);
         expect(
           calls.some(
             (c) =>
@@ -3500,7 +3516,7 @@ describe.skipIf(process.platform === "win32")(
               c.args.includes("src/agent-images/qa-fetch/Dockerfile"),
           ),
         ).toBe(false);
-        expect(sleeps()).toEqual(["10", "30"]);
+        expect(sleeps()).toEqual(["10", "30", "60", "60", "60"]);
         expect(existsSync(out)).toBe(false);
       });
 

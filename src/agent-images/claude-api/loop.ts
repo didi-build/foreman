@@ -118,6 +118,11 @@ export interface LoopOptions {
   /** Stable for the whole run: the cached prefix. */
   system: string;
   tools: Anthropic.Tool[];
+  /**
+   * Comes before the input and changes less often, so it has a cache breakpoint of its own (the app's
+   * chat, ADR 0128). It counts only together with `turn`.
+   */
+  context?: string;
   /** The first user message: this run's input. */
   input: string;
   /**
@@ -322,7 +327,7 @@ function inputBlocks(
  * end with a cache breakpoint and the turn follows as the last block.
  */
 export function firstMessage(
-  options: Pick<LoopOptions, "input" | "images" | "turn">,
+  options: Pick<LoopOptions, "context" | "input" | "images" | "turn">,
 ): string | Anthropic.ContentBlockParam[] {
   const input = inputBlocks(options);
   if (options.turn === undefined) return input;
@@ -330,6 +335,15 @@ export function firstMessage(
     typeof input === "string" ? [{ type: "text", text: input }] : input;
   const last = blocks.at(-1) as Anthropic.TextBlockParam | Anthropic.ImageBlockParam;
   return [
+    ...(options.context === undefined
+      ? []
+      : [
+          {
+            type: "text",
+            text: options.context,
+            cache_control: { type: "ephemeral" },
+          } as const,
+        ]),
     ...blocks.slice(0, -1),
     { ...last, cache_control: { type: "ephemeral" } },
     { type: "text", text: options.turn },

@@ -193,8 +193,11 @@ function guardScope(gate: GateRequest): { [key: string]: Json } {
   };
 }
 
-/** Where Didi's answer came from: an approval page, or the Answer a request form (D-501). */
-export type ApprovalVia = "approval_page" | "answer_form";
+/**
+ * Where Didi's answer came from: an approval page, the Answer a request form (D-501), or "Build it"
+ * in the app (ADR 0129).
+ */
+export type ApprovalVia = "approval_page" | "answer_form" | "app";
 
 /** The decision an approval page's, or the Answer a request form's, answer records on its gate request. */
 export function approvalDecision(

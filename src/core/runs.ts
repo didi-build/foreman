@@ -40,6 +40,7 @@ import type {
   StoreOps,
   UsageExhaustedCause,
 } from "./store.ts";
+import { isProjectPaused } from "./project-pause.ts";
 import { parseRunPrice, runCostUsd } from "./run-cost.ts";
 import { RUN_TOKEN_HASH, runTokenExpiry } from "./run-tokens.ts";
 import { isCloseTaskType, taskTypeFor, type TaskTypes } from "./task-types.ts";
@@ -62,7 +63,8 @@ export type RoleRunLimits = Record<AgentRole, RunLimits>;
  */
 export const REHEARSAL_RUN_LIMITS: RoleRunLimits = {
   developer: { maxTurns: 100, maxMinutes: 50, maxUsd: 5 },
-  designer: { maxTurns: 100, maxMinutes: 50, maxUsd: 5 },
+  // The Designer on MiniMax M3 (D-527) needs more turns than 100 for a full design item (D-571).
+  designer: { maxTurns: 200, maxMinutes: 50, maxUsd: 5 },
   // QA's review with the browser (D-480, ADR 0119 slice 5e): 80 turns and 30 minutes.
   qa: { maxTurns: 80, maxMinutes: 30, maxUsd: 2 },
   council: { maxTurns: 40, maxMinutes: 20, maxUsd: 3 },
@@ -101,6 +103,8 @@ export interface DispatchRequest {
 
 export type DispatchRefusal =
   | "kill_switch"
+  /** Didi paused the item's project (ADR 0129). */
+  | "project_paused"
   | "usage_exhausted_wait"
   | "qa_duplicate"
   | "item_has_active_run"
@@ -564,7 +568,7 @@ async function routeInput(
 type Admitted = { admitted: true; node: Node; route: Route; routeInput: RouteInput };
 
 /**
- * Every admission rule, read-only: the kill switch, the usage-exhausted wait, the capacity rules
+ * Every admission rule, read-only: the kill switch, the project's pause, the usage-exhausted wait, the capacity rules
  * over the active runs plus `alsoActive`, and then the route choice (ADR 0114 section 5). Returns
  * the node and its route when admitted.
  */
@@ -580,6 +584,9 @@ async function admission(
   }
   const node = await store.getNode(request.nodeId);
   if (!node) throw new LibraryError(`No node ${request.nodeId}`);
+  if (await isProjectPaused(store, node.projectId)) {
+    return { admitted: false, reason: "project_paused" };
+  }
   const queued = await queuedDispatch(store, node, taskTypes, now);
   if (queued && !queued.ready) {
     return { admitted: false, reason: "usage_exhausted_wait" };

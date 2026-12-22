@@ -48,6 +48,10 @@ import {
   WINDMILL_PLAN_APPROVAL_TOKEN_PATH,
 } from "../../src/adapters/windmill/plan-approval-flow.ts";
 import {
+  APP_WINDMILL_TOKEN_PATH,
+  BUILD_FROM_CHAT_FLOW_PATH,
+} from "../../src/adapters/windmill/app-flows.ts";
+import {
   DEPLOY_STAGING_FLOW_PATH,
   INGEST_DELIVERY_FLOW_PATH,
   RECEIVER_FLOW_PATHS,
@@ -205,6 +209,7 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
       WINDMILL_PLAN_APPROVAL_TOKEN_PATH,
       RECEIVER_WINDMILL_TOKEN_PATH,
       RUN_WATCHER_WINDMILL_TOKEN_PATH,
+      APP_WINDMILL_TOKEN_PATH,
     ]) {
       expect(listed, path).not.toContain(path);
     }
@@ -918,6 +923,20 @@ describe("Didi's Answer a request form (unit: repo guard, D-501)", () => {
     expect(choices("decision")).toEqual(Object.keys(APPROVAL_CHOICE_LABELS));
     // Empty is skipping the size call, as on the page (D-278).
     expect(choices("smallTweak")).toEqual(["", ...Object.keys(SMALL_TWEAK_LABELS)]);
+  });
+});
+
+describe("the build from the app (unit: repo guard, ADR 0129)", () => {
+  it("is a called flow at the path the app's service starts, with no input", () => {
+    const flow = description.flows.find((f) => f.name === "build_from_chat");
+    expect(flow).toMatchObject({
+      path: BUILD_FROM_CHAT_FLOW_PATH,
+      entry: "flows/build-from-chat.ts",
+      trigger: "called",
+      job_token_scopes: [READ_VARIABLES_SCOPE],
+    });
+    expect(flow?.schedule).toBeUndefined();
+    expect(readFileSync("flows/build-from-chat.ts", "utf8")).toContain("main():");
   });
 });
 

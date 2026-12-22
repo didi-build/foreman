@@ -49,6 +49,7 @@ import {
   MIGRATED_MODEL_EVAL,
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
+  TRIAGE_STANDARD_ROUTING_POLICY,
   seededRunPrice,
   SONNET_CACHE_MODEL_CATALOG,
   QA_VISUAL_REMOVED_ROUTING_POLICY,
@@ -105,6 +106,7 @@ const ID = {
   record: "00000000-0000-4000-8000-00000000000a",
   outcome: "00000000-0000-4000-8000-00000000000b",
   scan: "00000000-0000-4000-8000-00000000000c",
+  dailyCheck: "00000000-0000-4000-8000-0000000000ac",
   evalJob: "00000000-0000-4000-8000-00000000000d",
   evalResult: "00000000-0000-4000-8000-00000000000e",
   secretName: "00000000-0000-4000-8000-00000000000f",
@@ -145,6 +147,9 @@ insert into factory.github_deliveries (delivery_id, event_type, repository, rece
   values ('delivery-1', 'pull_request', 'didi-build/rehearsal', ${AT}, 'ignored', 'fixture');
 insert into factory.scans (id, project_id, commit_sha, outcome, summary, recorded_by, recorded_at)
   values ('${ID.scan}', '${ID.project}', '${SHA}', 'scanned', '{}', 'runner:scanner', ${AT});
+insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi, spent_usd, scans,
+    scans_failed, scan_findings, scan_new_ideas)
+  values ('${ID.dailyCheck}', ${AT}, 1, 0, 0.5, 1, 0, 0, 0);
 insert into factory.model_eval_jobs (id, week_start, started_at, deadline_at, baseline, cap_usd,
     spent_before_usd, plan, recorded_by, ended_at, outcome, spent_usd)
   values ('${ID.evalJob}', '2026-10-25', ${AT}, '2026-10-29T12:00:00Z', false, 10, 0,
@@ -171,6 +176,7 @@ const APPEND_ONLY = [
   "settings_log",
   "github_deliveries",
   "scans",
+  "daily_checks",
   "model_eval_results",
   "project_secret_names",
 ];
@@ -207,8 +213,11 @@ describe.skipIf(!adminUrl)(
       expect(tables.out).toBe("");
       const count = sql("select count(*) from pg_tables where schemaname = 'factory';");
       // 0017 adds factory.scans (O-92), 0027 the weekly model test's two tables (O-156), and
-      // 0030 the product secret names (O-163).
-      expect(Number(count.out)).toBe(22);
+      // 0030 the product secret names (O-163), 0046 the app's sessions (D-582), 0047 the daily
+      // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
+      // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
+      // and 0053 the summaries of code (D-602).
+      expect(Number(count.out)).toBe(31);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */
@@ -216,6 +225,7 @@ describe.skipIf(!adminUrl)(
       ({
         spec_versions: "loaded_at",
         transitions: "at",
+        daily_checks: "made_at",
         settings_log: "changed_at",
         github_deliveries: "received_at",
         project_secret_names: "set_at",
@@ -413,9 +423,9 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's, then 0039's, then
-        // 0040's, then 0041's, then 0045's.
+        // 0040's, then 0041's, then 0045's, then 0050's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1,2026-12-15.1>2026-12-22.1",
         );
       });
 
@@ -556,8 +566,8 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         // Unchanged by 0024: 16000 for each task type, below the model's cap of 16,384. 0038
-        // has since added QA's visual comparison's need (D-525) and 0041 removed it (D-551).
-        expect(s.model_output_token_needs).toEqual(CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS);
+        // has since added QA's visual comparison's need (D-525) and 0041 removed it (D-551), and 0050 added the app's chat (D-595).
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's, then 0039's.
         expect(versionsLogged("model_catalog")).toBe(
           "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1,2026-12-05.1>2026-12-06.1",
@@ -862,8 +872,8 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         // Unchanged by 0026: 16000 for each task type, below the model's cap of 16,384. 0038
-        // has since added QA's visual comparison's need (D-525) and 0041 removed it (D-551).
-        expect(s.model_output_token_needs).toEqual(CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS);
+        // has since added QA's visual comparison's need (D-525) and 0041 removed it (D-551), and 0050 added the app's chat (D-595).
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // Both changes logged, each from the value the migration before left.
         expect(change("model_routing_policy", "2026-11-18.2")).toEqual({
           old: DEEPINFRA_ROUTING_POLICY,
@@ -2215,8 +2225,8 @@ describe.skipIf(!adminUrl)(
         expect(council.routed).toBe(false);
         // One change of each setting, from the value 0029, 0027 and 0019 left. The versioned two
         // are the only migration changes from those versions, as the version chains in 0019's and
-        // 0024's blocks show; the output needs' only other migration changes are 0019's and
-        // 0041's.
+        // 0024's blocks show; the output needs' only other migration changes are 0019's,
+        // 0041's and 0050's.
         expect(
           migrationChanges(
             "model_routing_policy",
@@ -2233,7 +2243,8 @@ describe.skipIf(!adminUrl)(
         ).toEqual([
           { old: FIRST_OUTPUT_TOKEN_NEEDS, new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS },
           { old: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS, new: QA_VISUAL_OUTPUT_TOKEN_NEEDS },
-          { old: QA_VISUAL_OUTPUT_TOKEN_NEEDS, new: SEEDED_OUTPUT_TOKEN_NEEDS },
+          { old: QA_VISUAL_OUTPUT_TOKEN_NEEDS, new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS },
+          { old: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS, new: SEEDED_OUTPUT_TOKEN_NEEDS },
         ]);
       });
 
@@ -2901,7 +2912,7 @@ describe.skipIf(!adminUrl)(
             `old_value = '${JSON.stringify(QA_VISUAL_OUTPUT_TOKEN_NEEDS)}'::jsonb`,
           ),
         ).toEqual([
-          { old: QA_VISUAL_OUTPUT_TOKEN_NEEDS, new: SEEDED_OUTPUT_TOKEN_NEEDS },
+          { old: QA_VISUAL_OUTPUT_TOKEN_NEEDS, new: CLOSE_ROUTES_OUTPUT_TOKEN_NEEDS },
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
@@ -3021,7 +3032,7 @@ describe.skipIf(!adminUrl)(
           tier: "standard",
           failFast: false,
           onCapacity: "wait",
-          policyVersion: "2026-12-15.1",
+          policyVersion: "2026-12-22.1",
           catalogVersion: "2026-12-06.1",
           price: kimiRunPrice(),
         });
@@ -3037,12 +3048,12 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // Every other task type is as 0041 left it.
+        // Every other task type is as 0041 left it; 0050 has since added the app's chat (D-595).
         const { triage: before, ...rest } = QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes;
         const { triage: after, ...kept } = (s.model_routing_policy as Policy).taskTypes;
         expect(before).toEqual(TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage);
         expect(after).toEqual(SEEDED_ROUTING_POLICY.taskTypes.triage);
-        expect(kept).toEqual(rest);
+        expect(kept).toEqual({ ...rest, chat: SEEDED_ROUTING_POLICY.taskTypes.chat });
         // One change of the policy, from the value 0041 left; no change of the catalog.
         expect(
           migrationChanges(
@@ -3050,7 +3061,10 @@ describe.skipIf(!adminUrl)(
             "old_value ->> 'version' = '2026-12-10.1'",
           ),
         ).toEqual([
-          { old: QA_VISUAL_REMOVED_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY },
+          {
+            old: QA_VISUAL_REMOVED_ROUTING_POLICY,
+            new: TRIAGE_STANDARD_ROUTING_POLICY,
+          },
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
@@ -3105,6 +3119,74 @@ describe.skipIf(!adminUrl)(
             },
           });
           expect(settings().model_catalog).toEqual(before.model_catalog);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+    });
+
+    describe("the app's chat on Claude Sonnet 5.5 (migration 0050, D-595)", () => {
+      const migrate = (): void => {
+        const again = sql(
+          readFileSync("db/migrations/0050_app_chat_route.sql", "utf8"),
+        );
+        expect(again.ok, again.err).toBe(true);
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+
+      it("adds its route and its output need, and leaves every other one", () => {
+        const s = settings();
+        expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
+        const { chat, ...rest } = (s.model_routing_policy as Policy).taskTypes;
+        expect(chat).toEqual({
+          candidates: [
+            { provider: "anthropic", model: "claude-sonnet-5-5", tier: "standard" },
+          ],
+          onCapacity: "wait",
+        });
+        expect(rest).toEqual(TRIAGE_STANDARD_ROUTING_POLICY.taskTypes);
+      });
+
+      it("changes nothing when it runs again, and never replaces an operator's own entries", () => {
+        const before = settings();
+        migrate();
+        expect(settings()).toEqual(before);
+        const policy = before.model_routing_policy as Policy;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: { ...policy.taskTypes, chat: policy.taskTypes.council ?? null },
+        };
+        const needs = { ...SEEDED_OUTPUT_TOKEN_NEEDS, chat: 4000 };
+        try {
+          setByHand("model_routing_policy", byHand);
+          setByHand("model_output_token_needs", needs);
+          migrate();
+          expect(settings().model_routing_policy).toEqual(byHand);
+          expect(settings().model_output_token_needs).toEqual(needs);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand(
+            "model_output_token_needs",
+            before.model_output_token_needs ?? null,
+          );
+        }
+      });
+
+      it("adds the route to an operator's own policy, marked", () => {
+        const before = settings();
+        const { chat, ...taskTypes } = (before.model_routing_policy as Policy)
+          .taskTypes;
+        const own = { ...SEEDED_ROUTING_POLICY, version: "operator.1", taskTypes };
+        try {
+          setByHand("model_routing_policy", own);
+          migrate();
+          expect(settings().model_routing_policy).toEqual({
+            ...own,
+            version: "operator.1+d595",
+            taskTypes: { ...taskTypes, chat },
+          });
         } finally {
           setByHand("model_routing_policy", before.model_routing_policy ?? null);
         }

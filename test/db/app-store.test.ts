@@ -1,0 +1,501 @@
+// Seam: the app service's reads and sessions against Postgres (ADR 0126, migration 0046),
+// connected as the factory_app role. Its grants and row level security back up "reads only": it
+// changes nothing in Foreman's records and cannot read an approval link, a run token, a decision
+// or evidence. The rows are made by the migration's owner. Made-up data only.
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  createAppStore,
+  type AppStore,
+} from "../../src/adapters/store-postgres/app-store.ts";
+import {
+  applyMigrations,
+  readMigrations,
+} from "../../src/adapters/store-postgres/migrate.ts";
+import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
+import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
+import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
+import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
+
+const DB = `foreman_app_test_${process.pid}`;
+const AT = new Date("2026-12-20T12:00:00Z");
+const HASH = "a".repeat(64);
+
+const NAMES = [
+  "project",
+  "idea",
+  "rejected",
+  "design",
+  "code",
+  "cancelled",
+  "rework",
+  "loose",
+  "ask",
+  "answered",
+  "councils",
+] as const;
+type Name = (typeof NAMES)[number];
+const ids = Object.fromEntries(NAMES.map((name) => [name, randomUUID()])) as Record<
+  Name,
+  string
+>;
+
+describe.skipIf(!adminUrl)(
+  "the app's store on Postgres as factory_app (database integration, ADR 0126)",
+  () => {
+    let databaseUrl: string;
+    let owner: pg.Pool;
+    let app: pg.Pool;
+    let store: AppStore;
+
+    async function insert(table: string, row: Record<string, unknown>) {
+      const names = Object.keys(row);
+      await owner.query(
+        `insert into factory.${table} (${names.join(", ")})
+         values (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
+        Object.values(row),
+      );
+    }
+    const node = (name: Name, type: string, track: string | null, state: string) =>
+      insert("nodes", {
+        id: ids[name],
+        project_id: ids.project,
+        type,
+        track,
+        state,
+        owner_role: "runner",
+        title: `The ${name}`,
+        body: { secretNote: "not for the app" },
+        state_since: AT,
+        created_at: AT,
+        updated_at: AT,
+      });
+    const edge = (from: Name, to: Name, type: string) =>
+      insert("edges", {
+        id: randomUUID(),
+        from_node: ids[from],
+        to_node: ids[to],
+        type,
+        created_at: AT,
+      });
+    const gate = (name: Name, over: Record<string, unknown>) =>
+      insert("gate_requests", {
+        id: ids[name],
+        project_id: ids.project,
+        node_id: ids.design,
+        topic_key: `topic:${name}`,
+        kind: "visual_approval",
+        owner: "didi",
+        blocking: true,
+        payload: { question: `The question of ${name}` },
+        approval_url: "https://windmill.example.com/approve/secret",
+        status: "open",
+        created_at: AT,
+        ...over,
+      });
+    const move = (from: string, to: string, minutes: number, mode = "applied") =>
+      insert("transitions", {
+        id: randomUUID(),
+        node_id: ids.code,
+        from_state: from,
+        to_state: to,
+        trigger_kind: "event",
+        actor_kind: "runner",
+        actor_id: "runner",
+        guard_result: "[]",
+        spec_version: "test",
+        mode,
+        at: new Date(AT.getTime() + minutes * 60_000),
+      });
+
+    const agentRun = (bot: string, startedAt: string, end: Record<string, unknown>) =>
+      insert("runs", {
+        id: randomUUID(),
+        project_id: ids.project,
+        node_id: ids.code,
+        bot,
+        runtime: "test",
+        model: "maker/model-1",
+        bot_version: "1",
+        task_type: "developer:code",
+        provider: "test",
+        model_family: "test",
+        service_tier_requested: "standard",
+        routing_policy_version: "p.1",
+        model_catalog_version: "c.1",
+        budget: { note: "not for the app" },
+        started_at: startedAt,
+        ...end,
+      });
+
+    beforeAll(async () => {
+      const url = createTestDatabase(DB);
+      databaseUrl = url;
+      owner = new pg.Pool({ connectionString: url, max: 1 });
+      await applyMigrations(owner, readMigrations());
+      app = new pg.Pool({
+        connectionString: url,
+        max: 2,
+        options: "-c role=factory_app",
+      });
+      store = createAppStore(app);
+
+      await insert("projects", {
+        id: ids.project,
+        slug: "notes",
+        name: "Notes",
+        repo: "example/notes",
+        created_at: AT,
+      });
+      await insert("spec_versions", {
+        version: "test",
+        content_hash: "x",
+        loaded_at: AT,
+      });
+      await node("idea", "idea", null, "handed_off");
+      await node("rejected", "idea", null, "rejected");
+      await node("design", "work_item", "design", "waiting_for_didi");
+      await node("code", "work_item", "code", "escalated_to_didi");
+      await node("cancelled", "work_item", "code", "cancelled");
+      await node("rework", "work_item", "code", "ready_for_dev");
+      await node("loose", "work_item", "code", "in_development");
+      await edge("idea", "design", "split_into");
+      await edge("idea", "code", "split_into");
+      await edge("idea", "cancelled", "split_into");
+      await edge("design", "code", "design_for");
+      await edge("rework", "design", "reworks");
+      await move("ready_for_dev", "in_development", 1);
+      await move("in_development", "in_qa_review", 2);
+      await move("in_qa_review", "escalated_to_council", 3);
+      await move("escalated_to_council", "escalated_to_didi", 4);
+      await move("verifying_on_staging", "escalated_to_council", 5, "dry_run");
+      const ended = (at: string, cost: number | null) => ({
+        ended_at: at,
+        outcome: "success",
+        cost_usd: cost,
+      });
+      // The day before the week starts, by a minute, and its first minute, in Toronto.
+      await agentRun("qa", "2026-12-14T04:00:00Z", ended("2026-12-14T04:59:00Z", 8));
+      await agentRun("qa", "2026-12-14T04:30:00Z", ended("2026-12-14T05:00:00Z", 0.5));
+      await agentRun(
+        "developer",
+        "2026-12-20T09:00:00Z",
+        ended("2026-12-20T10:00:00Z", 0.75),
+      );
+      await agentRun("developer", "2026-12-20T11:30:00Z", {});
+      await insert("github_deliveries", {
+        delivery_id: "delivery-1",
+        event_type: "pull_request",
+        repository: "example/notes",
+        received_at: AT,
+        outcome: "recorded",
+      });
+      await insert("scans", {
+        id: randomUUID(),
+        project_id: ids.project,
+        commit_sha: "c".repeat(40),
+        outcome: "scanned",
+        summary: { words: "not for the app" },
+        recorded_by: "runner:scanner",
+        recorded_at: AT,
+      });
+      await gate("ask", {});
+      await gate("councils", { owner: "council" });
+      await gate("answered", { status: "cancelled" });
+    });
+
+    afterAll(async () => {
+      await Promise.all([owner?.end(), app?.end()]);
+      dropTestDatabase(DB);
+    });
+
+    it("reads the ideas with their items, the reworks and the items with no idea", async () => {
+      const { nodes, edges } = await store.readRecords(AT);
+      expect(nodes.map(({ title }) => title).sort()).toEqual([
+        "The cancelled",
+        "The code",
+        "The design",
+        "The idea",
+        "The loose",
+        "The rework",
+      ]);
+      expect(edges).toHaveLength(5);
+      expect(JSON.stringify(nodes)).not.toContain("not for the app");
+    });
+
+    it("finds where an escalated item was, past the Council and past a dry run", async () => {
+      const { nodes } = await store.readRecords(AT);
+      expect(nodes.find(({ id }) => id === ids.code)?.escalatedFrom).toBe(
+        "in_qa_review",
+      );
+    });
+
+    it("reads only Didi's open requests, with their question and no link", async () => {
+      const { requests } = await store.readRecords(AT);
+      expect(requests).toEqual([
+        {
+          id: ids.ask,
+          projectId: ids.project,
+          nodeId: ids.design,
+          kind: "visual_approval",
+          question: "The question of ask",
+          createdAt: AT,
+        },
+      ]);
+    });
+
+    it("reads the app's settings and no other", async () => {
+      const { settings } = await store.readRecords(AT);
+      expect(Object.keys(settings).sort()).toEqual([...APP_SETTING_KEYS].sort());
+      const { rows } = await app.query<{ key: string }>(
+        "select key from factory.settings order by key",
+      );
+      // The chat also reads how to pick its model (ADR 0128).
+      expect(rows.map(({ key }) => key)).toEqual(
+        [...APP_SETTING_KEYS, ...Object.values(ROUTING_SETTINGS)].sort(),
+      );
+    });
+
+    it("gives the app one piece of work with its steps and its request", async () => {
+      const { workspace, leftOut } = appWorkspace(await store.readRecords(AT), AT);
+      expect(leftOut).toEqual([]);
+      const work = workspace.works.find(({ id }) => id === ids.idea);
+      const titles = work?.steps.map(({ title }) => title) ?? [];
+      expect([...titles].sort()).toEqual(["The code", "The design", "The rework"]);
+      expect(titles.indexOf("The design")).toBeLessThan(titles.indexOf("The code"));
+      expect(work?.needs.map(({ id }) => id)).toEqual([ids.ask]);
+    });
+
+    it("keeps a session until it is ended", async () => {
+      await store.createSession({
+        tokenHash: HASH,
+        signedInWith: "google",
+        passkeyId: null,
+        createdAt: AT,
+        lastUsedAt: AT,
+        expiresAt: new Date(AT.getTime() + 1000),
+      });
+      const later = new Date(AT.getTime() + 500);
+      await store.touchSession(HASH, later);
+      expect((await store.findSession(HASH))?.lastUsedAt).toEqual(later);
+      expect(await store.findSession("b".repeat(64))).toBeNull();
+      await store.endSession(HASH, later);
+      expect(await store.findSession(HASH)).toBeNull();
+    });
+
+    it("keeps passkeys, and removing one ends its sessions and no other", async () => {
+      const passkey = (id: string, minutes: number) => ({
+        id,
+        publicKey: new Uint8Array([1, 2, 255]),
+        counter: 0,
+        transports: ["internal", "hybrid"],
+        name: "My phone",
+        createdAt: new Date(AT.getTime() + minutes * 60_000),
+      });
+      await store.addPasskey(passkey("lost", 0));
+      await store.addPasskey(passkey("kept", 1));
+      await store.usePasskey("lost", 4_000_000_000, AT);
+      const found = await store.findPasskey("lost");
+      expect(found).toMatchObject({
+        counter: 4_000_000_000,
+        transports: ["internal", "hybrid"],
+        lastUsedAt: AT,
+      });
+      expect([...(found?.publicKey ?? [])]).toEqual([1, 2, 255]);
+
+      const start = (tokenHash: string, passkeyId: string | null) =>
+        store.createSession({
+          tokenHash,
+          signedInWith: passkeyId === null ? "google" : "passkey",
+          passkeyId,
+          createdAt: AT,
+          lastUsedAt: AT,
+          expiresAt: new Date(AT.getTime() + 1000),
+        });
+      const [byPasskey, byGoogle, other] = ["1", "2", "3"].map((one) => one.repeat(64));
+      await start(byPasskey!, "lost");
+      await start(byGoogle!, null);
+      await store.setSessionPasskey(byGoogle!, "lost");
+      await start(other!, "kept");
+
+      await store.removePasskey("lost", AT);
+      expect(await store.findPasskey("lost")).toBeNull();
+      expect((await store.listPasskeys()).map(({ id }) => id)).toEqual(["kept"]);
+      expect(await store.findSession(byPasskey!)).toBeNull();
+      expect(await store.findSession(byGoogle!)).toBeNull();
+      expect(await store.findSession(other!)).toMatchObject({ passkeyId: "kept" });
+    });
+
+    it("reads the week's costs by Toronto day, project and role", async () => {
+      const { insights } = await store.readRecords(AT);
+      expect(insights.costs).toEqual([
+        { day: "2026-12-14", projectId: ids.project, bot: "qa", usd: 0.5 },
+        { day: "2026-12-20", projectId: ids.project, bot: "developer", usd: 0.75 },
+      ]);
+    });
+
+    it("reads the runner's daily reports, newest first", async () => {
+      const report = {
+        movedForward: 3,
+        waitingForDidi: 1,
+        spentUsd: 1.25,
+        scans: 2,
+        scansFailed: 1,
+        scanFindings: 4,
+        scanNewIdeas: 1,
+      };
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      try {
+        const runnerStore = createPostgresStore(runner);
+        for (const [day, movedForward] of [
+          ["2026-12-19", 1],
+          ["2026-12-20", 3],
+        ] as const)
+          await runnerStore.insertDailyReport({
+            ...report,
+            id: randomUUID(),
+            madeAt: new Date(`${day}T11:00:00Z`),
+            movedForward,
+          });
+        await expect(
+          runner.query("update factory.daily_checks set moved_forward = 9"),
+        ).rejects.toThrow();
+      } finally {
+        await runner.end();
+      }
+      const { insights } = await store.readRecords(AT);
+      expect(insights.reports).toEqual([
+        { ...report, madeAt: new Date("2026-12-20T11:00:00Z") },
+        { ...report, movedForward: 1, madeAt: new Date("2026-12-19T11:00:00Z") },
+      ]);
+    });
+
+    it("reads the latest runs, moves, deliveries and scans for the log", async () => {
+      const { latest } = (await store.readRecords(AT)).insights;
+      expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
+        ["developer", "The code"],
+        ["developer", "The code"],
+        ["qa", "The code"],
+        ["qa", "The code"],
+      ]);
+      expect(latest.runs[0]).toMatchObject({
+        project: "notes",
+        model: "maker/model-1",
+        outcome: null,
+        costUsd: null,
+      });
+      expect(latest.moves).toHaveLength(5);
+      expect(latest.moves[0]).toMatchObject({ mode: "dry_run", title: "The code" });
+      expect(latest.deliveries).toEqual([
+        {
+          id: "delivery-1",
+          eventType: "pull_request",
+          repository: "example/notes",
+          outcome: "recorded",
+          reason: null,
+          at: AT,
+        },
+      ]);
+      expect(latest.scans).toMatchObject([{ project: "notes", outcome: "scanned" }]);
+      expect(JSON.stringify(latest)).not.toContain("not for the app");
+    });
+
+    describe("the settings Didi changes (migration 0052, D-601)", () => {
+      const pause = (projectId: string, paused: boolean) =>
+        store.changeSetting({ key: "paused_projects", value: { projectId, paused } });
+      const settingOf = async (key: string) =>
+        (await owner.query("select value from factory.settings where key = $1", [key]))
+          .rows[0].value as unknown;
+
+      it("takes its keys within their bounds, and logs who changed them", async () => {
+        const changes = [
+          { key: "kill_switch", value: true },
+          { key: "kill_switch", value: false },
+          { key: "stall_phone_alert_after_minutes", value: 1440 },
+          { key: "failure_threshold", value: 5 },
+          { key: "daily_spend_call_usd", value: 12.5 },
+        ];
+        for (const change of changes) {
+          expect(await store.changeSetting(change)).toBe(true);
+          expect(await settingOf(change.key)).toEqual(change.value);
+        }
+        // The same value again is no change.
+        await store.changeSetting(changes.at(-1)!);
+        const { rows } = await owner.query(
+          "select key, new_value as value from factory.settings_log where changed_by = 'didi:app' order by id",
+        );
+        expect(rows).toEqual(changes);
+      });
+
+      it("pauses and lifts one project without touching another's pause", async () => {
+        const other = randomUUID();
+        await owner.query(
+          "insert into factory.settings (key, value, updated_by, updated_at) values ('paused_projects', $1, 'test', now()) on conflict (key) do update set value = excluded.value, updated_by = 'test'",
+          [JSON.stringify([other])],
+        );
+        expect(await pause(ids.project, true)).toBe(true);
+        expect(await pause(ids.project, true)).toBe(true);
+        expect(await settingOf("paused_projects")).toEqual([other, ids.project]);
+        expect(await pause(ids.project, false)).toBe(true);
+        expect(await settingOf("paused_projects")).toEqual([other]);
+        expect(await pause(randomUUID(), true)).toBe(false);
+      });
+
+      it.each([
+        ["dry_run", false],
+        ["model_routing_policy", {}],
+        ["a_new_key", 1],
+        ["kill_switch", "true"],
+        ["kill_switch", null],
+        ["paused_projects", []],
+        ["paused_projects", { projectId: "x", paused: "yes" }],
+        ["stall_phone_alert_after_minutes", 4],
+        ["failure_threshold", 2.5],
+        ["failure_threshold", "3"],
+        ["daily_spend_call_usd", 1001],
+      ])("refuses %s as %j", async (key, value) => {
+        await expect(store.changeSetting({ key, value })).rejects.toThrow(
+          /must be|outside its bounds|cannot change|takes one project/,
+        );
+      });
+    });
+
+    // Every statement here must be refused by the database itself.
+    it.each([
+      ["move an item", "update factory.nodes set state = 'done'"],
+      ["add an item", "insert into factory.nodes (id) values (gen_random_uuid())"],
+      ["answer a request", "update factory.gate_requests set status = 'answered'"],
+      ["change a setting", "update factory.settings set value = 'true'"],
+      ["extend a session", "update factory.app_sessions set expires_at = now()"],
+      ["swap a passkey's key", "update factory.app_passkeys set public_key = ''"],
+      ["read an approval link", "select approval_url from factory.gate_requests"],
+      ["read an item's body", "select body from factory.nodes"],
+      ["read the run tokens", "select token_hash from factory.run_tokens"],
+      ["read decisions", "select id from factory.decisions"],
+      ["read evidence", "select id from factory.evidence"],
+      ["read what a scan found", "select summary from factory.scans"],
+      ["read why an item moved", "select reason from factory.transitions"],
+      ["read a run's transcript link", "select transcript_ref from factory.runs"],
+      [
+        "add a daily report",
+        "insert into factory.daily_checks (id) values (gen_random_uuid())",
+      ],
+    ])("may not %s", async (_what, sql) => {
+      await expect(app.query(sql)).rejects.toThrow(/permission denied/);
+    });
+
+    it("may not remove rows from any table", async () => {
+      const { rows } = await owner.query(
+        `select table_name from information_schema.table_privileges
+         where grantee = 'factory_app' and privilege_type in ('DELETE', 'TRUNCATE')`,
+      );
+      expect(rows).toEqual([]);
+    });
+  },
+);

@@ -216,7 +216,7 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
 
   it.each([
     ["developer", { maxTurns: 100, maxMinutes: 50, maxUsd: 5 }],
-    ["designer", { maxTurns: 100, maxMinutes: 50, maxUsd: 5 }],
+    ["designer", { maxTurns: 200, maxMinutes: 50, maxUsd: 5 }],
     ["qa", { maxTurns: 80, maxMinutes: 30, maxUsd: 2 }],
     ["council", { maxTurns: 40, maxMinutes: 20, maxUsd: 3 }],
     ["triage", { maxTurns: 40, maxMinutes: 30, maxUsd: 3 }],
@@ -395,6 +395,24 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
     expect(await t.runs.dispatch(t.request(await t.item()), credential())).toEqual({
       admitted: false,
       reason: "kill_switch",
+    });
+  });
+
+  it("refuses only the paused project's runs, until the pause is lifted", async () => {
+    const t = await setup();
+    const { projectId } = await t.store.getNode(await t.item()).then((n) => n!);
+    await t.setting("paused_projects", ["another-project"]);
+    const other = await t.runs.planDispatch(t.request(await t.item()));
+    expect(other).toMatchObject({ admitted: true });
+    await t.setting("paused_projects", ["another-project", projectId]);
+    const request = t.request(await t.item());
+    expect(await t.runs.dispatch(request, credential())).toEqual({
+      admitted: false,
+      reason: "project_paused",
+    });
+    await t.setting("paused_projects", []);
+    expect(await t.runs.dispatch(request, credential())).toMatchObject({
+      admitted: true,
     });
   });
 });

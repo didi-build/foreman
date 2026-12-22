@@ -758,6 +758,25 @@ function ops(db: Queryable): StoreOps {
       return r && toScanRecord(r);
     },
 
+    async insertDailyReport(report) {
+      await exec(
+        `insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi, spent_usd,
+           scans, scans_failed, scan_findings, scan_new_ideas)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          report.id,
+          report.madeAt,
+          report.movedForward,
+          report.waitingForDidi,
+          report.spentUsd,
+          report.scans,
+          report.scansFailed,
+          report.scanFindings,
+          report.scanNewIdeas,
+        ],
+      );
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       await exec(

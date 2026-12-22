@@ -264,6 +264,17 @@ flows:
     trigger: called
     job_token_scopes: ["variables:read:f/foreman/*"]
 
+  - name: build_from_chat
+    path: f/foreman/build_from_chat
+    entry: flows/build-from-chat.ts
+    # Started by the app's service after Didi's tap on "Build it" (ADR 0129, D-598), with its own
+    # Windmill token that can start only this flow (the `platform` environment secret
+    # `APP_SERVER_WINDMILL_TOKEN`, runbook step 22), through the shared Windmill egress proxy. It
+    # takes no input: the taps are in the store. It submits each thread's plan, records the tap as
+    # Didi's approval and starts Triage. The reconcile flow does the same for a tap it finds.
+    trigger: called
+    job_token_scopes: ["variables:read:f/foreman/*"]
+
   - name: option_capture
     path: f/foreman/option_capture
     entry: flows/option-capture.ts
