@@ -1,9 +1,9 @@
-// The app's sessions (ADR 0126, D-582): a random token in the browser's cookie, and only its
-// SHA-256 hash in the database. A session ends 30 days after its last use, 90 days after it
-// started, or at once when Didi signs out.
+// The app's sessions (ADR 0126, D-582): a random token in the browser's cookie or the Android app's
+// own storage, and only its SHA-256 hash in the database. A session ends 30 days after its last
+// use, 90 days after it started, at once when Didi signs out, or when its passkey is removed.
 import { createHash, randomBytes } from "node:crypto";
 
-import type { AppStore } from "../adapters/store-postgres/app-store.ts";
+import type { AppSession, AppStore } from "../adapters/store-postgres/app-store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const SESSION_IDLE_MS = 30 * DAY_MS;
@@ -13,13 +13,19 @@ const TOUCH_EVERY_MS = 60 * 60 * 1000;
 
 export type SessionStore = Pick<
   AppStore,
-  "createSession" | "findSession" | "touchSession" | "endSession"
+  "createSession" | "findSession" | "touchSession" | "endSession" | "setSessionPasskey"
 >;
 
 export interface Sessions {
-  /** Starts a session and returns its token, which is not kept anywhere else. */
-  start(): Promise<string>;
-  isValid(token: string | undefined): Promise<boolean>;
+  /**
+   * Starts a session, with Google or with the passkey of this id, and returns its token, which is
+   * not kept anywhere else.
+   */
+  start(passkeyId?: string): Promise<string>;
+  /** The session of a token, or null when there is none that is still good. */
+  find(token: string | undefined): Promise<AppSession | null>;
+  /** Ties the session to the passkey registered in it, so both end together. */
+  setPasskey(session: AppSession, passkeyId: string): Promise<void>;
   end(token: string): Promise<void>;
 }
 
@@ -31,11 +37,13 @@ const hashOf = (token: string): string =>
 
 export function createSessions(store: SessionStore, now: () => Date): Sessions {
   return {
-    async start() {
+    async start(passkeyId) {
       const token = randomToken();
       const at = now();
       await store.createSession({
         tokenHash: hashOf(token),
+        signedInWith: passkeyId === undefined ? "google" : "passkey",
+        passkeyId: passkeyId ?? null,
         createdAt: at,
         lastUsedAt: at,
         expiresAt: new Date(at.getTime() + SESSION_MAX_MS),
@@ -43,16 +51,19 @@ export function createSessions(store: SessionStore, now: () => Date): Sessions {
       return token;
     },
 
-    async isValid(token) {
-      if (token === undefined || token === "") return false;
+    async find(token) {
+      if (token === undefined || token === "") return null;
       const session = await store.findSession(hashOf(token));
-      if (session === null) return false;
+      if (session === null) return null;
       const at = now();
       const unusedMs = at.getTime() - session.lastUsedAt.getTime();
-      if (at >= session.expiresAt || unusedMs >= SESSION_IDLE_MS) return false;
+      if (at >= session.expiresAt || unusedMs >= SESSION_IDLE_MS) return null;
       if (unusedMs >= TOUCH_EVERY_MS) await store.touchSession(session.tokenHash, at);
-      return true;
+      return session;
     },
+
+    setPasskey: ({ tokenHash }, passkeyId) =>
+      store.setSessionPasskey(tokenHash, passkeyId),
 
     end: (token) => store.endSession(hashOf(token), now()),
   };

@@ -8,6 +8,7 @@ import { createLogger } from "../service-kit/logger.ts";
 import { exitOnSignals, startService } from "../service-kit/server.ts";
 import { createGoogleSignIn } from "./google.ts";
 import { createAppHandler, GOOGLE_CALLBACK_PATH } from "./handler.ts";
+import { androidOrigin, createPasskeys } from "./passkeys.ts";
 import { createSessions } from "./sessions.ts";
 import { appServerSettings } from "./settings.ts";
 
@@ -46,6 +47,15 @@ const service = await startService({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,
       redirectUri: `${config.origin}${GOOGLE_CALLBACK_PATH}`,
+    }),
+    passkeys: createPasskeys({
+      store,
+      origin: config.origin,
+      androidOrigin:
+        config.androidCertificate === ""
+          ? null
+          : androidOrigin(config.androidCertificate),
+      now,
     }),
     ownerAccountId: config.ownerAccountId,
     origin: config.origin,

@@ -1211,6 +1211,28 @@ describe("the shared Windmill proxy (unit: D-284, D-328, O-101)", () => {
     }
   });
 
+  it("gives the app's service the Android app's certificate once it is set, and only a real fingerprint", () => {
+    const withCertificate = (androidCertificate?: string) =>
+      JSON.stringify(
+        platformObjects(
+          {
+            ...PLATFORM,
+            app: {
+              ...PLATFORM.app,
+              ...(androidCertificate === undefined ? {} : { androidCertificate }),
+            },
+          },
+          PROJECTS,
+        ),
+      );
+    const fingerprint = Array.from({ length: 32 }, () => "AB").join(":");
+    expect(withCertificate()).toContain('{"name":"ANDROID_CERTIFICATE","value":""}');
+    expect(withCertificate(fingerprint)).toContain(
+      `{"name":"ANDROID_CERTIFICATE","value":"${fingerprint}"}`,
+    );
+    expect(() => withCertificate("AB:CD")).toThrow(/androidCertificate/);
+  });
+
   it("reaches only DNS and 443 on public addresses: the host check is the proxy's own", () => {
     const reachable = proxyPolicy?.spec.egress.map((rule) => ({
       ports: rule.ports.map((p) => `${p.protocol}/${p.port}`),

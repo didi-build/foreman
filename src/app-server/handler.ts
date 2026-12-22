@@ -15,10 +15,22 @@ import {
 } from "../service-kit/server.ts";
 import { challengeOf, createAppCodes, isChallenge } from "./app-codes.ts";
 import { GoogleSignInError, type GoogleSignIn } from "./google.ts";
+import {
+  cookieOf,
+  readFields,
+  redirect,
+  sendNothing,
+  sendText,
+  setCookie,
+  type Route,
+} from "./http.ts";
+import { PasskeyError, type Passkeys } from "./passkeys.ts";
 import { randomToken, SESSION_MAX_MS, type Sessions } from "./sessions.ts";
 
 export const GOOGLE_CALLBACK_PATH = "/api/app/sign-in/google/callback";
 const ANDROID_SESSION = "POST /api/app/sign-in/android/session";
+const PASSKEY_SIGN_IN = "POST /api/app/sign-in/passkey";
+const PASSKEY_SIGN_IN_OPTIONS = "POST /api/app/sign-in/passkey/options";
 
 /** Every route. The tunnel lets exactly these paths through (infra/kubernetes/platform.ts). */
 export const APP_ROUTES = [
@@ -27,10 +39,26 @@ export const APP_ROUTES = [
   "GET /api/app/sign-in/android",
   `GET ${GOOGLE_CALLBACK_PATH}`,
   ANDROID_SESSION,
+  PASSKEY_SIGN_IN_OPTIONS,
+  PASSKEY_SIGN_IN,
   "POST /api/app/sign-out",
+  "GET /api/app/passkeys",
+  "POST /api/app/passkeys/options",
+  "POST /api/app/passkeys",
+  "POST /api/app/passkeys/remove",
   "GET /api/app/workspace",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
+
+/**
+ * Changes that carry their own proof, since the Android app sends no `Origin` before it has a
+ * session: a code with its secret, or a passkey's signature, which names where it was made.
+ */
+const PROVES_ITSELF: readonly AppRoute[] = [
+  ANDROID_SESSION,
+  PASSKEY_SIGN_IN_OPTIONS,
+  PASSKEY_SIGN_IN,
+];
 
 const isRoute = (name: string): name is AppRoute =>
   (APP_ROUTES as readonly string[]).includes(name);
@@ -45,7 +73,9 @@ const SIGN_IN_SECONDS = 10 * 60;
 
 /** The link that opens the Android app. Its manifest names the same scheme. */
 export const ANDROID_RETURN = "build.didi.foreman:/signed-in";
-const MAX_BODY_BYTES = 2_000;
+
+/** A passkey can be registered this long after a Google sign-in, so an old session cannot add one. */
+export const REGISTER_WITHIN_MS = 10 * 60_000;
 
 /** Sign-in requests one address may make in a minute, and the addresses counted at once. */
 export const SIGN_INS_PER_MINUTE = 10;
@@ -55,6 +85,7 @@ export interface AppHandlerOptions {
   store: Pick<AppStore, "readRecords">;
   sessions: Sessions;
   google: GoogleSignIn;
+  passkeys: Passkeys;
   /** The one Google account that may sign in. */
   ownerAccountId: string;
   /** The app's own address, for example https://foreman.didi.build. */
@@ -65,20 +96,6 @@ export interface AppHandlerOptions {
   logger: Logger;
 }
 
-type Route = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-
-function cookieOf(request: IncomingMessage, name: string): string | undefined {
-  for (const pair of (request.headers.cookie ?? "").split(";")) {
-    const at = pair.indexOf("=");
-    if (at !== -1 && pair.slice(0, at).trim() === name)
-      return pair.slice(at + 1).trim();
-  }
-  return undefined;
-}
-
-const setCookie = (name: string, value: string, seconds: number): string =>
-  `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
-
 const same = (a: string, b: string): boolean =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -88,27 +105,6 @@ const bearerOf = (request: IncomingMessage): string | undefined =>
 
 const tokenOf = (request: IncomingMessage): string | undefined =>
   bearerOf(request) ?? cookieOf(request, SESSION_COOKIE);
-
-/** The body's text fields, or null when it is too long or not a JSON object. */
-async function readFields(
-  request: IncomingMessage,
-): Promise<Record<string, unknown> | null> {
-  const parts: Buffer[] = [];
-  let bytes = 0;
-  for await (const part of request as AsyncIterable<Buffer>) {
-    bytes += part.length;
-    if (bytes > MAX_BODY_BYTES) return null;
-    parts.push(part);
-  }
-  try {
-    const value: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
-    return value !== null && typeof value === "object"
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Sends the browser back to the Android app. A page and not a redirect, because Chrome may refuse
@@ -132,16 +128,6 @@ function returnToAndroid(response: ServerResponse, code: string | null): void {
 `);
 }
 
-function redirect(response: ServerResponse, location: string): void {
-  response.writeHead(302, { location });
-  response.end();
-}
-
-function sendText(response: ServerResponse, status: number, text: string): void {
-  response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
-  response.end(text);
-}
-
 /** At most a fixed number of requests per address in each clock minute. */
 function createLimit(now: () => Date): (request: IncomingMessage) => boolean {
   let minute = -1;
@@ -162,8 +148,17 @@ function createLimit(now: () => Date): (request: IncomingMessage) => boolean {
 }
 
 export function createAppHandler(options: AppHandlerOptions): RequestHandler {
-  const { store, sessions, google, ownerAccountId, origin, answerPage, now, logger } =
-    options;
+  const {
+    store,
+    sessions,
+    google,
+    passkeys,
+    ownerAccountId,
+    origin,
+    answerPage,
+    now,
+    logger,
+  } = options;
   const mayTrySignIn = createLimit(now);
   const appCodes = createAppCodes(now);
   const reported = new Set<string>();
@@ -179,7 +174,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   }
 
   const session: Route = async (request, response) => {
-    const signedIn = await sessions.isValid(tokenOf(request));
+    const signedIn = (await sessions.find(tokenOf(request))) !== null;
     sendJson(response, 200, { signedIn });
   };
 
@@ -278,7 +273,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
 
   /** The Android app trades its code and its secret for a session of its own. */
   const startAndroidSession: Route = async (request, response) => {
-    const { code, verifier } = (await readFields(request)) ?? {};
+    const { code, verifier } = await readFields(request);
     if (
       typeof code !== "string" ||
       typeof verifier !== "string" ||
@@ -296,8 +291,75 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     const token = tokenOf(request);
     if (token !== undefined && token !== "") await sessions.end(token);
     response.setHeader("set-cookie", setCookie(SESSION_COOKIE, "", 0));
-    response.writeHead(204);
-    response.end();
+    sendNothing(response);
+  };
+
+  /** Runs a passkey step, and answers for one that is not accepted. */
+  const passkeyStep =
+    (route: Route): Route =>
+    async (request, response) => {
+      try {
+        await route(request, response);
+      } catch (error) {
+        if (!(error instanceof PasskeyError)) throw error;
+        logger.warn("passkey refused", { problem: error.message });
+        sendJson(response, 400, { error: "not accepted" });
+      }
+    };
+
+  const passkeySignInOptions: Route = async (_request, response) =>
+    sendJson(response, 200, await passkeys.signInOptions());
+
+  const passkeySignIn: Route = async (request, response) => {
+    const used = await passkeys.signIn((await readFields(request)).answer);
+    const token = await sessions.start(used.id);
+    const onWeb = used.origin === origin;
+    logger.info("signed in", { with: "passkey", app: onWeb ? "web" : "android" });
+    if (!onWeb) {
+      sendJson(response, 200, { token });
+      return;
+    }
+    response.setHeader(
+      "set-cookie",
+      setCookie(SESSION_COOKIE, token, SESSION_MAX_MS / 1000),
+    );
+    sendNothing(response);
+  };
+
+  const listPasskeys: Route = async (_request, response) =>
+    sendJson(response, 200, { passkeys: await passkeys.list() });
+
+  /** The session, when Didi signed in with Google a moment ago. Otherwise answers and gives null. */
+  async function freshSession(request: IncomingMessage, response: ServerResponse) {
+    const current = await sessions.find(tokenOf(request));
+    const isFresh =
+      current?.signedInWith === "google" &&
+      now().getTime() - current.createdAt.getTime() < REGISTER_WITHIN_MS;
+    if (isFresh) return current;
+    sendJson(response, 403, { error: "sign in with Google again" });
+    return null;
+  }
+
+  const registrationOptions: Route = async (request, response) => {
+    if ((await freshSession(request, response)) !== null)
+      sendJson(response, 200, await passkeys.registrationOptions());
+  };
+
+  const registerPasskey: Route = async (request, response) => {
+    const current = await freshSession(request, response);
+    if (current === null) return;
+    const { answer, name } = await readFields(request);
+    const id = await passkeys.register(answer, name);
+    await sessions.setPasskey(current, id);
+    logger.info("passkey added");
+    sendJson(response, 201, { id });
+  };
+
+  const removePasskey: Route = async (request, response) => {
+    const { id } = await readFields(request);
+    if (typeof id === "string") await passkeys.remove(id);
+    logger.info("passkey removed");
+    sendNothing(response);
   };
 
   const workspace: Route = async (request, response) => {
@@ -320,7 +382,8 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const signedIn =
     (route: Route): Route =>
     async (request, response) => {
-      if (await sessions.isValid(tokenOf(request))) await route(request, response);
+      if ((await sessions.find(tokenOf(request))) !== null)
+        await route(request, response);
       else sendJson(response, 401, { error: "not signed in" });
     };
 
@@ -330,7 +393,13 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "GET /api/app/sign-in/android": limited(startAndroidSignIn),
     "GET /api/app/sign-in/google/callback": limited(finishSignIn),
     "POST /api/app/sign-in/android/session": limited(startAndroidSession),
+    "POST /api/app/sign-in/passkey/options": limited(passkeySignInOptions),
+    "POST /api/app/sign-in/passkey": limited(passkeyStep(passkeySignIn)),
     "POST /api/app/sign-out": signedIn(signOut),
+    "GET /api/app/passkeys": signedIn(listPasskeys),
+    "POST /api/app/passkeys/options": signedIn(registrationOptions),
+    "POST /api/app/passkeys": signedIn(passkeyStep(registerPasskey)),
+    "POST /api/app/passkeys/remove": signedIn(removePasskey),
     "GET /api/app/workspace": signedIn(workspace),
   };
 
@@ -341,9 +410,9 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "no-referrer");
     // A browser names the page a change comes from, and no other site can fake it. The Android app
-    // is no page. It proves itself with its own header, or with its code and secret.
-    const fromAndroid = name === ANDROID_SESSION || bearerOf(request) !== undefined;
-    if (request.method !== "GET" && !fromAndroid && request.headers.origin !== origin) {
+    // is no page. Its session comes in a header that no browser adds by itself.
+    const proven = PROVES_ITSELF.includes(name) || bearerOf(request) !== undefined;
+    if (request.method !== "GET" && !proven && request.headers.origin !== origin) {
       sendJson(response, 403, { error: "wrong origin" });
       return true;
     }

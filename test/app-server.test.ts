@@ -18,6 +18,7 @@ import {
   createAppHandler,
   SIGN_INS_PER_MINUTE,
 } from "../src/app-server/handler.ts";
+import type { Passkeys } from "../src/app-server/passkeys.ts";
 import { createSessions } from "../src/app-server/sessions.ts";
 import type { AppRecords } from "../src/core/app-workspace.ts";
 import { createLogger } from "../src/service-kit/logger.ts";
@@ -100,6 +101,7 @@ beforeAll(async () => {
     endSession: async (hash: string) => {
       sessions.get(hash)!.ended = true;
     },
+    setSessionPasskey: () => Promise.reject(new Error("not used here")),
   };
   const logger = createLogger("app-server", (line) => logs.push(line));
   service = await startService({
@@ -115,6 +117,8 @@ beforeAll(async () => {
         redirectUri: `${ORIGIN}/api/app/sign-in/google/callback`,
         fetch: standIn,
       }),
+      // Passkeys are tested in test/app-passkeys.test.ts.
+      passkeys: {} as Passkeys,
       ownerAccountId: OWNER,
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",
