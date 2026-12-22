@@ -3353,7 +3353,7 @@ describe.skipIf(process.platform === "win32")(
     });
 
     describe("build-images.sh", () => {
-      it("builds and pushes the nine images by commit tag, with no build argument or secret, and writes their digests", () => {
+      it("builds and pushes the ten images by commit tag, with no build argument or secret, and writes their digests", () => {
         const box = sandbox();
         const commit = "0123456789abcdef0123456789abcdef01234567";
         const out = join(box.root, "images.json");
@@ -3375,6 +3375,7 @@ describe.skipIf(process.platform === "win32")(
           "src/api/Dockerfile",
           "src/github-receiver/Dockerfile",
           "src/run-watcher/Dockerfile",
+          "src/app-server/Dockerfile",
         ]);
         for (const call of calls) {
           for (const flag of ["--build-arg", "--secret", "--ssh"]) {
@@ -3392,6 +3393,7 @@ describe.skipIf(process.platform === "win32")(
             "foreman-state-api",
             "foreman-github-receiver",
             "foreman-run-watcher",
+            "foreman-app-server",
           ].map((name) => `ghcr.io/didi-build/${name}:${commit}`),
         );
         const digestOf = (name: string) =>
@@ -3462,7 +3464,7 @@ describe.skipIf(process.platform === "win32")(
           .filter((c) => c.args[0] === "push")
           .map((c) => c.args[1]);
         expect(pushes.filter((ref) => ref === repoMap)).toHaveLength(3);
-        expect(pushes).toHaveLength(11);
+        expect(pushes).toHaveLength(12);
         expect(sleeps()).toEqual(["10", "30"]);
         expect(result.stderr).toContain(
           `::warning::Pushing ${repoMap} failed (try 1 of 3); trying again in 10 seconds.`,
@@ -3470,7 +3472,7 @@ describe.skipIf(process.platform === "win32")(
         const images = JSON.parse(readFileSync(out, "utf8")) as {
           images: Record<string, string>;
         };
-        expect(Object.keys(images.images)).toHaveLength(9);
+        expect(Object.keys(images.images)).toHaveLength(10);
       });
 
       it("fails after three refused pushes, building nothing after it and writing no images file", () => {

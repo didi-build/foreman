@@ -327,6 +327,21 @@ One row per GitHub webhook delivery the receiver authenticated (ADR 0113 section
 
 Roles: the receiver's `factory_ingest` inserts rows and can read only `delivery_id` (needed to skip a known id). The runner reads them for the daily check.
 
+## app_sessions (migration 0046)
+
+One row per sign-in to Foreman's app (ADR 0126, D-582).
+
+| Column         | Type             | Notes                                                                   |
+| -------------- | ---------------- | ----------------------------------------------------------------------- |
+| token_hash     | text pk          | SHA-256 of the session's token. The token itself is only in the browser |
+| signed_in_with | text             | `google`. Passkeys come with their own slice                            |
+| created_at     | timestamptz      |                                                                         |
+| last_used_at   | timestamptz      | Written at most once an hour. A session unused for 30 days has ended    |
+| expires_at     | timestamptz      | 90 days after `created_at`                                              |
+| ended_at       | timestamptz null | Set on sign-out                                                         |
+
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `gate_requests` (Didi's open requests only, without `approval_url`) and seven rows of `settings`, and writes none.
+
 ## scans (append-only, migration 0017)
 
 One row per run of the Scanner's stage 1 over one project's repository (D-299, D-300, O-92). A scan is about a project, not a node, so it is not evidence.

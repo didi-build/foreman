@@ -1,6 +1,6 @@
 # 0126. Give the app a small server of its own, reading only at first
 
-- **Status:** proposed on 2026-12-22 (D-580 to D-584). Merging the pull request that adds this ADR accepts it, with option A for the choice below unless Didi says otherwise. Nothing here is built.
+- **Status:** accepted on 2026-12-22 with option A (D-580 to D-584). Didi approved merging the pull request that added it. Its parts are built slice by slice, as listed under Order of the work.
 - **Date:** 2026-12-22
 - **Related:** D-007, D-011, D-117, D-273, D-319, D-328, D-343, D-345, D-353, D-393, D-394, D-395, D-411, D-501, N-96, [ADR 0102](./0102-state-api-hosting-and-agent-auth.md), [ADR 0113](./0113-github-evidence-ingestion.md), [ADR 0115](./0115-foreman-app.md), [ADR 0118](./0118-one-approval-projects.md), [ADR 0125](./0125-chat-first-app.md)
 
@@ -123,7 +123,7 @@ Each slice is something Didi can open and try.
 - **3b. Costs, daily report and developer log.** The daily check flow starts saving its result. Days before that are not filled in.
 - **3c. Passkeys.**
 
-3a is several pull requests, since the migration and the infrastructure are reviewed apart from the code. The order is: core function and service, migration, cluster, address, app. Until the address is open, the service is tested against a local Postgres and a stand-in for Google.
+3a is several pull requests. The order is: the service with its migration, so the role's rights are tested against the code that uses them; the cluster; the address; the app. Until the address is open, the service is tested against a local Postgres and a stand-in for Google.
 
 ## Constraints
 

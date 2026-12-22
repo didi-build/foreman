@@ -955,7 +955,7 @@ describe("the images workflow (unit: D-336)", () => {
     ...build.matchAll(/^\s+"(foreman-[a-z-]+)\s+(src\/\S+\/Dockerfile)"$/gm),
   ].map((m) => ({ name: m[1] as string, dockerfile: m[2] as string }));
 
-  it("builds exactly the nine images first hosting needs, and not the Claude Code image or the sample service", () => {
+  it("builds exactly Foreman's ten images, and not the Claude Code image or the sample service", () => {
     expect(images).toEqual([
       {
         name: "foreman-agent-opencode",
@@ -972,6 +972,7 @@ describe("the images workflow (unit: D-336)", () => {
       { name: "foreman-state-api", dockerfile: "src/api/Dockerfile" },
       { name: "foreman-github-receiver", dockerfile: "src/github-receiver/Dockerfile" },
       { name: "foreman-run-watcher", dockerfile: "src/run-watcher/Dockerfile" },
+      { name: "foreman-app-server", dockerfile: "src/app-server/Dockerfile" },
     ]);
     for (const { dockerfile } of images)
       expect(existsSync(dockerfile), dockerfile).toBe(true);

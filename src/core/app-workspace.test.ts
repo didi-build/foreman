@@ -1,0 +1,275 @@
+// Seam: how stored records become what the app shows (ADR 0126), unit on plain records. No
+// database and no HTTP: test/db/app-store.test.ts covers the reads, test/app-server.test.ts the
+// routes. Made-up data only.
+import { describe, expect, it } from "vitest";
+
+import {
+  appWorkspace,
+  type AppNode,
+  type AppRecords,
+  type AppRequest,
+} from "./app-workspace.ts";
+
+const NOW = new Date("2026-12-22T03:30:00Z");
+let minute = 0;
+const later = () => new Date(Date.UTC(2026, 11, 1, 0, minute++));
+
+function node(id: string, over: Partial<AppNode> = {}): AppNode {
+  return {
+    id,
+    projectId: "p1",
+    type: "work_item",
+    track: "code",
+    state: "ready_for_dev",
+    title: `Item ${id}`,
+    createdAt: later(),
+    escalatedFrom: null,
+    ...over,
+  };
+}
+const idea = (id: string, state = "handed_off", over: Partial<AppNode> = {}) =>
+  node(id, { type: "idea", track: null, state, title: `Idea ${id}`, ...over });
+const split = (fromNode: string, toNode: string) =>
+  ({ fromNode, toNode, type: "split_into" }) as const;
+function request(id: string, over: Partial<AppRequest> = {}): AppRequest {
+  return {
+    id,
+    projectId: "p1",
+    nodeId: null,
+    kind: "escalation",
+    question: "How should this go on?",
+    createdAt: later(),
+    ...over,
+  };
+}
+
+function show(over: Partial<AppRecords>) {
+  const records: AppRecords = {
+    projects: [
+      {
+        id: "p1",
+        slug: "notes",
+        name: "Notes",
+        deployTarget: "cloudflare",
+        objectStorage: false,
+      },
+    ],
+    nodes: [],
+    edges: [],
+    requests: [],
+    runs: [],
+    settings: {},
+    ...over,
+  };
+  return appWorkspace(records, NOW);
+}
+const works = (over: Partial<AppRecords>) => show(over).workspace.works;
+
+describe("a piece of work", () => {
+  it.each([
+    ["submitted", null, "planning"],
+    ["council_planning", null, "planning"],
+    ["triage", null, "building"],
+    ["handed_off", null, "building"],
+    ["escalated_to_didi", "council_planning", "planning"],
+    ["escalated_to_didi", "triage", "building"],
+  ])("as an idea in %s (escalated from %s) is %s", (state, escalatedFrom, stage) => {
+    expect(works({ nodes: [idea("a", state, { escalatedFrom })] })[0]?.stage).toBe(
+      stage,
+    );
+  });
+
+  it.each(["rejected", "parked"])("does not show a %s idea", (state) => {
+    expect(works({ nodes: [idea("a", state)] })).toEqual([]);
+  });
+
+  it("is done once every item is done, with cancelled ones left out", () => {
+    const nodes = [
+      idea("a"),
+      node("x", { state: "done" }),
+      node("y", { state: "cancelled" }),
+    ];
+    const edges = [split("a", "x"), split("a", "y")];
+    const [work] = works({ nodes, edges });
+    expect(work?.stage).toBe("done");
+    expect(work?.steps.map(({ id }) => id)).toEqual(["x"]);
+    expect(work?.steps[0]?.tasks.every(({ state }) => state === "done")).toBe(true);
+  });
+
+  it("goes away when all of its items were cancelled", () => {
+    const nodes = [idea("a"), node("x", { state: "cancelled" })];
+    expect(works({ nodes, edges: [split("a", "x")] })).toEqual([]);
+  });
+
+  it("puts an item after everything that blocks it, whatever their age", () => {
+    const nodes = [idea("a"), node("last"), node("middle"), node("first")];
+    const edges = [
+      ...["last", "middle", "first"].map((id) => split("a", id)),
+      { fromNode: "first", toNode: "middle", type: "design_for" } as const,
+      { fromNode: "middle", toNode: "last", type: "blocks" } as const,
+    ];
+    expect(works({ nodes, edges })[0]?.steps.map(({ id }) => id)).toEqual([
+      "first",
+      "middle",
+      "last",
+    ]);
+  });
+
+  it("takes in the rework of one of its items", () => {
+    const nodes = [idea("a"), node("x", { state: "done" }), node("again")];
+    const edges = [
+      split("a", "x"),
+      { fromNode: "again", toNode: "x", type: "reworks" } as const,
+    ];
+    const shown = works({ nodes, edges });
+    expect(shown.map(({ id }) => id)).toEqual(["a"]);
+    expect(shown[0]?.stage).toBe("building");
+    expect(shown[0]?.steps.map(({ id }) => id)).toEqual(["x", "again"]);
+  });
+
+  it("shows an item with no idea as work of its own", () => {
+    expect(works({ nodes: [node("x")] })[0]).toMatchObject({
+      id: "x",
+      stage: "building",
+      steps: [{ id: "x" }],
+    });
+  });
+
+  it("names the personas who ran on it in the order they joined, once each", () => {
+    const run = (nodeId: string, bot: string, active = false) => ({
+      nodeId,
+      bot,
+      active,
+      firstStartedAt: later(),
+    });
+    const shown = works({
+      nodes: [idea("a"), node("x")],
+      edges: [split("a", "x")],
+      runs: [
+        run("a", "council"),
+        run("a", "triage"),
+        run("x", "developer"),
+        run("x", "qa", true),
+      ],
+    });
+    expect(shown[0]?.team).toEqual(["product", "developer", "quality"]);
+    expect(shown[0]?.working).toBe(true);
+  });
+
+  it("comes newest first", () => {
+    const nodes = [idea("old"), idea("new")];
+    expect(works({ nodes }).map(({ id }) => id)).toEqual(["new", "old"]);
+  });
+});
+
+describe("the tasks of a step", () => {
+  const tasksOf = (over: Partial<AppNode>) => {
+    const step = works({ nodes: [node("x", over)] })[0]?.steps[0];
+    return [step?.persona, step?.tasks.map(({ state }) => state).join(" ")];
+  };
+
+  it.each([
+    ["blocked", "developer", "todo todo todo"],
+    ["ready_for_dev", "developer", "todo todo todo"],
+    ["in_development", "developer", "active todo todo"],
+    ["in_qa_review", "quality", "done active todo"],
+    ["verifying_on_staging", "quality", "done done active"],
+  ])("follow a code item in %s", (state, persona, tasks) => {
+    expect(tasksOf({ state })).toEqual([persona, tasks]);
+  });
+
+  it.each([
+    ["ready_for_design_exploration", "designer", "todo todo todo todo todo"],
+    ["in_design_exploration", "designer", "active todo todo todo todo"],
+    ["waiting_for_didi", "designer", "done active todo todo todo"],
+    ["finishing_design", "designer", "done done active todo todo"],
+    ["in_qa_review", "quality", "done done done active todo"],
+  ])("follow a design item in %s", (state, persona, tasks) => {
+    expect(tasksOf({ track: "design", state })).toEqual([persona, tasks]);
+  });
+
+  it("stay where an escalated item was", () => {
+    expect(
+      tasksOf({ state: "escalated_to_council", escalatedFrom: "in_qa_review" }),
+    ).toEqual(["quality", "done active todo"]);
+  });
+
+  it("leave out one odd item, say which, and keep the rest", () => {
+    const nodes = [idea("a"), node("x", { state: "a_new_state" }), node("y")];
+    const { workspace, leftOut } = show({
+      nodes,
+      edges: [split("a", "x"), split("a", "y")],
+    });
+    expect(workspace.works[0]?.steps.map(({ id }) => id)).toEqual(["y"]);
+    expect(leftOut).toEqual([{ nodeId: "x", state: "a_new_state" }]);
+  });
+});
+
+describe("what needs Didi", () => {
+  it("sits on the idea of the item it is about, oldest first", () => {
+    const shown = works({
+      nodes: [idea("a"), node("x", { track: "design", state: "waiting_for_didi" })],
+      edges: [split("a", "x")],
+      requests: [
+        request("r1", { nodeId: "x", kind: "visual_approval", question: null }),
+        request("r2", { nodeId: "a" }),
+      ],
+    });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.needs).toMatchObject([
+      { id: "r1", persona: "designer", text: "Pick a design" },
+      { id: "r2", persona: "product", text: "How should this go on?" },
+    ]);
+  });
+
+  it("shows every request, also one about no item or an item that is not loaded", () => {
+    const shown = works({
+      requests: [request("r1", { kind: "scope" }), request("r2", { nodeId: "gone" })],
+    });
+    expect(shown.flatMap(({ needs }) => needs.map(({ id }) => id)).sort()).toEqual([
+      "r1",
+      "r2",
+    ]);
+  });
+
+  it("keeps a rejected idea on screen while it still asks something", () => {
+    const shown = works({
+      nodes: [idea("a", "rejected")],
+      requests: [request("r1", { nodeId: "a" })],
+    });
+    expect(shown[0]?.needs).toHaveLength(1);
+  });
+});
+
+describe("the rest of the answer", () => {
+  it("uses the day in Toronto, not the UTC one", () => {
+    expect(show({}).workspace.today).toBe("2026-12-21");
+  });
+
+  it("reads the settings, and says null for one that is not a number", () => {
+    const { settings, projects } = show({
+      settings: {
+        kill_switch: true,
+        failure_threshold: 3,
+        daily_spend_call_usd: null,
+        trusted_docs_hosts: ["a.example", "b.example"],
+        package_registries: { notes: ["registry.example"], other: ["no.example"] },
+      },
+    }).workspace;
+    expect(settings).toEqual({
+      paused: true,
+      dryRun: false,
+      stuckAfterMinutes: null,
+      failedTries: 3,
+      dailySpendUsd: null,
+      docsSites: 2,
+    });
+    expect(projects[0]).toEqual({
+      id: "p1",
+      name: "Notes",
+      hosting: "Cloudflare",
+      hasFileStorage: false,
+      packageRegistries: ["registry.example"],
+    });
+  });
+});

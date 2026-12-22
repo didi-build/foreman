@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Build and push the nine images first hosting needs (D-336, O-105, O-124, D-432) to GitHub
+# Build and push Foreman's ten images (D-336, O-105, O-124, D-432, D-580) to GitHub
 # Container Registry as public images, each tagged with the commit, and write their references
 # pinned by digest: a Markdown table on stdout for the job summary, and <images.json> in the shapes
 # the settings take (the cluster's settings file and Windmill's `agent_images` and
 # `agent_run_settings`). The weekly test job's image (`foreman-eval`, ADR 0117) is in `images`
-# only: no setting takes it yet, and the slice that starts its Job pins it.
+# only: no setting takes it yet, and the slice that starts its Job pins it. So is the app's service
+# (`foreman-app-server`, ADR 0126) until the slice that puts it in the cluster.
 #
 #   build-images.sh <images.json>
 #
@@ -31,6 +32,7 @@ IMAGES=(
   "foreman-state-api          src/api/Dockerfile"
   "foreman-github-receiver    src/github-receiver/Dockerfile"
   "foreman-run-watcher        src/run-watcher/Dockerfile"
+  "foreman-app-server         src/app-server/Dockerfile"
 )
 
 # GitHub's registry now and then refuses a push partway, for example with "unknown blob" while it
