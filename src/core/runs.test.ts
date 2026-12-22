@@ -216,7 +216,7 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
 
   it.each([
     ["developer", { maxTurns: 100, maxMinutes: 50, maxUsd: 5 }],
-    ["designer", { maxTurns: 100, maxMinutes: 50, maxUsd: 5 }],
+    ["designer", { maxTurns: 200, maxMinutes: 50, maxUsd: 5 }],
     ["qa", { maxTurns: 80, maxMinutes: 30, maxUsd: 2 }],
     ["council", { maxTurns: 40, maxMinutes: 20, maxUsd: 3 }],
     ["triage", { maxTurns: 40, maxMinutes: 30, maxUsd: 3 }],
