@@ -1,5 +1,5 @@
 // The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
-// (migrations 0046 and 0047). Every read names its columns, since the role may read no others, and has a
+// (migrations 0046 to 0048). Every read names its columns, since the role may read no others, and has a
 // limit, so an answer does not grow with Foreman's history.
 import type pg from "pg";
 
@@ -37,8 +37,23 @@ const MAX_LOG_ROWS = 40;
 /** The daily checks read, newest first: two weeks of them, with room for ones started by hand. */
 const MAX_REPORTS = 20;
 
+export interface AppPasskey {
+  /** The credential's id, as WebAuthn sends it. */
+  id: string;
+  publicKey: Uint8Array;
+  counter: number;
+  transports: string[];
+  /** What Didi called the device. */
+  name: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+}
+
 export interface AppSession {
   tokenHash: string;
+  signedInWith: "google" | "passkey";
+  /** The passkey it was started with, or that was registered in it. */
+  passkeyId: string | null;
   createdAt: Date;
   lastUsedAt: Date;
   expiresAt: Date;
@@ -52,6 +67,15 @@ export interface AppStore {
   findSession(tokenHash: string): Promise<AppSession | null>;
   touchSession(tokenHash: string, at: Date): Promise<void>;
   endSession(tokenHash: string, at: Date): Promise<void>;
+  setSessionPasskey(tokenHash: string, passkeyId: string): Promise<void>;
+  addPasskey(passkey: Omit<AppPasskey, "lastUsedAt">): Promise<void>;
+  /** The passkey, unless it was removed. */
+  findPasskey(id: string): Promise<AppPasskey | null>;
+  /** The passkeys that were not removed, oldest first. */
+  listPasskeys(): Promise<AppPasskey[]>;
+  usePasskey(id: string, counter: number, at: Date): Promise<void>;
+  /** Removes the passkey and ends its sessions, together. */
+  removePasskey(id: string, at: Date): Promise<void>;
 }
 
 type NodeRow = Omit<AppNode, "escalatedFrom">;
@@ -196,6 +220,9 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
   };
 }
 
+const PASSKEY_COLUMNS = `id, public_key as "publicKey", counter::float8 as counter, transports, name,
+  created_at as "createdAt", last_used_at as "lastUsedAt"`;
+
 export function createAppStore(pool: pg.Pool): AppStore {
   return {
     // One snapshot, so an item and its request never disagree.
@@ -214,17 +241,25 @@ export function createAppStore(pool: pg.Pool): AppStore {
       }
     },
 
-    async createSession({ tokenHash, createdAt, lastUsedAt, expiresAt }) {
+    async createSession(session) {
       await pool.query(
-        `insert into factory.app_sessions (token_hash, signed_in_with, created_at, last_used_at, expires_at)
-         values ($1, 'google', $2, $3, $4)`,
-        [tokenHash, createdAt, lastUsedAt, expiresAt],
+        `insert into factory.app_sessions (token_hash, signed_in_with, passkey_id, created_at, last_used_at, expires_at)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [
+          session.tokenHash,
+          session.signedInWith,
+          session.passkeyId,
+          session.createdAt,
+          session.lastUsedAt,
+          session.expiresAt,
+        ],
       );
     },
 
     async findSession(tokenHash) {
       const { rows } = await pool.query(
-        `select token_hash as "tokenHash", created_at as "createdAt",
+        `select token_hash as "tokenHash", signed_in_with as "signedInWith",
+                passkey_id as "passkeyId", created_at as "createdAt",
                 last_used_at as "lastUsedAt", expires_at as "expiresAt"
          from factory.app_sessions where token_hash = $1 and ended_at is null`,
         [tokenHash],
@@ -243,6 +278,54 @@ export function createAppStore(pool: pg.Pool): AppStore {
       await pool.query(
         "update factory.app_sessions set ended_at = $2 where token_hash = $1 and ended_at is null",
         [tokenHash, at],
+      );
+    },
+
+    async setSessionPasskey(tokenHash, passkeyId) {
+      await pool.query(
+        "update factory.app_sessions set passkey_id = $2 where token_hash = $1",
+        [tokenHash, passkeyId],
+      );
+    },
+
+    async addPasskey({ id, publicKey, counter, transports, name, createdAt }) {
+      await pool.query(
+        `insert into factory.app_passkeys (id, public_key, counter, transports, name, created_at)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [id, Buffer.from(publicKey), counter, transports, name, createdAt],
+      );
+    },
+
+    async findPasskey(id) {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from factory.app_passkeys where id = $1 and removed_at is null`,
+        [id],
+      );
+      return (rows[0] as AppPasskey | undefined) ?? null;
+    },
+
+    async listPasskeys() {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from factory.app_passkeys where removed_at is null
+         order by created_at, id`,
+      );
+      return rows as AppPasskey[];
+    },
+
+    async usePasskey(id, counter, at) {
+      await pool.query(
+        "update factory.app_passkeys set counter = $2, last_used_at = $3 where id = $1",
+        [id, counter, at],
+      );
+    },
+
+    async removePasskey(id, at) {
+      await pool.query(
+        `with removed as (
+           update factory.app_passkeys set removed_at = $2 where id = $1 and removed_at is null
+         )
+         update factory.app_sessions set ended_at = $2 where passkey_id = $1 and ended_at is null`,
+        [id, at],
       );
     },
   };

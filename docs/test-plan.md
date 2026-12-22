@@ -502,6 +502,7 @@ Tests are in `test/flows/`, with fake adapters on the memory store (`flow-fixtur
 3. The database (`test/db/app-store.test.ts`), as `factory_app`: the reads, the sessions, and that the role changes nothing in Foreman's records and reads no approval link, run token, item body, decision or evidence.
 4. Not covered by a test: Google itself, and the addresses. Checked once by hand on Didi's phone when the service is hosted.
 5. Costs, daily report and developer log (slice 3b). Unit: the seven Toronto days and the sums by day, project and persona, the newest check of each day, and each kind of log line (`src/core/app-insights.test.ts`); what counts as a step forward, held to the contracts' own states (`test/daily-report.test.ts`). Against Postgres as `factory_app` (`test/db/app-store.test.ts`): the week starts at midnight in Toronto; the role reads no scan's findings, no move's reason and no run's transcript link, and saves no report.
+6. Passkeys (slice 3c), over HTTP in process with a stand-in for the phone's passkey that makes real signatures (`test/app-passkeys.test.ts`): only a device registered within ten minutes of a Google sign-in gets in; a wrong site, app, address, screen lock or count is refused, each on its own; a challenge works once, for five minutes and for one purpose; removing a passkey signs its device out and no other; nothing secret is logged. The rows and the role's rights are in `test/db/app-store.test.ts`. Not covered: a real phone, checked once by hand.
 
 ### GitHub evidence ingestion (ADR 0113)
 

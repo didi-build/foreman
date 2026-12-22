@@ -81,7 +81,12 @@ All under `https://foreman.didi.build/api/app`. Every answer is `Cache-Control: 
 | `POST /sign-in/android/session` | No        | Trades the one-time code and the app's secret for a session (D-589)            | 3a    |
 | `POST /sign-out`                | Yes       | Ends this session                                                              | 3a    |
 | `GET /workspace`                | Yes       | Everything the app shows. Costs, reports and the log join in 3b                | 3a    |
-| `/passkeys` and its steps       | Mixed     | Registers, uses, lists and removes passkeys                                    | 3c    |
+| `POST /sign-in/passkey/options` | No        | What the device needs to sign in with a passkey                                | 3c    |
+| `POST /sign-in/passkey`         | No        | Checks the passkey and starts the session                                      | 3c    |
+| `GET /passkeys`                 | Yes       | The registered devices                                                         | 3c    |
+| `POST /passkeys/options`        | Yes       | What the device needs to register a passkey                                    | 3c    |
+| `POST /passkeys`                | Yes       | Checks and stores a new passkey                                                | 3c    |
+| `POST /passkeys/remove`         | Yes       | Removes a passkey and signs its device out                                     | 3c    |
 
 `/health` stays inside the cluster. Sign-in routes have a small fixed request limit.
 
@@ -123,7 +128,12 @@ Each slice is something Didi can open and try.
 
 - **3a. Sign in and see real work.** In `foreman`: the migration, the service, its image and its place in the cluster, the tunnel rule and the two routes. In `foreman-app`: the real client and the sign-in screen.
 - **3b. Costs, daily report and developer log.** The daily check flow starts saving its result. Days before that are not filled in. Only its counts and its cost are saved, because the check itself quotes titles, questions and Didi's words, which the app's role may not read. The log shows the newest 40 of each kind, so a burst of one kind does not hide the others.
-- **3c. Passkeys.**
+- **3c. Passkeys.** As built (2026-12-22):
+  - A passkey can be registered only within ten minutes of a Google sign-in, so someone holding an old session cannot add one that outlives it.
+  - Every use asks for Didi's fingerprint, face or screen lock.
+  - Removing a passkey also ends every session of that device, the one it was registered in included.
+  - The checks are done by `@simplewebauthn/server`, pinned. Writing them by hand would be the riskier choice.
+  - The Android app's passkeys are accepted once `app.androidCertificate` in the platform settings holds the fingerprint of the app's signing certificate. The fingerprint is public.
 
 3a is several pull requests. The order is: the service with its migration, so the role's rights are tested against the code that uses them; the cluster; the address; the app. Until the address is open, the service is tested against a local Postgres and a stand-in for Google.
 

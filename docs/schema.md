@@ -334,13 +334,31 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | Column         | Type             | Notes                                                                   |
 | -------------- | ---------------- | ----------------------------------------------------------------------- |
 | token_hash     | text pk          | SHA-256 of the session's token. The token itself is only in the browser |
-| signed_in_with | text             | `google`. Passkeys come with their own slice                            |
+| signed_in_with | text             | `google` or `passkey`                                                   |
+| passkey_id     | text null fk     | The passkey it was started with, or that was registered in it (0048)    |
 | created_at     | timestamptz      |                                                                         |
 | last_used_at   | timestamptz      | Written at most once an hour. A session unused for 30 days has ended    |
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
-| ended_at       | timestamptz null | Set on sign-out                                                         |
+| ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
 Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and seven rows of `settings`, and writes none.
+
+## app_passkeys (migration 0048)
+
+One row per device registered to sign in to the app (ADR 0126 slice 3c, D-393).
+
+| Column       | Type             | Notes                                                                                      |
+| ------------ | ---------------- | ------------------------------------------------------------------------------------------ |
+| id           | text pk          | The credential's id, as WebAuthn sends it                                                  |
+| public_key   | bytea            | Not a secret. The private key never leaves the device                                      |
+| counter      | bigint           | The device's own count of uses. One that goes back is refused, as a copied passkey's would |
+| transports   | text[]           | A hint for the browser on how to reach it                                                  |
+| name         | text             | What Didi called the device                                                                |
+| created_at   | timestamptz      |                                                                                            |
+| last_used_at | timestamptz null |                                                                                            |
+| removed_at   | timestamptz null | Set when Didi removes it. It then signs nobody in                                          |
+
+Roles: `factory_app` inserts and reads, and updates only `counter`, `last_used_at` and `removed_at`.
 
 ## daily_checks (migration 0047)
 

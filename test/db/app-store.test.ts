@@ -265,6 +265,8 @@ describe.skipIf(!adminUrl)(
     it("keeps a session until it is ended", async () => {
       await store.createSession({
         tokenHash: HASH,
+        signedInWith: "google",
+        passkeyId: null,
         createdAt: AT,
         lastUsedAt: AT,
         expiresAt: new Date(AT.getTime() + 1000),
@@ -275,6 +277,49 @@ describe.skipIf(!adminUrl)(
       expect(await store.findSession("b".repeat(64))).toBeNull();
       await store.endSession(HASH, later);
       expect(await store.findSession(HASH)).toBeNull();
+    });
+
+    it("keeps passkeys, and removing one ends its sessions and no other", async () => {
+      const passkey = (id: string, minutes: number) => ({
+        id,
+        publicKey: new Uint8Array([1, 2, 255]),
+        counter: 0,
+        transports: ["internal", "hybrid"],
+        name: "My phone",
+        createdAt: new Date(AT.getTime() + minutes * 60_000),
+      });
+      await store.addPasskey(passkey("lost", 0));
+      await store.addPasskey(passkey("kept", 1));
+      await store.usePasskey("lost", 4_000_000_000, AT);
+      const found = await store.findPasskey("lost");
+      expect(found).toMatchObject({
+        counter: 4_000_000_000,
+        transports: ["internal", "hybrid"],
+        lastUsedAt: AT,
+      });
+      expect([...(found?.publicKey ?? [])]).toEqual([1, 2, 255]);
+
+      const start = (tokenHash: string, passkeyId: string | null) =>
+        store.createSession({
+          tokenHash,
+          signedInWith: passkeyId === null ? "google" : "passkey",
+          passkeyId,
+          createdAt: AT,
+          lastUsedAt: AT,
+          expiresAt: new Date(AT.getTime() + 1000),
+        });
+      const [byPasskey, byGoogle, other] = ["1", "2", "3"].map((one) => one.repeat(64));
+      await start(byPasskey!, "lost");
+      await start(byGoogle!, null);
+      await store.setSessionPasskey(byGoogle!, "lost");
+      await start(other!, "kept");
+
+      await store.removePasskey("lost", AT);
+      expect(await store.findPasskey("lost")).toBeNull();
+      expect((await store.listPasskeys()).map(({ id }) => id)).toEqual(["kept"]);
+      expect(await store.findSession(byPasskey!)).toBeNull();
+      expect(await store.findSession(byGoogle!)).toBeNull();
+      expect(await store.findSession(other!)).toMatchObject({ passkeyId: "kept" });
     });
 
     it("reads the week's costs by Toronto day, project and role", async () => {
@@ -362,6 +407,7 @@ describe.skipIf(!adminUrl)(
       ["answer a request", "update factory.gate_requests set status = 'answered'"],
       ["change a setting", "update factory.settings set value = 'true'"],
       ["extend a session", "update factory.app_sessions set expires_at = now()"],
+      ["swap a passkey's key", "update factory.app_passkeys set public_key = ''"],
       ["read an approval link", "select approval_url from factory.gate_requests"],
       ["read an item's body", "select body from factory.nodes"],
       ["read the run tokens", "select token_hash from factory.run_tokens"],

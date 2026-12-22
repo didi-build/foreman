@@ -58,7 +58,9 @@ import type {
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
 import { GOOGLE_KEYS_URL, GOOGLE_TOKEN_URL } from "../../src/app-server/google.ts";
 import {
+  ANDROID_CERTIFICATE_ENV,
   APP_ORIGIN_ENV,
+  CERTIFICATE_SHA256,
   GOOGLE_ACCOUNT_ID_PATH,
   GOOGLE_CLIENT_ID_PATH,
   GOOGLE_CLIENT_SECRET_PATH,
@@ -149,7 +151,7 @@ export const APP_SERVER = {
   podLabels: { app: "app-server" },
   /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
   tunnelPath:
-    "^/api/app/(session|workspace|sign-out|sign-in/(google(/callback)?|android(/session)?))$",
+    "^/api/app/(session|workspace|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
 } as const;
 
 /**
@@ -280,8 +282,15 @@ export interface PlatformSettings {
     designerAppLogin: string;
     runnerAppSlug: string;
   };
-  /** The app's own host name (D-395), whose `https` address the app's service answers on. */
-  app: { host: string };
+  app: {
+    /** The app's own host name (D-395), whose `https` address the app's service answers on. */
+    host: string;
+    /**
+     * The SHA-256 fingerprint of the Android app's signing certificate, so its passkeys are
+     * accepted (ADR 0126 slice 3c). Public. Left out until the app is signed.
+     */
+    androidCertificate?: string;
+  };
   /**
    * The database's TCP port. Default: Supabase's session pooler on 5432 (session mode, because the
    * store uses transactions and advisory locks; reachable over IPv4, unlike the direct host). Only
@@ -398,6 +407,9 @@ export function checkPlatformSettings(settings: PlatformSettings): void {
   }
   if (!HOST_NAME.test(settings.app.host))
     throw new Error("app host must be a plain lowercase host name");
+  const { androidCertificate } = settings.app;
+  if (androidCertificate !== undefined && !CERTIFICATE_SHA256.test(androidCertificate))
+    throw new Error("app androidCertificate must be a SHA-256 fingerprint");
   // Read from a JSON file at render time, so a missing entry is named here, not met as a crash.
   const api = settings.kubernetesApi as
     Partial<PlatformSettings["kubernetesApi"]> | undefined;
@@ -794,6 +806,7 @@ export function platformObjects(
         { name: "PORT", value: String(APP_SERVER.port) },
         secretEnv("DATABASE_URL", PLATFORM_SECRETS.appServerDatabase),
         { name: APP_ORIGIN_ENV, value: `https://${settings.app.host}` },
+        { name: ANDROID_CERTIFICATE_ENV, value: settings.app.androidCertificate ?? "" },
         // Only to link to the Answer a request form. This pod cannot reach Windmill.
         { name: WINDMILL_ENV.host, value: settings.windmill.host },
         { name: WINDMILL_ENV.workspace, value: settings.windmill.workspace },
