@@ -82,7 +82,7 @@ beforeAll(async () => {
         androidOrigin: ANDROID.origin,
         now: clock,
       }),
-      chat: { say: noChat, tryAgain: noChat, changed: noChat },
+      chat: { say: noChat, tryAgain: noChat, build: noChat, changed: noChat },
       readChat: noChat,
       ownerAccountId: "1",
       origin: ORIGIN,

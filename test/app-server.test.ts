@@ -123,7 +123,7 @@ beforeAll(async () => {
       // Passkeys are tested in test/app-passkeys.test.ts.
       passkeys: {} as Passkeys,
       // The chat is tested in test/app-chat.test.ts.
-      chat: { say: noChat, tryAgain: noChat, changed: noChat },
+      chat: { say: noChat, tryAgain: noChat, build: noChat, changed: noChat },
       readChat: noChat,
       ownerAccountId: OWNER,
       origin: ORIGIN,
@@ -503,6 +503,7 @@ describe("the workspace", () => {
           plan: NO_PLAN,
           planVersion: 0,
           costUsd: 0.01,
+          build: null,
         },
         {
           id: "thread-1",
@@ -531,6 +532,7 @@ describe("the workspace", () => {
           },
           planVersion: 2,
           costUsd: 0.12,
+          build: null,
         },
       ],
       projects: [

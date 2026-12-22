@@ -5,8 +5,10 @@ import {
   appMessages,
   NEWEST_MESSAGES,
   threadWork,
+  withThread,
   type ChatRecord,
 } from "./app-chats.ts";
+import type { AppWork } from "./app-workspace.ts";
 import { asked, chatEvents, didi, failed, said } from "./chat-testing.ts";
 import { chatPlanHash, NO_PLAN, type ChatEntry } from "./chat.ts";
 import { chatTranscript, mainTurn, threadTurn } from "./chat-text.ts";
@@ -19,6 +21,7 @@ const thread = (entries: ChatEntry[], over: Partial<ChatRecord> = {}) => ({
   plan: NO_PLAN,
   planVersion: 0,
   costUsd: 0.25,
+  build: null,
   ...over,
   projectId: "p1",
 });
@@ -95,6 +98,22 @@ describe("a thread as a piece of work", () => {
     ]);
   });
 
+  it("is being built from Didi's tap on, and needs nothing", () => {
+    const build = { planVersion: 1, hash: "h" };
+    const tapped = thread([didi(), failed(1)], { build });
+    expect(threadWork(tapped)).toMatchObject({ stage: "building", needs: [] });
+    const work = { ...threadWork(thread([])), title: "Its idea", team: ["quality"] };
+    expect(withThread(work as AppWork, tapped)).toMatchObject({
+      title: "Its idea",
+      stage: "building",
+      team: ["quality"],
+      chatCostUsd: 0.25,
+    });
+    expect(withThread({ ...work, stage: "done" } as AppWork, tapped).stage).toBe(
+      "done",
+    );
+  });
+
   it("waits for Build it once its plan is ready, and names that exact plan", () => {
     const draft = {
       title: "Find a note",
@@ -144,6 +163,7 @@ describe("what a chat's model reads", () => {
         asked: { by: "product", reason: "Is it hard?" },
         last: false,
       },
+      isBuilt: false,
     });
     expect(text).toContain("1. On the phone");
     expect(text).toContain("There is no plan yet.");

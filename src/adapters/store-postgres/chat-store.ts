@@ -14,6 +14,7 @@ import {
   type ChatPlan,
 } from "../../core/chat.ts";
 import type { PersonaId } from "../../core/personas.ts";
+import { SUBMITTABLE_STATES } from "../../core/plans.ts";
 import {
   ROUTING_SETTINGS,
   type Route,
@@ -22,6 +23,7 @@ import {
 import type { RunTokens } from "../../core/runs.ts";
 import { storableJson, storableText } from "../../core/storable-text.ts";
 import type { Json } from "../../core/store.ts";
+import type { ThreadBuilds } from "../../core/thread-builds.ts";
 
 /** The threads the app shows, newest first. */
 export const MAX_THREADS = 40;
@@ -34,6 +36,9 @@ export interface ChatCall {
   tokens: RunTokens;
   costUsd: number;
 }
+
+/** `stale`: the plan is no longer the one Didi saw. */
+export type BuildTap = "added" | "repeated" | "stale" | "unknown";
 
 /** Everything one turn adds, stored together or not at all. */
 export interface ChatTurn {
@@ -59,7 +64,14 @@ export interface ChatStore {
     entry: { kind: "didi"; id: string; text: string } | { kind: "retry"; id: string },
     at: Date,
   ): Promise<"added" | "repeated" | "unknown">;
+  /** Adds what a turn wrote. A plan written while Didi tapped "Build it" is left out. */
   addTurn(chatId: string, turn: ChatTurn, at: Date): Promise<void>;
+  /** Keeps Didi's tap on "Build it", when it names the newest plan and that plan is ready. */
+  addBuild(
+    chatId: string,
+    tap: { planVersion: number; hash: string },
+    at: Date,
+  ): Promise<BuildTap>;
   readRoutingSettings(): Promise<RoutingSettingValues>;
 }
 
@@ -105,6 +117,16 @@ export async function readChats(
      from factory.chat_calls where chat_id = any($1) group by chat_id`,
     [ids],
   );
+  const { rows: builds } = await client.query<{
+    chatId: string;
+    planVersion: number;
+    hash: string;
+  }>(
+    `select chat_id as "chatId", plan_version as "planVersion", hash
+     from factory.chat_builds where chat_id = any($1)`,
+    [ids],
+  );
+  const buildOf = new Map(builds.map(({ chatId, ...build }) => [chatId, build]));
   const eventsOf = new Map<string, ChatEvent[]>(ids.map((id) => [id, []]));
   for (const { chatId, body, ...event } of events)
     eventsOf.get(chatId)?.push({ ...body, ...event } as ChatEvent);
@@ -116,6 +138,7 @@ export async function readChats(
       plan: plan?.content ?? NO_PLAN,
       planVersion: plan?.version ?? 0,
       costUsd: costs.find(({ chatId }) => chatId === chat.id)?.usd ?? 0,
+      build: buildOf.get(chat.id) ?? null,
     };
   });
 }
@@ -187,7 +210,8 @@ export function createChatStore(pool: pg.Pool): ChatStore {
         if (plan !== undefined)
           await client.query(
             `insert into factory.chat_plans (chat_id, version, content, hash, at)
-             values ($1, $2, $3, $4, $5)`,
+             select $1, $2, $3, $4, $5
+             where not exists (select from factory.chat_builds where chat_id = $1)`,
             [
               chatId,
               plan.version,
@@ -225,6 +249,26 @@ export function createChatStore(pool: pg.Pool): ChatStore {
           );
       }),
 
+    addBuild: (chatId, { planVersion, hash }, at) =>
+      inTransaction(chatId, async (client) => {
+        const chat = (await readChats(client, chatId))[0];
+        if (chat === undefined) return "unknown";
+        const { build } = chat;
+        if (build !== null) return build.hash === hash ? "repeated" : "stale";
+        if (
+          !chat.plan.ready ||
+          chat.planVersion !== planVersion ||
+          chatPlanHash(chat.plan) !== hash
+        )
+          return "stale";
+        await client.query(
+          `insert into factory.chat_builds (chat_id, plan_version, hash, at)
+           values ($1, $2, $3, $4)`,
+          [chatId, planVersion, hash, at],
+        );
+        return "added";
+      }),
+
     async readRoutingSettings() {
       const { rows } = await pool.query<{ key: string; value: Json }>(
         "select key, value from factory.settings where key = any($1)",
@@ -238,6 +282,23 @@ export function createChatStore(pool: pg.Pool): ChatStore {
         providers: valueOf(ROUTING_SETTINGS.providers),
         outputNeeds: valueOf(ROUTING_SETTINGS.outputNeeds),
       };
+    },
+  };
+}
+
+/** The runner's side of "Build it" (ADR 0129), for a connection in the factory_runner role. */
+export function createThreadBuilds(pool: pg.Pool): ThreadBuilds {
+  return {
+    async waiting() {
+      const { rows } = await pool.query<{ id: string }>(
+        `select b.chat_id as id from factory.chat_builds b
+         left join factory.nodes n on n.id::text = b.chat_id
+         where n.id is null or n.state = any($1) order by b.at, b.chat_id`,
+        [SUBMITTABLE_STATES],
+      );
+      const threads: ChatRecord[] = [];
+      for (const { id } of rows) threads.push(...(await readChats(pool, id)));
+      return threads;
     },
   };
 }

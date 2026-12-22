@@ -21,6 +21,8 @@ COPY src/adapters/bundle-files/files.ts ./src/adapters/bundle-files/files.ts
 COPY contracts/personas ./contracts/personas
 COPY contracts/chat.yaml ./contracts/chat.yaml
 COPY src/adapters/contracts-file/chat.ts ./src/adapters/contracts-file/chat.ts
+COPY src/adapters/windmill/app-flows.ts ./src/adapters/windmill/app-flows.ts
+COPY src/adapters/windmill/client.ts ./src/adapters/windmill/client.ts
 COPY src/adapters/contracts-file/personas.ts ./src/adapters/contracts-file/personas.ts
 COPY src/agent-images/claude-api/loop.ts ./src/agent-images/claude-api/loop.ts
 COPY src/agent-images/shared ./src/agent-images/shared

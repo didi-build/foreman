@@ -200,6 +200,7 @@ const SERVICES = [
       ...WINDMILL,
       PORT: String(await freePort()),
       APP_ORIGIN: "https://app.example.com",
+      WINDMILL_PROXY: "http://127.0.0.1:1",
       [secretEnvName("platform/app-server/google-client-id")]: "not-a-real-client",
       [secretEnvName("platform/app-server/google-client-secret")]: "not-a-real-secret",
     }),

@@ -27,6 +27,8 @@ export interface ChatRecord {
   planVersion: number;
   /** What its model calls cost so far. */
   costUsd: number;
+  /** Didi's tap on "Build it" (ADR 0129). After it the plan stays as it is. */
+  build: { planVersion: number; hash: string } | null;
 }
 
 /** The newest messages the app gets of each conversation. It asks for older ones when needed. */
@@ -105,6 +107,7 @@ export function appConversation(events: readonly ChatEvent[]): AppConversation {
 
 /** What a thread waits for from Didi, once nobody is writing in it. */
 function needOf(chat: ChatRecord): AppNeed[] {
+  if (chat.build !== null) return [];
   const last = chat.events.at(-1);
   if (last === undefined || nextTurn(chat.events) !== null) return [];
   const spoke = chat.events.filter((event) => event.kind === "persona").at(-1);
@@ -123,14 +126,14 @@ function needOf(chat: ChatRecord): AppNeed[] {
   ];
 }
 
-/** A thread as a piece of work, until it is built. */
+/** A thread as a piece of work, until the runner has made its idea. */
 export function threadWork(chat: ChatRecord & { projectId: string }): AppWork {
   const { id, projectId, title, events, plan, planVersion, costUsd } = chat;
   return {
     id,
     projectId,
     title: plan.draft?.title ?? title,
-    stage: plan.ready ? "ready" : "planning",
+    stage: chat.build !== null ? "building" : plan.ready ? "ready" : "planning",
     working: nextTurn(events) !== null,
     team: chatTeam(events),
     steps: [],
@@ -148,6 +151,22 @@ export function threadWork(chat: ChatRecord & { projectId: string }): AppWork {
     chatCostUsd: costUsd,
   };
 }
+
+/** A built thread and the work that came from it are one piece of work. */
+export const withThread = (
+  work: AppWork,
+  thread: ChatRecord & { projectId: string },
+): AppWork => {
+  const { settled, plan, chatCostUsd, team } = threadWork(thread);
+  return {
+    ...work,
+    stage: work.stage === "planning" ? "building" : work.stage,
+    team: [...new Set([...team, ...work.team])],
+    settled,
+    plan,
+    chatCostUsd,
+  };
+};
 
 export const isThread = (
   chat: ChatRecord,

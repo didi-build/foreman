@@ -116,6 +116,7 @@ import {
 import { createGitHubWriteHttp } from "../../src/adapters/github/write-http.ts";
 import { createPublicNames } from "../../src/adapters/dns/public-names.ts";
 import { createGitHubScreenshotBundles } from "../../src/adapters/screenshots/github-artifacts.ts";
+import { createThreadBuilds } from "../../src/adapters/store-postgres/chat-store.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import { databasePoolConfig } from "../../src/adapters/store-postgres/tls.ts";
 import type { AddOnlyApplies } from "../../src/core/add-only-applies.ts";
@@ -152,6 +153,7 @@ import type { StagingBuilds } from "../../src/core/staging-deploy.ts";
 import type { RunCapacityLimits } from "../../src/core/runs.ts";
 import { validateTaskTypes } from "../../src/core/task-types.ts";
 import type { Node, Project, Run } from "../../src/core/store.ts";
+import type { ThreadBuilds } from "../../src/core/thread-builds.ts";
 import type {
   ScreenshotBundles,
   VisualImage,
@@ -261,6 +263,8 @@ export interface FlowDeps extends ReconcileDeps {
    */
   shortLivedVariables: ShortLivedVariables;
   tasks: TaskSource;
+  /** Didi's taps on "Build it" in the app (ADR 0129). */
+  threadBuilds: ThreadBuilds;
   /**
    * CI's screenshot bundles for option capture, the screen lock and the Council's visual call
    * (D-242, ADR 0120), read as workflow artifacts with the runner App's `actions: read` token
@@ -850,6 +854,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
 
   return {
     store,
+    threadBuilds: createThreadBuilds(pool),
     contracts,
     guards: GUARDS,
     clock,

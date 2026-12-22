@@ -912,12 +912,19 @@ Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Then sign in once: the serv
 | `APP_SERVER_DATABASE_URL`         | Step 10's connection string, with `foreman_app` and its password |
 | `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 5)                  |
 | `CHAT_MODEL_KEY`                  | A new Anthropic API key for the chat only (part 6)               |
+| `APP_SERVER_WINDMILL_TOKEN`       | A Windmill token that can start only the build flow (part 7)     |
 
 **Part 6. The chat's model key (ADR 0128)**
 
 1. In Anthropic's console, make a workspace for the chat with a monthly spend limit, then a new API key in it. Both keys Foreman had were refused on 2026-12-07 (D-531), so check that the account has credit.
 2. Store the key as `CHAT_MODEL_KEY` in the `platform` environment and run the Secrets job. It starts `chat-proxy`.
 3. Say hello in the app's main chat. It answers within a few seconds. Until the key is there, the app keeps what you write and says that the chat's model cannot be reached; `Try again` sends it once the key works.
+
+**Part 7. "Build it" (ADR 0129)**
+
+1. Approve the Database migrations run that adds `0051_app_builds.sql`, and only then the Windmill deploy that adds `f/foreman/build_from_chat`. The order matters: the two-hourly pass reads the table that the migration makes, and stops at that step without it.
+2. In Windmill, make a token limited to exactly the scope `jobs:run:scripts:f/foreman/build_from_chat`, under the same rules as the three tokens of step 15.
+3. Store it as `APP_SERVER_WINDMILL_TOKEN` in the `platform` environment and run the Secrets job. Without the token a tap is kept, and the build starts at the next two-hourly pass.
 
 ## Verification
 

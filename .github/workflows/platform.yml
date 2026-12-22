@@ -430,6 +430,7 @@ jobs:
           APP_SERVER_GOOGLE_CLIENT_ID: ${{ secrets.APP_SERVER_GOOGLE_CLIENT_ID }}
           APP_SERVER_GOOGLE_CLIENT_SECRET: ${{ secrets.APP_SERVER_GOOGLE_CLIENT_SECRET }}
           APP_SERVER_GOOGLE_ACCOUNT_ID: ${{ secrets.APP_SERVER_GOOGLE_ACCOUNT_ID }}
+          APP_SERVER_WINDMILL_TOKEN: ${{ secrets.APP_SERVER_WINDMILL_TOKEN }}
           CHAT_MODEL_KEY: ${{ secrets.CHAT_MODEL_KEY }}
         run: |
           set -euo pipefail

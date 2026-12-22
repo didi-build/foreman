@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import type { ChatCall, ChatStore } from "../src/adapters/store-postgres/chat-store.ts";
 import type { ChatRecord } from "../src/core/app-chats.ts";
-import { MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
+import { chatPlanHash, MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
 import type { RoutingSettingValues } from "../src/core/routing.ts";
 
 export interface MemoryChatStore extends ChatStore {
@@ -36,6 +36,7 @@ export function createMemoryChatStore(
       plan: NO_PLAN,
       planVersion: 0,
       costUsd: 0,
+      build: null,
     });
     for (const entry of entries) add(id, randomUUID(), entry, now());
   }
@@ -57,7 +58,8 @@ export function createMemoryChatStore(
     async addTurn(chatId, { entries, plan, thread, call }, at) {
       const chat = chats.get(chatId)!;
       for (const entry of entries) add(chatId, randomUUID(), entry, at);
-      if (plan) Object.assign(chat, { plan: plan.content, planVersion: plan.version });
+      if (plan && chat.build === null)
+        Object.assign(chat, { plan: plan.content, planVersion: plan.version });
       if (thread) {
         put(thread.id, thread.projectId, { kind: "didi", text: thread.opening });
         chats.get(thread.id)!.title = thread.title;
@@ -66,6 +68,19 @@ export function createMemoryChatStore(
         calls.push({ ...call, chatId });
         chat.costUsd += call.costUsd;
       }
+    },
+    async addBuild(chatId, { planVersion, hash }) {
+      const chat = chats.get(chatId);
+      if (chat === undefined) return "unknown";
+      if (chat.build !== null) return chat.build.hash === hash ? "repeated" : "stale";
+      if (
+        !chat.plan.ready ||
+        chat.planVersion !== planVersion ||
+        chatPlanHash(chat.plan) !== hash
+      )
+        return "stale";
+      chat.build = { planVersion, hash };
+      return "added";
     },
     readRoutingSettings: async () => routing,
   };

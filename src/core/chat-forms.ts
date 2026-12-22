@@ -82,16 +82,18 @@ export const MAIN_FORM: OutputSchema = {
   },
 };
 
+const THREAD_TEXT = {
+  type: "string",
+  description:
+    "What you say in the thread, in plain text: at most 60 words, and no list of choices.",
+};
+
 export const THREAD_FORM: OutputSchema = {
   type: "object",
   additionalProperties: false,
   required: ["text"],
   properties: {
-    text: {
-      type: "string",
-      description:
-        "What you say in the thread, in plain text: at most 60 words, and no list of choices.",
-    },
+    text: THREAD_TEXT,
     choices: CHOICES,
     settled: {
       type: "array",
@@ -144,6 +146,14 @@ export const THREAD_FORM: OutputSchema = {
       },
     },
   },
+};
+
+/** After "Build it" the plan is fixed, so all a persona can do in the thread is talk (D-600). */
+export const BUILT_FORM: OutputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: { text: THREAD_TEXT },
 };
 
 /** What a turn adds. The events get their ids and order from the store. */
@@ -313,6 +323,19 @@ export interface ThreadContext {
 
 const same = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/** Reads a persona's turn in a thread whose plan is being built. */
+export const readBuiltForm = (answer: string, context: ThreadContext): FormReading =>
+  reading<RawForm>(BUILT_FORM, answer, (form) => ({
+    entries: [
+      {
+        kind: "persona",
+        persona: context.turn.speaker,
+        text: textOf(form.text, "text", FORM_LIMITS.textChars),
+        seen: seenIn(context.events),
+      },
+    ],
+  }));
 
 /** Reads one persona's turn in a thread. */
 export function readThreadForm(answer: string, context: ThreadContext): FormReading {

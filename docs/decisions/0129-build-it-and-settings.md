@@ -1,6 +1,6 @@
 # 0129. "Build it", the settings Didi can change, and pausing one project
 
-- **Status:** proposed on 2026-12-22 (D-597 to D-601). It settles how ADR 0125 items 5 and 7 are built. Merging the pull request that adds it accepts it. Nothing here is built.
+- **Status:** accepted on 2026-12-22 (D-597 to D-601). It settles how ADR 0125 items 5 and 7 are built. Slice 5a is built in the pull request after this one's.
 - **Date:** 2026-12-22
 - **Related:** D-117, D-164, D-230, D-254, D-266, D-274, D-307, D-333, D-501, D-574, D-578, D-580, D-592, D-593, [ADR 0104](./0104-state-store.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
