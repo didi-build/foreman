@@ -710,7 +710,11 @@ describe("a run's task (unit: flow layer, flows/lib/tasks.ts)", () => {
   );
 
   it("finds each provider the seeded routes name in the role's bot file, so none is refused here (migrations 0024 and 0026)", () => {
-    for (const [taskType, routing] of Object.entries(SEEDED_ROUTING_POLICY.taskTypes)) {
+    // The app's chat is not an agent's run: its key is the service's own (ADR 0128).
+    const ofRuns = Object.entries(SEEDED_ROUTING_POLICY.taskTypes).filter(
+      ([taskType]) => taskType !== "chat",
+    );
+    for (const [taskType, routing] of ofRuns) {
       const role = Object.entries(TEST_TASK_TYPES.roles).find(([, types]) =>
         types.allowed.includes(taskType),
       )?.[0] as AgentRole | undefined;

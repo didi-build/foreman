@@ -33,6 +33,7 @@ SECRETS=(
   "app-server-google-client-id            value   APP_SERVER_GOOGLE_CLIENT_ID app-server"
   "app-server-google-client-secret        value   APP_SERVER_GOOGLE_CLIENT_SECRET app-server"
   "app-server-google-account-id           value   APP_SERVER_GOOGLE_ACCOUNT_ID app-server"
+  "chat-proxy-model-key                   value   CHAT_MODEL_KEY              chat-proxy"
 )
 
 changed=()

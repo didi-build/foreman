@@ -31,7 +31,9 @@ import type {
   NetworkPolicyPeer,
   Resources,
 } from "../src/adapters/agent-runtime/kubernetes/objects.ts";
-import { appServerSettings } from "../src/app-server/settings.ts";
+import { chatKeyPath } from "../src/app-server/chat-model.ts";
+import { appServerSettings, MODEL_PROXY_ENV } from "../src/app-server/settings.ts";
+import { SEEDED_ROUTING_POLICY } from "../src/core/routing-testing.ts";
 import { readProxyConfig } from "../src/egress-proxy/config.ts";
 import { parseStateApiUpstream } from "../src/egress-proxy/state-api.ts";
 import {
@@ -41,6 +43,7 @@ import {
   PLATFORM_POOL,
   PLATFORM_SECRETS,
   DEFAULT_DATABASE_PORT,
+  CHAT_PROXY,
   GOOGLE_PROXY,
   RECEIVER,
   RUN_WATCHER,
@@ -91,6 +94,7 @@ const PLATFORM: PlatformSettings = {
     runWatcher: resources,
     appServer: resources,
     googleProxy: resources,
+    chatProxy: resources,
   },
   windmill: { host: "windmill.example.com", workspace: "rehearsal" },
   app: { host: "app.example.com" },
@@ -236,7 +240,7 @@ describe("platform namespace (unit: ADR 0106 section 1)", () => {
     }
   });
 
-  it("runs the state API, the receiver, the tunnel connector, the Windmill proxy, the run watcher, and the app's service with its proxy, each with a ClusterIP Service where called", () => {
+  it("runs the state API, the receiver, the tunnel connector, the Windmill proxy, the run watcher, and the app's service with its two proxies, each with a ClusterIP Service where called", () => {
     expect(deployments.map((d) => d.metadata.name)).toEqual([
       STATE_API.name,
       RECEIVER.name,
@@ -245,6 +249,7 @@ describe("platform namespace (unit: ADR 0106 section 1)", () => {
       RUN_WATCHER.name,
       APP_SERVER.name,
       GOOGLE_PROXY.name,
+      CHAT_PROXY.name,
     ]);
     const services = ofKind("Service");
     expect(
@@ -256,6 +261,7 @@ describe("platform namespace (unit: ADR 0106 section 1)", () => {
       [WINDMILL_PROXY.name, "ClusterIP", WINDMILL_PROXY.port],
       [APP_SERVER.name, "ClusterIP", APP_SERVER.port],
       [GOOGLE_PROXY.name, "ClusterIP", GOOGLE_PROXY.port],
+      [CHAT_PROXY.name, "ClusterIP", CHAT_PROXY.port],
     ]);
     for (const s of services) {
       const target =
@@ -1065,7 +1071,7 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
     for (const p of runPolicies) expect(egressPorts(p)).not.toContain("TCP/5432");
   });
 
-  it("only the tunnel connector and the two proxies may reach 443 on public addresses (D-284); the run watcher only the API server's address", () => {
+  it("only the tunnel connector and the three proxies may reach 443 on public addresses (D-284); the run watcher only the API server's address", () => {
     const toPublic443 = policies
       .filter((p) =>
         p.spec.egress.some(
@@ -1076,6 +1082,7 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
       )
       .map((p) => p.metadata.name);
     expect(toPublic443.sort()).toEqual([
+      CHAT_PROXY.name,
       CLOUDFLARED.name,
       GOOGLE_PROXY.name,
       WINDMILL_PROXY.name,
@@ -1083,6 +1090,7 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
     // Here the API server's port is 443 too, but the watcher's rule names one address only.
     expect(allows("TCP/443").sort()).toEqual(
       [
+        CHAT_PROXY.name,
         CLOUDFLARED.name,
         GOOGLE_PROXY.name,
         RUN_WATCHER.name,
@@ -1093,7 +1101,7 @@ describe("special egress ports belong to one kind of pod each (unit: D-195)", ()
   });
 });
 
-describe("the app's service and its proxy (unit: ADR 0126, D-580, D-581)", () => {
+describe("the app's service and its proxies (unit: ADR 0126, D-580, D-581, ADR 0128)", () => {
   const envOf = (name: string) =>
     deploymentOf(name).spec.template.spec.containers.flatMap((c) => c.env);
   const plainEnvOf = (name: string): Record<string, string> =>
@@ -1121,11 +1129,12 @@ describe("the app's service and its proxy (unit: ADR 0126, D-580, D-581)", () =>
       expect(ingressPorts(APP_SERVER.name, pod)).toEqual([]);
   });
 
-  it("reaches DNS, the database and its own proxy, and nothing else", () => {
+  it("reaches DNS, the database and its two proxies, and nothing else", () => {
     expect(egressOf(APP_SERVER.name)).toEqual([
       { ports: [53, 53], to: ["cluster-dns"] },
       { ports: [DEFAULT_DATABASE_PORT], to: ["public"] },
       { ports: [GOOGLE_PROXY.port], to: [GOOGLE_PROXY.name] },
+      { ports: [CHAT_PROXY.port], to: [CHAT_PROXY.name] },
     ]);
   });
 
@@ -1145,6 +1154,31 @@ describe("the app's service and its proxy (unit: ADR 0126, D-580, D-581)", () =>
     ]);
     expect(config.providers).toEqual([]);
     expect(config.credentials.size).toBe(0);
+  });
+
+  it("has a proxy of its own for the chat's model, which adds the key and tunnels nowhere", () => {
+    const callers = deployments
+      .map((d) => d.metadata.name)
+      .filter((name) => ingressPorts(CHAT_PROXY.name, platformPod(name)).length > 0);
+    expect(callers).toEqual([APP_SERVER.name]);
+    const keyEnv = secretEnvName(chatKeyPath("anthropic"));
+    const config = readProxyConfig({
+      ...plainEnvOf(CHAT_PROXY.name),
+      [keyEnv]: "test-only",
+    });
+    expect(config.allowedHosts.size).toBe(0);
+    expect(config.providers).toMatchObject([
+      { name: "anthropic", credential: "x-api-key" },
+    ]);
+    expect([...config.credentials.keys()]).toEqual(["anthropic"]);
+    expect(config.maxModelRequests).toBeGreaterThanOrEqual(1_000_000);
+    // The service itself never gets the key.
+    expect(envOf(APP_SERVER.name).map((e) => e.name)).not.toContain(keyEnv);
+    expect(plainEnvOf(APP_SERVER.name)[MODEL_PROXY_ENV]).toBe(serviceUrl(CHAT_PROXY));
+    // The routing settings a migrated store holds send the chat to this provider.
+    expect(
+      SEEDED_ROUTING_POLICY.taskTypes.chat.candidates.map((c) => c.provider),
+    ).toEqual([CHAT_PROXY.provider.name]);
   });
 
   it("starts with the manifest's environment, and lets nobody in before Didi's account id is stored", () => {

@@ -143,7 +143,7 @@ The settings file is `infra/kubernetes/settings/production.json`, in the reposit
 
 - `images.stateApi`, `images.receiver`, `images.egressProxy`, `images.runWatcher` and `images.appServer`: the references the Images workflow gives, pinned by digest. It runs on each push to main that changes `src/`, or by hand (Actions, Images, Run workflow), and its job summary and its artifact `foreman-images` (`settingsFile.platform.images`) give the five references in this file's shape. `images.egressProxy` is the egress proxy image the agent runs use, the same digest as `proxyImage` in `agent_run_settings`; it runs twice more here, as the shared Windmill proxy (D-284, D-328) and as the app service's proxy to Google (ADR 0126). `images.runWatcher` is the run watcher's image (D-330), built from `src/run-watcher/Dockerfile`. `images.appServer` is the app's service (ADR 0126).
   - The first time, set each of the eight packages the Images workflow pushed (`foreman-agent-opencode`, `foreman-agent-claude-api`, `foreman-repo-map`, `foreman-qa-fetch`, `foreman-egress-proxy`, `foreman-state-api`, `foreman-github-receiver`, `foreman-run-watcher`) to public in the organization's Packages page (each package's settings, Change visibility), as D-336 decided. Each image holds only code: the workflow passes no build argument or build secret. `foreman-qa-fetch`, the image of QA's fetch step, is new since the other seven were set (O-124): set it to public the same way after the first Images run that builds it. `foreman-eval`, the weekly test job's image (ADR 0117, D-432, O-155), is newer still: set it to public the same way after the first Images run that builds it. Nothing pins or starts it until the slice that starts its Job. `foreman-app-server`, the app's service (ADR 0126), is the newest: it was public from its first push (checked 2026-12-22 by reading its manifest with no login).
-- `resources`: the requests and limits of each platform pod. The file starts every pod at 100m CPU, 128 MiB of memory and 64 MiB of scratch space requested, with limits of 500m, 512 MiB and 256 MiB (O-105). `resources.windmillProxy` is like an agent run's proxy, and `resources.runWatcher` like the receiver's (it holds a few watches open and does little else). `resources.appServer` is like the receiver's and `resources.googleProxy` like the Windmill proxy's. Check them against the platform node's allocatable at the first apply.
+- `resources`: the requests and limits of each platform pod. The file starts every pod at 100m CPU, 128 MiB of memory and 64 MiB of scratch space requested, with limits of 500m, 512 MiB and 256 MiB (O-105). `resources.windmillProxy` is like an agent run's proxy, and `resources.runWatcher` like the receiver's (it holds a few watches open and does little else). `resources.appServer` is like the receiver's and `resources.googleProxy` and `resources.chatProxy` like the Windmill proxy's. Check them against the platform node's allocatable at the first apply.
 - `app.host`: the app's own host name (D-395), a plain name with no scheme. The app's service answers on it and sends the browser back to it after a sign-in. `app.androidCertificate`, once the Android app is signed: the SHA-256 fingerprint of its certificate, which is public, so that its passkeys are accepted.
 - `windmill.host`: the Windmill host the state API, the receiver and the run watcher start their flows on, a plain host name with no scheme (for Windmill Cloud, the host name of its app), and `windmill.workspace`: the workspace id. If the workspace does not exist yet, choose its id now and create it with that id in step 15. Both are plain settings, not secrets. The proxy allows this one host and nothing else; it has no model provider, no state API route and no credential.
 - `receiver`: the Developer and Designer Apps' logins and the runner App's slug, the names the Apps get in step 13.
@@ -887,12 +887,12 @@ Do the parts in this order. The names of Google's buttons come from search resul
 
 **Part 2. The database login**
 
-1. Approve the Database migrations run that adds `0046_app_server.sql`, `0047_app_insights.sql` and `0048_app_passkeys.sql` (step 9a). They make the role `factory_app`, what it reads, and the tables of sessions and passkeys.
+1. Approve the Database migrations run that adds `0046_app_server.sql`, `0047_app_insights.sql`, `0048_app_passkeys.sql`, `0049_app_chats.sql` and `0050_app_chat_route.sql` (step 9a). They make the role `factory_app`, what it reads, the tables of sessions, passkeys and conversations, and the chat's model.
 2. Create the login as step 10 does for the other two, with `create role foreman_app login in role factory_app;` and its own new password.
 
 **Part 3. Start the service**
 
-1. Approve the Platform apply that adds `app-server` and `google-proxy`. Until the next step, `app-server` waits for its Secrets.
+1. Approve the Platform apply that adds `app-server`, `google-proxy` and `chat-proxy`. Until the next step, `app-server` and `chat-proxy` wait for their Secrets.
 2. Put the first three values below into the `platform` environment, then run the cluster Secrets job (step 10). It restarts `app-server` and says when it is ready.
 
 **Part 4. Open the address**
@@ -911,6 +911,13 @@ Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Then sign in once: the serv
 | `APP_SERVER_GOOGLE_CLIENT_SECRET` | The client secret from part 1                                    |
 | `APP_SERVER_DATABASE_URL`         | Step 10's connection string, with `foreman_app` and its password |
 | `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 5)                  |
+| `CHAT_MODEL_KEY`                  | A new Anthropic API key for the chat only (part 6)               |
+
+**Part 6. The chat's model key (ADR 0128)**
+
+1. In Anthropic's console, make a workspace for the chat with a monthly spend limit, then a new API key in it. Both keys Foreman had were refused on 2026-12-07 (D-531), so check that the account has credit.
+2. Store the key as `CHAT_MODEL_KEY` in the `platform` environment and run the Secrets job. It starts `chat-proxy`.
+3. Say hello in the app's main chat. It answers within a few seconds. Until the key is there, the app keeps what you write and says that the chat's model cannot be reached; `Try again` sends it once the key works.
 
 ## Verification
 
