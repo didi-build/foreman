@@ -125,20 +125,20 @@ describe("agent image Dockerfiles (unit: job image conventions, ADR 0106 section
     const cli = JSON.parse(
       readFileSync(join(ROOT, "opencode", "cli", "package.json"), "utf8"),
     ) as { dependencies: Record<string, string> };
-    expect(cli.dependencies).toEqual({ "opencode-ai": "1.19.5" });
+    expect(cli.dependencies).toEqual({ "opencode-ai": "1.19.6" });
     const lock = JSON.parse(
       readFileSync(join(ROOT, "opencode", "cli", "package-lock.json"), "utf8"),
     ) as { packages: Record<string, { version?: string; integrity?: string }> };
     // The integrities docs/spikes/opencode-runtime.md recorded.
     expect(lock.packages["node_modules/opencode-ai"]).toMatchObject({
-      version: "1.19.5",
+      version: "1.19.6",
       integrity:
-        "sha512-tEqMvQahfhdDj8vceYpXtoIrvjPXm5XRfetWnPN5YISueU7adNx9JcUA3zZ+2GKuDVgDpGdQe1ZLtCZDjqodvA==",
+        "sha512-x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==",
     });
     expect(lock.packages["node_modules/opencode-linux-x64"]).toMatchObject({
-      version: "1.19.5",
+      version: "1.19.6",
       integrity:
-        "sha512-i1qh7VooLGML9xX6ud93y0JA8j/1aPeDYRKjsmYXrJX1TjIWHgBBMkEbEJPZthpWbsJg//XfBgR6Kb7+NPaJiQ==",
+        "sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==",
     });
     const root = JSON.parse(readFileSync("package.json", "utf8")) as {
       dependencies: Record<string, string>;
@@ -150,7 +150,7 @@ describe("agent image Dockerfiles (unit: job image conventions, ADR 0106 section
     // No install script runs, and the build fails unless the binary is the one the spike checked.
     expect(text).toContain("npm ci --prefix /opt/opencode --omit=dev --ignore-scripts");
     expect(text).toContain(
-      'echo "7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c  /opt/opencode/node_modules/opencode-linux-x64/bin/opencode" | sha256sum -c -',
+      'echo "aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173  /opt/opencode/node_modules/opencode-linux-x64/bin/opencode" | sha256sum -c -',
     );
     expect(text).toContain("ENV FOREMAN_OPENCODE_CLI=/opt/opencode/bin/opencode");
     // A read-only config home that already holds the file OpenCode would otherwise write.

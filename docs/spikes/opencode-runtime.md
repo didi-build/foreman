@@ -293,13 +293,35 @@ This is not a new kind of power: the Developer may already run package scripts t
 
 Checked on 2026-12-09 with the pinned 1.19.5 binary against a local fake provider on the OpenAI-compatible and Anthropic routes, as in the method above. Every JSON event carries the run's `sessionID` (`ses_` and letters and digits). A second `opencode run --session <id>` continues that session: its one request carries the whole earlier conversation (the first prompt, the tool calls and their results) and then the new prompt, its events carry the same `sessionID`, and it makes no title request; `--title` is used only when a session is created, so the continued call leaves it out. With `permission` `{"*": "deny"}` the request carries no tools and no `tool_choice`; the old `tools` map with every tool off still sent all six. `agent.build.steps` counts again from 1 in each call, and on the step that reaches it OpenCode adds its own closing text ("CRITICAL - MAXIMUM STEPS REACHED ...", which asks for its own summary format) as the last assistant message, with the tools still sent. So the report turn's config allows 2 steps and the wrapper stops it after one; with 1, that text would follow our prompt. Not checked: whether Anthropic's real API takes a request whose history holds tool calls while it sends no tools. OpenCode adds a dummy tool for that case for GitHub Copilot only. If the API refuses it, the report turn ends in an error and the run keeps its main result, as the wrapper does for any failed report turn.
 
+## The checks on 1.19.6 (2026-12-23)
+
+The pin moved to `opencode-ai@1.19.6` after the checks were rerun. Both binaries ran the same script side by side, with the image's own config, command, event reader and process code, against local fakes as under Method. **Every recorded result was the same on both versions**, so the findings above hold for 1.19.6.
+
+| Item                           | Value                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| npm package                    | `opencode-ai@1.19.6`, published 2026-11-17                                                        |
+| `opencode-ai` integrity        | `sha512-x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==` |
+| `opencode-linux-x64` integrity | `sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==` |
+| Binary sha256                  | `aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173` (215,845,040 bytes)            |
+
+- **1, result:** the write task ends with exit 0 on both APIs, with the same event fields. A 429 is tried 6 times and a 402 once, both with exit 1 and the same error fields. A 413 makes 2 requests, then exit 1.
+- **2, cap:** a model that never stops was stopped at 0.048 USD of a 0.05 USD cap, after 11 requests (Anthropic) and 10 (OpenAI-compatible), with none in flight. OpenCode's own cost figures matched the wrapper's.
+- **3, tools:** the same six tools are offered, and seven commands from the table gave the same answers as before.
+- **4, MCP:** the remote server's tool is listed and called with the placeholder header, and the image's own `foreman` server's listed tools are offered.
+- **5, caching:** the same cache marks, and an unchanged prefix from request to request.
+- **6, network:** no connection outside the machine and no open port. Only the 6a run, whose repository has a `.opencode` folder, asked the proxy for the npm registry, on both versions. The placeholder key is sent, never another one.
+- **6a, repository code:** still true. A `.opencode/plugin` file still runs at start, so the wrapper's refusal stays needed.
+- **6b, report turn:** the continued session keeps its id and history, sends no tools, and does not get OpenCode's last-step text.
+
+Not rerun: the pod check (read-only root, uid 1000) and a repository `opencode.json` that lists plugins. As before, no real provider was called.
+
 ## What the image needs
 
 An `opencode` image beside `claude-code`, following the same rules (ADR 0106 section 4, ADR 0111).
 
 **Dockerfile.**
 
-- The binary from `opencode-linux-x64@1.19.5` at an exact version through its own lockfile, installed with `npm ci --ignore-scripts` (the postinstall only copies the binary, so it is not needed), called by its path, for example `/opt/opencode/node_modules/opencode-linux-x64/bin/opencode`. Node's slim base image is glibc, so the non-musl package. Dependabot keeps it current, and each new version reruns these checks.
+- The binary from `opencode-linux-x64` at an exact version (1.19.6 today) through its own lockfile, installed with `npm ci --ignore-scripts` (the postinstall only copies the binary, so it is not needed), called by its path, for example `/opt/opencode/node_modules/opencode-linux-x64/bin/opencode`. Node's slim base image is glibc, so the non-musl package. Dependabot keeps it current, and each new version reruns these checks.
 - `/opt/opencode/xdg-config/opencode/.gitignore` in the image, read-only (check 6).
 - git, as today. The binary adds about 214 MB to the image.
 
