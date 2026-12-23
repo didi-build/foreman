@@ -13,12 +13,12 @@ FROM node:22.24.0-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d2
 ENV NODE_ENV=production
 
 # Chromium's headless shell for QA's browser (ADR 0119 slice 5b), at the revision playwright-core's
-# browsers.json names for the exact version package.json pins: revision 1255, Chrome for Testing
-# 159.0.8154.6 (test/agent-image-dockerfiles.test.ts holds the two together). Installed as root,
+# browsers.json names for the exact version package.json pins: revision 1259, Chrome for Testing
+# 160.0.8195.19 (test/agent-image-dockerfiles.test.ts holds the two together). Installed as root,
 # read-only, where playwright-core looks for it (PLAYWRIGHT_BROWSERS_PATH). The archive comes from
 # Chrome for Testing's own bucket, the build Playwright's CDN mirrors under
-# builds/cft/159.0.8154.6/linux64/; the build fails unless it is the file whose SHA-256 was taken
-# on 2026-11-24 (its size, 131,851,262 bytes, and MD5 matched the bucket's own record). Playwright's
+# builds/cft/160.0.8195.19/linux64/; the build fails unless it is the file whose SHA-256 was taken
+# on 2026-12-23 (its size, 137,509,322 bytes, and MD5 matched the bucket's own record). Playwright's
 # CDN was not reachable from the build sandbox, so the two hosts' bytes were not compared.
 # The system libraries are the ones the headless shell links (`readelf -d`), by the names
 # Playwright's own Debian 12 list gives them, plus one font family and fontconfig; curl and unzip
@@ -33,11 +33,11 @@ RUN apt-get update \
     libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
   && curl --fail --silent --show-error --location --proto "=https" --tlsv1.2 \
     --output /tmp/chrome-headless-shell-linux64.zip \
-    https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip \
-  && echo "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458  /tmp/chrome-headless-shell-linux64.zip" | sha256sum -c - \
-  && mkdir -p /opt/ms-playwright/chromium_headless_shell-1255 \
-  && unzip -q /tmp/chrome-headless-shell-linux64.zip -d /opt/ms-playwright/chromium_headless_shell-1255 \
-  && touch /opt/ms-playwright/chromium_headless_shell-1255/INSTALLATION_COMPLETE \
+    https://storage.googleapis.com/chrome-for-testing-public/160.0.8195.19/linux64/chrome-headless-shell-linux64.zip \
+  && echo "0809928b7d89fff5fbb0f135afd93b950be8d4260631eda83f9ab7bda23e5e2b  /tmp/chrome-headless-shell-linux64.zip" | sha256sum -c - \
+  && mkdir -p /opt/ms-playwright/chromium_headless_shell-1259 \
+  && unzip -q /tmp/chrome-headless-shell-linux64.zip -d /opt/ms-playwright/chromium_headless_shell-1259 \
+  && touch /opt/ms-playwright/chromium_headless_shell-1259/INSTALLATION_COMPLETE \
   && rm /tmp/chrome-headless-shell-linux64.zip \
   && chmod -R a-w /opt/ms-playwright \
   && apt-get purge -y --auto-remove curl unzip \
