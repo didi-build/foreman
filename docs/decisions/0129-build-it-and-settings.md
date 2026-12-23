@@ -2,7 +2,7 @@
 
 - **Status:** accepted on 2026-12-22 (D-597 to D-601). It settles how ADR 0125 items 5 and 7 are built. Slice 5a is built in pull request 398, and slice 7a in the one after it, which also corrects item 6.
 - **Date:** 2026-12-22
-- **Related:** D-117, D-164, D-230, D-254, D-266, D-274, D-307, D-333, D-501, D-574, D-578, D-580, D-592, D-593, [ADR 0104](./0104-state-store.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
+- **Related:** D-117, D-164, D-230, D-254, D-266, D-274, D-307, D-333, D-501, D-574, D-578, D-580, D-592, D-593, [ADR 0104](./0104-state-store-schema.md), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
 ## Summary for Didi
 
