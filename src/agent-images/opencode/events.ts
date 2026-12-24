@@ -2,8 +2,8 @@
 // check 1). Each has `type`, `timestamp`, `sessionID` and a `part` or an `error`. The wrapper
 // keeps a running tally: one turn per `step_finish` (one per model request), the tokens and the
 // cost summed over the steps, the final message and the last error. There is no final summary
-// event, so the result is built from this tally. Checked against OpenCode 1.19.5, the version the
-// image pins. Pure: no clock and no I/O.
+// event, so the result is built from this tally. Checked against OpenCode 1.19.5 and
+// 1.19.6, the version the image pins. Pure: no clock and no I/O.
 //
 // The final message (O-148). OpenCode makes each model request its own assistant message
 // (`session/prompt.ts`) and prints one `text` event per text part once the part has ended

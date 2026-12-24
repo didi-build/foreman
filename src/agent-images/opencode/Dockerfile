@@ -22,7 +22,7 @@ RUN apt-get update \
 # and reruns the spike's checks.
 COPY src/agent-images/opencode/cli/package.json src/agent-images/opencode/cli/package-lock.json /opt/opencode/
 RUN npm ci --prefix /opt/opencode --omit=dev --ignore-scripts \
-  && echo "7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c  /opt/opencode/node_modules/opencode-linux-x64/bin/opencode" | sha256sum -c - \
+  && echo "aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173  /opt/opencode/node_modules/opencode-linux-x64/bin/opencode" | sha256sum -c - \
   && install -D -m 0555 /opt/opencode/node_modules/opencode-linux-x64/bin/opencode /opt/opencode/bin/opencode \
   && rm -rf /opt/opencode/node_modules \
   && npm cache clean --force
