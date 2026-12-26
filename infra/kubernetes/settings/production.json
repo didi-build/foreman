@@ -1,11 +1,11 @@
 {
   "platform": {
     "images": {
-      "stateApi": "ghcr.io/didi-build/foreman-state-api@sha256:f35ec09d7b4512ac89565922ce226927dd59d585a0d74655649b22f96dd8a96c",
-      "receiver": "ghcr.io/didi-build/foreman-github-receiver@sha256:10718ee1d4f635dce0c06b3f1bf770d917e5248b4d6048eab38c9121ed8162eb",
-      "egressProxy": "ghcr.io/didi-build/foreman-egress-proxy@sha256:f50b1cb2f6f1ade02e3c4dd990b4437fdd55a4f39150da277be2637541407fee",
-      "runWatcher": "ghcr.io/didi-build/foreman-run-watcher@sha256:e0109dcdb40e3f254d35126a1c4c75946f9247339177c7e0533986857c9997da",
-      "appServer": "ghcr.io/didi-build/foreman-app-server@sha256:2074a9fe2ed61091533d7004523329192bce0b21a0d4d063a78ff8623e8e942b"
+      "stateApi": "ghcr.io/didi-build/foreman-state-api@sha256:f04e619d158d8801ac7217652709649e43f4378d5e45b92651c4df69ea172ba5",
+      "receiver": "ghcr.io/didi-build/foreman-github-receiver@sha256:1c426dd4cac13949d5cb4394c717527b920c24a1fa29c8e7a3c66086c58cfd99",
+      "egressProxy": "ghcr.io/didi-build/foreman-egress-proxy@sha256:61c31d89e02e28572eb776715389a38b1227825b0cb246fbca7e1ef430df8507",
+      "runWatcher": "ghcr.io/didi-build/foreman-run-watcher@sha256:6a5992802a25118ddeefc837145201a06303671efe0e98b33c6d8f3ac34ab06a",
+      "appServer": "ghcr.io/didi-build/foreman-app-server@sha256:3ee7b2d95871eca37d0e540945e388e4d3357a316c4354f8dcd47d9350be730c"
     },
     "serviceUser": 1000,
     "resources": {
