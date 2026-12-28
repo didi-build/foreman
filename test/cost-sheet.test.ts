@@ -13,7 +13,7 @@ const perMonth = (item: string): number =>
   Number(new RegExp(`^\\| ${item} +\\| (\\d+) `, "m").exec(sheet)?.[1]);
 
 it("sends the fixed amounts of the cost sheet", () => {
-  const { bills } = appUsage({ models: [], deepInfraDays: [] }, "2026-12-28");
+  const { bills } = appUsage({ counted: [], deepInfraDays: [] }, "2026-12-28");
   expect(bills.map(({ id, usdPerMonth }) => [id, usdPerMonth])).toEqual([
     [
       "digitalocean",
