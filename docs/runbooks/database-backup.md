@@ -17,7 +17,7 @@ Not in the backup: the passwords of the login users (a restore sets new ones, be
 
 ## Set it up once (Didi)
 
-1. **Make the key pair.** In a terminal: `winget install --id FiloSottile.age`, open a new terminal, then `age-keygen`. Save the whole output in Bitwarden as "Foreman backup key". Only the line that starts with `# public key: age1` may be shared: it goes into `.github/db-backup/recipients.txt` through a pull request. Close the terminal.
+1. **Make the key pair.** In a terminal: `winget install --id FiloSottile.age`, open a new terminal, then `age-keygen`. Save the whole output in Bitwarden as "Foreman backup key". Only the line that starts with `# public key: age1` may be shared (it is about 2,000 characters long): it goes into `.github/db-backup/recipients.txt` through a pull request. Close the terminal.
 2. **Make the bucket.** In Cloudflare, R2 object storage, Create bucket: name `foreman-backups`, location hint Eastern North America, Standard storage, no public access.
 3. **Set its two rules**, in the bucket's Settings. Object lifecycle rules, Add rule: delete objects 30 days after they are uploaded, for the whole bucket. Bucket lock rules, Add rule: keep objects for 14 days, for the whole bucket.
 4. **Make its key.** R2 object storage, Overview, Manage next to API Tokens, Create Account API token: name `foreman-backups`, permission Object Read & Write, only the bucket `foreman-backups`.

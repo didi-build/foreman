@@ -84,5 +84,9 @@ it("encrypts to age public keys only: no private key is in the repository", () =
   const lines = readFileSync(".github/db-backup/recipients.txt", "utf8")
     .split("\n")
     .filter((line) => line !== "" && !line.startsWith("#"));
-  for (const line of lines) expect(line).toMatch(/^age1[02-9ac-hj-np-z]{58}$/);
+  expect(lines.length).toBeGreaterThan(0);
+  // age's two kinds of public key: the older one, and the longer one that also stands up to a
+  // quantum computer.
+  for (const line of lines)
+    expect(line).toMatch(/^age1([02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1000,})$/);
 });
