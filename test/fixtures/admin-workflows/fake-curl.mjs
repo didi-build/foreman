@@ -27,10 +27,10 @@
 // their handlers do in the same version (`windmill-api-scripts/src/scripts.rs`,
 // `windmill-api-schedule/src/lib.rs`). The scripts are `<FAKE_CURL_LOG>.scripts` (path to its
 // versions, newest last) and the schedules `<FAKE_CURL_LOG>.schedules` (path to the schedule).
-// `POST .../scripts/create_snapshot` takes a multipart body (`--form`): the part `script` (the
-// script's JSON) must come first and a part `file` (the bundle) must follow, or it answers 400.
+// `POST .../scripts/create` takes the script's JSON, which must hold its content, or it answers
+// 400.
 // A path with no script gets its first version; a path with one needs `auto_parent` (or it answers
-// 400, a path conflict), and with `?skip_if_noop=true` a script whose content, codebase, summary,
+// 400, a path conflict), and with `?skip_if_noop=true` a script whose content, lock, summary,
 // description, language, job token scopes and schema equal its newest version's adds none. Either way it
 // answers 201. `GET .../schedules/exists/<path>` answers `true` or `false`; `POST
 // .../schedules/create` adds the schedule (200), or answers 400 when the path exists; `POST
@@ -38,13 +38,11 @@
 // description (200), never its script or whether it is enabled, or answers 500 when the path does
 // not exist (the handler's `fetch_one` fails). Each call's `--form` parts are logged too: the
 // script part's text, and the file part's sha256 and size.
-import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const headers = [];
 const files = [];
-const form = [];
 let body = "";
 let output;
 let writeOut = "";
@@ -63,24 +61,9 @@ for (let i = 0; i < args.length; i++) {
     }
   } else if (arg === "--data-binary") {
     const value = next();
-    body = value === "@-" ? readFileSync(0, "utf8") : value;
-    method = method === "GET" ? "POST" : method;
-  } else if (arg === "--form" || arg === "-F") {
-    // name=<file (the file's text as the part) or name=@file (the file itself), then ;type=...
-    const [, name, kind, file, type] =
-      /^([^=]+)=([<@])([^;]*)(?:;type=(.*))?$/.exec(next()) ?? [];
-    const bytes = readFileSync(file);
-    form.push(
-      kind === "<"
-        ? { name, kind, type, text: bytes.toString("utf8") }
-        : {
-            name,
-            kind,
-            type,
-            sha256: createHash("sha256").update(bytes).digest("hex"),
-            size: bytes.length,
-          },
-    );
+    body = value.startsWith("@")
+      ? readFileSync(value === "@-" ? 0 : value.slice(1), "utf8")
+      : value;
     method = method === "GET" ? "POST" : method;
   } else if (arg === "--request" || arg === "-X") {
     method = next();
@@ -102,7 +85,7 @@ const count = existsSync(counter) ? Number(readFileSync(counter, "utf8")) : 0;
 writeFileSync(counter, String(count + 1));
 appendFileSync(
   process.env.FAKE_CURL_LOG,
-  `${JSON.stringify({ args, headerFiles: files, headers, method, url, body, stdin, form })}\n`,
+  `${JSON.stringify({ args, headerFiles: files, headers, method, url, body, stdin })}\n`,
 );
 
 if (process.env.FAKE_CURL_EXIT) {
@@ -157,33 +140,33 @@ const scheduleStore = `${process.env.FAKE_CURL_LOG}.schedules`;
 const schedules = existsSync(scheduleStore)
   ? JSON.parse(readFileSync(scheduleStore, "utf8"))
   : {};
-const snapshot =
-  /\/api\/w\/[^/]+\/scripts\/create_snapshot(\?skip_if_noop=true)?$/.exec(url ?? "");
+const create = /\/api\/w\/[^/]+\/scripts\/create(\?skip_if_noop=true)?$/.exec(
+  url ?? "",
+);
 const schedule = /\/api\/w\/[^/]+\/schedules\/(exists\/|create$|update\/)(.*)$/.exec(
   url ?? "",
 );
 const COMPARED = [
   "content",
-  "codebase",
+  "lock",
   "summary",
   "description",
   "language",
   "job_token_scopes",
   "schema",
 ];
-if (snapshot && method === "POST") {
-  const script = form[0]?.name === "script" ? JSON.parse(form[0].text) : undefined;
-  const file = form.find((part) => part.name === "file");
-  const versions = script ? (scripts[script.path] ?? []) : [];
+if (create && method === "POST") {
+  const script = JSON.parse(body);
+  const versions = scripts[script.path] ?? [];
   const head = versions.at(-1);
-  if (script === undefined || file === undefined) {
+  if (typeof script.content !== "string") {
     status = "400";
   } else if (head && script.auto_parent !== true) {
     status = "400";
   } else {
     status = "201";
     const noop =
-      snapshot[1] !== undefined &&
+      create[1] !== undefined &&
       head !== undefined &&
       COMPARED.every(
         (key) => JSON.stringify(script[key]) === JSON.stringify(head[key]),
@@ -193,7 +176,7 @@ if (snapshot && method === "POST") {
       change = () => {
         scripts[script.path] = [
           ...versions,
-          { ...script, hash: 1000 + versions.length, bundle: file.sha256 },
+          { ...script, hash: 1000 + versions.length },
         ];
         writeFileSync(scriptStore, JSON.stringify(scripts));
       };
