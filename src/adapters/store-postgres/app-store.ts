@@ -21,6 +21,7 @@ import {
   type AppRunRow,
   type AppScanRow,
 } from "../../core/app-insights.ts";
+import { firstUsageDay, type AppModelUse } from "../../core/app-usage.ts";
 import {
   APP_SETTING_KEYS,
   isEscalated,
@@ -125,6 +126,33 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
        from factory.daily_checks order by made_at desc limit $1`,
       [MAX_REPORTS],
     ),
+    usage: {
+      models: await rows<AppModelUse>(
+        `select to_char(at at time zone $1, 'YYYY-MM-DD') as day, model,
+                coalesce(sum(usd), 0)::float8 as usd,
+                coalesce(sum(requests), 0)::float8 as requests,
+                sum(uncached + cached + written)::float8 as "inputTokens",
+                sum(cached)::float8 as "cachedTokens", sum(output)::float8 as "outputTokens"
+         from (
+           select at, model, usd, requests,
+                  coalesce((tokens ->> 'uncachedInput')::numeric, 0) as uncached,
+                  coalesce((tokens ->> 'cachedInput')::numeric, 0) as cached,
+                  coalesce((tokens ->> 'cacheWriteInput')::numeric, 0) as written,
+                  coalesce((tokens ->> 'output')::numeric, 0) as output
+           from (
+             select ended_at as at, model, cost_usd as usd, turns as requests, tokens
+             from factory.runs where ended_at is not null
+             union all
+             select at, model, cost_usd, requests, tokens from factory.chat_calls
+             union all
+             select recorded_at, model, cost_usd, turns, tokens from factory.model_eval_results
+           ) calls
+           where at >= ($2::date)::timestamp at time zone $1
+         ) used
+         group by 1, 2 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2`,
+        [TIME_ZONE, firstUsageDay(torontoDay(now))],
+      ),
+    },
     latest: {
       runs: await rows<AppRunRow>(
         `select r.id, r.bot, r.model, r.started_at as "startedAt", r.ended_at as "endedAt",

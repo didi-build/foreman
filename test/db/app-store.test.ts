@@ -455,6 +455,79 @@ describe.skipIf(!adminUrl)(
       expect(JSON.stringify(latest)).not.toContain("not for the app");
     });
 
+    it("adds up each model's use from the runs, the chat and the weekly model test", async () => {
+      const tokens = JSON.stringify({ uncachedInput: 10, cachedInput: 90, output: 5 });
+      const model = "maker/model-used";
+      const ended = { ended_at: "2026-12-20T12:05:00Z", outcome: "success" };
+      const usedRun = { ...ended, model, cost_usd: 0.5, turns: 3, tokens };
+      await agentRun("qa", "2026-12-20T12:00:00Z", usedRun);
+      // This one ended with no cost, turns or tokens recorded.
+      await agentRun("qa", "2026-12-20T12:00:00Z", { ...ended, model: "maker/none" });
+      const chatId = randomUUID();
+      await insert("chats", {
+        id: chatId,
+        project_id: ids.project,
+        title: "A thread",
+        created_at: AT,
+      });
+      await insert("chat_calls", {
+        id: randomUUID(),
+        chat_id: chatId,
+        persona: "product",
+        provider: "deepinfra",
+        model,
+        tier: "standard",
+        requests: 1,
+        tokens,
+        cost_usd: 0.125,
+        at: "2026-12-20T12:00:00Z",
+      });
+      const job = randomUUID();
+      await insert("model_eval_jobs", {
+        id: job,
+        week_start: "2026-12-20",
+        started_at: "2026-12-20T07:00:00Z",
+        deadline_at: "2026-12-21T12:00:00Z",
+        baseline: false,
+        cap_usd: 10,
+        spent_before_usd: 0,
+        plan: JSON.stringify([{ model }]),
+        recorded_by: "runner:weekly-model-test",
+      });
+      await insert("model_eval_results", {
+        id: randomUUID(),
+        job_id: job,
+        seq: 1,
+        case_id: "qa-a-case",
+        case_version: 1,
+        role: "qa",
+        model,
+        provider: "deepinfra",
+        tier: "flex",
+        baseline: false,
+        outcome: "unusable",
+        reason: "no_answer",
+        turns: 2,
+        tokens,
+        cost_usd: 0.25,
+        minutes: 1,
+        recorded_by: "runner:weekly-model-test",
+        recorded_at: "2026-12-20T12:00:00Z",
+      });
+      const { usage } = (await store.readRecords(AT)).insights;
+      expect(usage.models.filter((use) => use.model !== "maker/model-1")).toEqual([
+        {
+          day: "2026-12-20",
+          model,
+          usd: 0.875,
+          requests: 6,
+          inputTokens: 300,
+          cachedTokens: 270,
+          outputTokens: 15,
+        },
+      ]);
+    });
+
     describe("the settings Didi changes (migration 0052, D-601)", () => {
       const pause = (projectId: string, paused: boolean) =>
         store.changeSetting({ key: "paused_projects", value: { projectId, paused } });
@@ -532,6 +605,7 @@ describe.skipIf(!adminUrl)(
       ["read evidence", "select id from factory.evidence"],
       ["read what a scan found", "select summary from factory.scans"],
       ["read why an item moved", "select reason from factory.transitions"],
+      ["read the model test's cases", "select case_id from factory.model_eval_results"],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
       [
         "add a daily report",

@@ -4,9 +4,11 @@
 // - Costs: what the runs that ended cost, by Toronto day, project and persona, for the last seven
 //   days. A run with no recorded cost adds nothing.
 // - Daily reports: the newest saved daily check of each day.
+// - The use of the models: ./app-usage.ts.
 // - The log: the latest runs, moves, GitHub deliveries and scans, in one list. It names ids,
 //   titles, models, counts and outcomes. It never carries a run's own text, a move's reason or a
 //   delivery's content.
+import { appUsage, type AppUsage } from "./app-usage.ts";
 import type { PersonaId } from "./personas.ts";
 import type { DailyReportRecord, Run } from "./store.ts";
 
@@ -65,6 +67,7 @@ export interface AppScanRow {
 export interface AppInsightRecords {
   costs: AppCostRow[];
   reports: AppReportRow[];
+  usage: AppUsage;
   latest: {
     runs: AppRunRow[];
     moves: AppMoveRow[];
@@ -103,6 +106,7 @@ export interface AppInsights {
   costs: AppCost[];
   /** Newest first. */
   reports: AppDailyReport[];
+  usage: AppUsage;
   /** Newest first. */
   log: AppLogEvent[];
 }
@@ -304,6 +308,7 @@ export function appInsights(records: AppInsightRecords, now: Date): AppInsights 
   return {
     costs: costsOf(records.costs, torontoDay(now)),
     reports: reportsOf(records.reports),
+    usage: appUsage(records.usage, torontoDay(now)),
     log: [
       ...runs.map(runEvent),
       ...moves.map(moveEvent),
