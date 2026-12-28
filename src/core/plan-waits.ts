@@ -3,7 +3,7 @@
 // a piece of work is done, still open or over is decided here only, for the runner and the app alike.
 import type { AppWork } from "./app-workspace.ts";
 import type { ChatRecord } from "./app-chats.ts";
-import type { Node, Store } from "./store.ts";
+import type { Closure, Node, Store } from "./store.ts";
 
 /** `ended`: it is over and was not finished, so waiting for it alone would never end. */
 export type WorkOutcome = "open" | "done" | "ended";
@@ -21,6 +21,34 @@ export function workOutcome(
   return kept.length > 0 && kept.every(({ state }) => state === "done")
     ? "done"
     : "open";
+}
+
+/** What Didi closed and archived in the app (ADR 0134). */
+export interface Marks {
+  ofWork(workId: string): Closure | undefined;
+  ofProject(projectId: string): Closure | undefined;
+}
+
+export function marksOf(closures: readonly Closure[]): Marks {
+  return {
+    ofWork: (id) => closures.find(({ workId }) => workId === id),
+    ofProject: (id) => closures.find(({ projectId }) => projectId === id),
+  };
+}
+
+/**
+ * The outcome with Didi's marks. A closed plan is as Didi said. Work in an archived project goes no
+ * further, so a plan that waits for it asks Didi. Taking the mark back undoes either.
+ */
+export function withMarks(
+  outcome: WorkOutcome,
+  work: { id: string; projectId: string },
+  marks: Marks,
+): WorkOutcome {
+  const closed = marks.ofWork(work.id);
+  if (closed !== undefined) return closed.mark === "already_done" ? "done" : "ended";
+  const isArchived = marks.ofProject(work.projectId) !== undefined;
+  return isArchived && outcome === "open" ? "ended" : outcome;
 }
 
 /** One outcome for several pieces of work: done once all are, and ended as soon as one is. */
@@ -50,9 +78,15 @@ async function itemsOf(store: Store, root: Node): Promise<Node[]> {
 }
 
 /** How a piece of work stands in the store. A thread with no idea yet is open. */
-async function outcomeOf(store: Store, workId: string): Promise<WorkOutcome> {
+async function outcomeOf(
+  store: Store,
+  workId: string,
+  marks: Marks,
+): Promise<WorkOutcome> {
   const root = await store.getNode(workId);
-  return root === null ? "open" : workOutcome(root, await itemsOf(store, root));
+  return root === null
+    ? withMarks("open", { id: workId, projectId: "" }, marks)
+    : withMarks(workOutcome(root, await itemsOf(store, root)), root, marks);
 }
 
 /** Whether a tapped build still has to wait, unless Didi started it anyway. */
@@ -62,7 +96,9 @@ export async function mustWait(
 ): Promise<boolean> {
   if (build?.startedAnyway) return false;
   const waitsOn = plan.draft?.waitsOn ?? [];
-  const outcomes = await Promise.all(waitsOn.map((id) => outcomeOf(store, id)));
+  if (waitsOn.length === 0) return false;
+  const marks = marksOf(await store.listClosures());
+  const outcomes = await Promise.all(waitsOn.map((id) => outcomeOf(store, id, marks)));
   return outcomeOfAll(outcomes) !== "done";
 }
 
@@ -70,7 +106,7 @@ export async function mustWait(
 const isRequestOnly = ({ id, needs }: AppWork): boolean =>
   needs.some((need) => need.kind === "request" && need.id === id);
 
-/** The work a thread's plan may wait for: any but itself and what waits for it, however far. */
+/** The work a thread's plan may wait for: any still open or done, but not what waits for it. */
 export function canWaitFor(works: readonly AppWork[], threadId: string): AppWork[] {
   const waiting = new Set([threadId]);
   for (let before = 0; before < waiting.size;) {
@@ -78,5 +114,7 @@ export function canWaitFor(works: readonly AppWork[], threadId: string): AppWork
     for (const { id, waitsOn } of works)
       if (waitsOn.some(({ workId }) => waiting.has(workId))) waiting.add(id);
   }
-  return works.filter((work) => !waiting.has(work.id) && !isRequestOnly(work));
+  return works.filter(
+    (work) => !waiting.has(work.id) && work.closed === null && !isRequestOnly(work),
+  );
 }

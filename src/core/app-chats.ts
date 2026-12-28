@@ -156,6 +156,8 @@ export function threadWork(chat: ChatRecord & { projectId: string }): AppWork {
     chatCostUsd: costUsd,
     // What it waits for is known only next to the other work (./app-workspace.ts).
     waitsOn: [],
+    closed: null,
+    canClose: true,
   };
 }
 

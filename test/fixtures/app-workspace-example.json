@@ -7,7 +7,8 @@
       "hosting": "Cloudflare",
       "hasFileStorage": true,
       "packageRegistries": [],
-      "paused": false
+      "paused": false,
+      "archivedAt": null
     },
     {
       "id": "p2",
@@ -15,7 +16,8 @@
       "hosting": "Cloudflare",
       "hasFileStorage": false,
       "packageRegistries": [],
-      "paused": false
+      "paused": false,
+      "archivedAt": null
     }
   ],
   "works": [
@@ -55,7 +57,9 @@
           "title": "Search in the notes",
           "ended": false
         }
-      ]
+      ],
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "r2",
@@ -108,7 +112,9 @@
       "settled": [],
       "plan": null,
       "chatCostUsd": null,
-      "waitsOn": []
+      "waitsOn": [],
+      "closed": null,
+      "canClose": false
     },
     {
       "id": "summary",
@@ -222,7 +228,9 @@
       "settled": [],
       "plan": null,
       "chatCostUsd": null,
-      "waitsOn": []
+      "waitsOn": [],
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "search",
@@ -256,7 +264,9 @@
       "settled": [],
       "plan": null,
       "chatCostUsd": null,
-      "waitsOn": []
+      "waitsOn": [],
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "login",
@@ -290,7 +300,9 @@
       "settled": [],
       "plan": null,
       "chatCostUsd": null,
-      "waitsOn": []
+      "waitsOn": [],
+      "closed": null,
+      "canClose": false
     },
     {
       "id": "export",
@@ -304,7 +316,9 @@
       "settled": [],
       "plan": null,
       "chatCostUsd": null,
-      "waitsOn": []
+      "waitsOn": [],
+      "closed": null,
+      "canClose": true
     }
   ],
   "conversations": {

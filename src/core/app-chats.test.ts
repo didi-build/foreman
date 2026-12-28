@@ -172,8 +172,14 @@ describe("what a chat's model reads", () => {
         settled: [{ persona: "product", text: "Only on the web" }],
       })) as AppWork[],
       elsewhere: [
-        { id: "w8", title: "Send it", stage: "building", projectName: "Clock" },
-        { id: "w9", title: "Old", stage: "done", projectName: "Clock" },
+        {
+          id: "w8",
+          title: "Send it",
+          stage: "building",
+          closed: null,
+          projectName: "Clock",
+        },
+        { id: "w9", title: "Old", stage: "done", closed: null, projectName: "Clock" },
       ],
     });
     expect(text).toContain("1. On the phone");
@@ -200,6 +206,7 @@ describe("what a chat's model reads", () => {
           hasFileStorage: false,
           packageRegistries: [],
           paused: true,
+          archivedAt: null,
         },
       ],
       works: [threadWork(thread([didi(), QUESTION]))],

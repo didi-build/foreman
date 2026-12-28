@@ -10,6 +10,8 @@ import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { chatEvents, didi, said } from "../../src/core/chat-testing.ts";
 import { chatPlanHash } from "../../src/core/chat.ts";
+import { createMemoryStore } from "../../src/core/memory-store.ts";
+import type { Closure } from "../../src/core/store.ts";
 import { latestSubmission, planApprovalTopic } from "../../src/core/plans.ts";
 import { repoMapBrief } from "../../src/core/repo-map.ts";
 import type { Node } from "../../src/core/store.ts";
@@ -29,7 +31,8 @@ const PLAN = {
 };
 
 async function tapped(over: Partial<ChatRecord> = {}) {
-  const f = await createFlowFixture();
+  const closures: Closure[] = [];
+  const f = await createFlowFixture({ store: createMemoryStore(closures) });
   const read = f.clock.now;
   f.clock.now = () => {
     f.advanceMinutes(1 / 60);
@@ -54,7 +57,7 @@ async function tapped(over: Partial<ChatRecord> = {}) {
     build: { planVersion: 1, hash: chatPlanHash(PLAN), startedAnyway: false },
     ...over,
   });
-  return { f, id };
+  return { f, id, closures };
 }
 
 const ideas = (f: FlowFixture) =>
@@ -159,7 +162,7 @@ describe("a tap on Build it", () => {
       const first = randomUUID();
       const plan = { ...PLAN, draft: { ...PLAN.draft, waitsOn: [first] } };
       const build = { planVersion: 1, hash: chatPlanHash(plan), startedAnyway };
-      const { f, id } = await tapped({ plan, build });
+      const { f, id, closures } = await tapped({ plan, build });
       const put = async (over: Pick<Node, "id" | "type" | "state">) => {
         const at = f.clock.now();
         await f.store.insertNode({
@@ -194,7 +197,10 @@ describe("a tap on Build it", () => {
           createdAt: f.clock.now(),
         });
       }
-      return { f, id };
+      const mark = { workId: null, projectId: null, reason: "", at: f.clock.now() };
+      const close = (over: Partial<Closure> & Pick<Closure, "mark">) =>
+        closures.push({ ...mark, ...over });
+      return { f, id, first, close };
     }
 
     it.each([
@@ -214,12 +220,38 @@ describe("a tap on Build it", () => {
       ]);
     });
 
+    it("goes by how Didi closed that work (ADR 0134)", async () => {
+      const dropped = await waitsFor(["in_development"]);
+      dropped.close({ workId: dropped.first, mark: "wont_do" });
+      expect((await buildFlow(dropped.f.deps)).builds).toEqual([]);
+
+      const { f, id, first, close } = await waitsFor(["in_development"]);
+      close({ workId: first, mark: "already_done" });
+      expect((await buildFlow(f.deps)).builds).toEqual([
+        { threadId: id, outcome: "accepted" },
+      ]);
+    });
+
     it("starts it when Didi says so, whatever became of that work", async () => {
       const { f, id } = await waitsFor(["cancelled"], true);
       expect((await buildFlow(f.deps)).builds).toEqual([
         { threadId: id, outcome: "accepted" },
       ]);
     });
+  });
+
+  it("waits while its thread is closed or its project archived (ADR 0134)", async () => {
+    const { f, id, closures } = await tapped();
+    const mark = { workId: null, projectId: null, reason: "", at: f.clock.now() };
+    for (const closure of [
+      { ...mark, workId: id, mark: "wont_do" },
+      { ...mark, projectId: f.projectId, mark: "archived" },
+    ] as const) {
+      closures.push(closure);
+      expect((await buildFlow(f.deps)).builds).toEqual([]);
+      closures.pop();
+    }
+    expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
   });
 
   it("goes on after a run that was cut short once the idea was there", async () => {

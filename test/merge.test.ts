@@ -14,7 +14,8 @@ import { createLibrary } from "../src/core/library.ts";
 import { privilegedPathTopic } from "../src/core/merge.ts";
 import { reconcile } from "../src/core/reconcile.ts";
 import { createRunReports } from "../src/core/run-reports.ts";
-import type { Store } from "../src/core/store.ts";
+import { createMemoryStore } from "../src/core/memory-store.ts";
+import type { Closure, Store } from "../src/core/store.ts";
 import { NEW, PR, setupMerge as setup } from "./merge-fixture.ts";
 import { HEAD, REPO } from "./reconcile-fixture.ts";
 
@@ -299,6 +300,27 @@ describe("the merge on a QA pass (unit: src/core/merge.ts, M3.3)", () => {
     });
     expect(await t.state()).toBe("in_qa_review");
     await t.setting("paused_projects", []);
+    expect(await t.merges().mergeOnPass(t.node.id, t.trigger)).toMatchObject({
+      outcome: "applied",
+    });
+  });
+
+  it("does not merge for a closed plan, and merges once it is open again", async () => {
+    const closures: Closure[] = [];
+    const t = await setup({ store: createMemoryStore(closures) });
+    await t.passedOn(HEAD);
+    closures.push({
+      workId: t.node.id,
+      projectId: null,
+      mark: "wont_do",
+      reason: "",
+      at: t.clock.now(),
+    });
+    expect(await t.merges().mergeOnPass(t.node.id, t.trigger)).toMatchObject({
+      outcome: "refused",
+      reason: "work_closed",
+    });
+    closures.pop();
     expect(await t.merges().mergeOnPass(t.node.id, t.trigger)).toMatchObject({
       outcome: "applied",
     });

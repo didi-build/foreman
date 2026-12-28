@@ -27,6 +27,7 @@ The app cannot show what Foreman does not know, so this comes first.
 2. **The runner keeps the tap until that work is done (D-631).** `takeThreadBuilds` leaves out a tapped plan whose named work is not done. No idea is made and no model is called while it waits. The deploy and run-end flows look again after they move work, and the reconcile pass is the safety net.
    - Rejected: accepting the plan and holding its items. Triage would split it against code that is about to change.
 3. **One place says how work stands (D-632).** `src/core/plan-waits.ts` answers `open`, `done` or `ended`, for the runner and the app alike. Done means that every item that was not cancelled is Done. Ended means that the idea was rejected or parked, or that every item was cancelled.
+   - Didi's marks count first ([ADR 0134](./0134-close-plans-and-archive-projects.md)). "Already done" is done and "Won't do" is ended. Unfinished work in an archived project is ended while the project is archived.
 4. **Ended work does not start the plan (D-633).** Nothing was built, so the plan's reason to wait still stands. Didi says how to go on. "Start it anyway" is a row in the new table `factory.chat_early_starts`, sent to `POST /works/start-anyway`. It is taken only for a plan that Didi has already approved, and it also works while the other work is still open.
 5. **The app is sent what still holds a plan up (D-634).** Each piece of work carries `waitsOn`: the id, the title, and whether that work ended. Done work is left out, and the list is empty once the plan has started. The app works out "Holds up" from the same list.
 6. **The personas see the ids (D-635).** A thread is given the ids of the project's other work, and the titles and stages of unfinished work in other projects. The main chat already sees all of it (ADR 0128).
@@ -58,4 +59,3 @@ The app cannot show what Foreman does not know, so this comes first.
 ## Open points
 
 - Didi cannot add or remove what a plan waits for by hand. Asking Product in the thread does it, until the tap.
-- Closing a plan by hand, and archiving a project, are a decision of their own. They add their marks to `src/core/plan-waits.ts`.
