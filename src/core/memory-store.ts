@@ -25,6 +25,7 @@ import {
   type Run,
   type RunToken,
   type DailyReportRecord,
+  type WindmillUsageRecord,
   type ScanRecord,
   type Setting,
   type SettingChange,
@@ -60,6 +61,7 @@ interface State {
   decisionPointOutcomes: Map<string, DecisionPointOutcome>;
   scans: Map<string, ScanRecord>;
   dailyReports: Map<string, DailyReportRecord>;
+  windmillUsage: Map<string, WindmillUsageRecord>;
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
@@ -88,6 +90,7 @@ const emptyState = (): State => ({
   decisionPointOutcomes: new Map(),
   scans: new Map(),
   dailyReports: new Map(),
+  windmillUsage: new Map(),
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
@@ -556,6 +559,10 @@ function ops(state: State): StoreOps {
       insertUnique(state.dailyReports, report.id, report, "daily_checks_pkey");
     },
 
+    async insertWindmillUsage(reading) {
+      insertUnique(state.windmillUsage, reading.id, reading, "windmill_usage_pkey");
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       if ([...state.modelEvalJobs.values()].some((j) => j.end === null)) {
@@ -662,6 +669,7 @@ function cloneState(state: State): State {
     decisionPointOutcomes: new Map(state.decisionPointOutcomes),
     scans: new Map(state.scans),
     dailyReports: new Map(state.dailyReports),
+    windmillUsage: new Map(state.windmillUsage),
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),

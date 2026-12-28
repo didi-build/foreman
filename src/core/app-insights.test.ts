@@ -22,11 +22,18 @@ const NONE: AppInsightRecords["latest"] = {
   deliveries: [],
   scans: [],
 };
+const NO_USE: AppInsightRecords["usage"] = { models: [], windmill: [] };
 function show(over: Partial<Omit<AppInsightRecords, "latest">>) {
-  return appInsights({ costs: [], reports: [], latest: NONE, ...over }, NOW);
+  return appInsights(
+    { costs: [], reports: [], usage: NO_USE, latest: NONE, ...over },
+    NOW,
+  );
 }
 const logOf = (latest: Partial<AppInsightRecords["latest"]>) =>
-  appInsights({ costs: [], reports: [], latest: { ...NONE, ...latest } }, NOW).log;
+  appInsights(
+    { costs: [], reports: [], usage: NO_USE, latest: { ...NONE, ...latest } },
+    NOW,
+  ).log;
 
 const run = (over: Partial<AppRunRow> = {}): AppRunRow => ({
   id: "r1",

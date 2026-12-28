@@ -777,6 +777,13 @@ function ops(db: Queryable): StoreOps {
       );
     },
 
+    async insertWindmillUsage(reading) {
+      await exec(
+        `insert into factory.windmill_usage (id, read_at, month_executions) values ($1, $2, $3)`,
+        [reading.id, reading.readAt, reading.monthExecutions],
+      );
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       await exec(

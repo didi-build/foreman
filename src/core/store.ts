@@ -391,6 +391,14 @@ export interface ScanRecord {
   recordedAt: Date;
 }
 
+/** One reading of Windmill's count (`factory.windmill_usage`, migration 0056). Append-only. */
+export interface WindmillUsageRecord {
+  id: string;
+  readAt: Date;
+  /** The executions of the UTC month so far. */
+  monthExecutions: number;
+}
+
 /** One saved daily check (`factory.daily_checks`, migration 0047). Append-only. */
 export interface DailyReportRecord {
   id: string;
@@ -685,6 +693,9 @@ export interface StoreOps {
 
   /** Records the numbers of one daily check (migration 0047). */
   insertDailyReport(report: DailyReportRecord): Promise<void>;
+
+  /** Records Windmill's own count of the month's executions (migration 0056). */
+  insertWindmillUsage(reading: WindmillUsageRecord): Promise<void>;
 
   /** Records a weekly model test Job as started, with no end (migration 0027). */
   insertModelEvalJob(job: ModelEvalJob): Promise<void>;
