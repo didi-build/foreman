@@ -29,6 +29,23 @@ other_items:
       its decision's scope, so no run is shown it (D-468).
     source: db/migrations/0001_factory_schema.sql
     verified: false
+  # The state store's nightly backup (D-629).
+  - id: r2.database_backups
+    whose: operator
+    data: >-
+      A full copy of the state store above, and of the app's sign-ins and chats below, encrypted
+      before it leaves the job that makes it.
+    purpose: Restoring the state store if Supabase or its project is lost.
+    storage: >-
+      Cloudflare R2, private bucket foreman-backups, North America. The job holds the plain dump on
+      GitHub's runner while it checks and encrypts it, and discards it.
+    processors: [Cloudflare, GitHub]
+    retention: >-
+      30 days, deleted by the bucket's own rule. What is removed from the state store stays in the
+      backups until then.
+    who_can_see: operator, with the private key in the operator's password manager
+    source: .github/scripts/db-backup.sh
+    verified: false
   # The documentation lookup (ADR 0119 slice 4, D-460, D-472). A run reads a page from a site on
   # the trusted list through its egress proxy; Foreman stores neither the address nor the page.
   - id: agent_runs.docs_lookup
