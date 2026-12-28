@@ -14,7 +14,11 @@ import {
   TUNNEL_EDGE_PORT,
   serviceUrl,
 } from "../infra/kubernetes/platform.ts";
-import { WINDMILL_POOL } from "../infra/kubernetes/windmill.ts";
+import {
+  WINDMILL,
+  WINDMILL_NAMESPACE,
+  WINDMILL_POOL,
+} from "../infra/kubernetes/windmill.ts";
 import { PROJECT_SLUG, projectStagingUrl } from "../src/core/project-repository.ts";
 import { isProjectEntrySlug, parseProjectEntry } from "../src/core/project-entry.ts";
 
@@ -278,6 +282,7 @@ describe("receiver tunnel (unit: D-195)", () => {
       "var.receiver_tunnel.service_url",
       "var.planning_service_url",
       "var.app.service_url",
+      "var.windmill.service_url",
       '"http_status:404"',
     ]);
     expect(only(stackCode, /variable\s+"receiver_service_url"/)).toContain(
@@ -331,6 +336,8 @@ describe("receiver tunnel (unit: D-195)", () => {
       "var.receiver_tunnel.path",
       `"${STATE_API_PUBLIC.tunnelPath}"`,
       `"${APP_SERVER.tunnelPath}"`,
+      // Windmill's own host name, every path, then the 404.
+      "null",
       "null",
     ]);
     expect(config).toMatch(/var\.planning_service_url == null \? \[\] :/);
@@ -352,7 +359,7 @@ describe("receiver tunnel (unit: D-195)", () => {
       [...cfCode.matchAll(/resource\s+"cloudflare_dns_record"\s+"(\w+)"/g)]
         .map((m) => m[1])
         .sort(),
-    ).toEqual(["project", "receiver", "txt"]);
+    ).toEqual(["project", "receiver", "txt", "windmill"]);
   });
 
   it("matches the planning chat's four paths under /api and nothing else (D-282, D-343)", () => {
@@ -422,6 +429,33 @@ describe("receiver tunnel (unit: D-195)", () => {
     expect(only(stackCode, /variable\s+"publish_receiver_dns"/)).toMatch(
       /default\s*=\s*false/,
     );
+  });
+});
+
+describe("Foreman's own Windmill at its own host name (unit: ADR 0136, D-645)", () => {
+  it("goes online only with publish_windmill: one route to its Service and one proxied record", () => {
+    expect(only(stackCode, /variable\s+"publish_windmill"/)).toMatch(
+      /default\s*=\s*false/,
+    );
+    expect(stackCode).toMatch(
+      /windmill\s*=\s*var\.publish_windmill \? \{\s*hostname\s*=\s*"windmill\.\$\{local\.project_domain\}"\s*service_url\s*=\s*var\.windmill_service_url\s*\} : null/,
+    );
+    expect(only(stackCode, /variable\s+"windmill_service_url"/)).toContain(
+      `default     = "http://${WINDMILL.name}.${WINDMILL_NAMESPACE}.svc.cluster.local:${WINDMILL.port}"`,
+    );
+    const record = only(cfCode, /resource\s+"cloudflare_dns_record"\s+"windmill"/);
+    expect(record).toMatch(/count\s*=\s*var\.windmill == null \? 0 : 1/);
+    expect(record).toMatch(/type\s*=\s*"CNAME"/);
+    expect(record).toMatch(/proxied\s*=\s*true/);
+    expect(record).toMatch(/cfargotunnel\.com/);
+    const config = only(
+      cfCode,
+      /resource\s+"cloudflare_zero_trust_tunnel_cloudflared_config"\s+"receiver"/,
+    );
+    expect(config).toMatch(
+      /var\.windmill == null \? \[\] : \[\s*\{\s*hostname = var\.windmill\.hostname\s*path\s*= null\s*service\s*= var\.windmill\.service_url/,
+    );
+    expect(only(cfCode, /variable\s+"windmill"/)).toMatch(/svc\\\\.cluster\\\\.local/);
   });
 });
 

@@ -81,6 +81,7 @@ import { RECEIVER_WINDMILL_TOKEN_PATH } from "../../src/adapters/windmill/receiv
 import { RUN_WATCHER_WINDMILL_TOKEN_PATH } from "../../src/adapters/windmill/run-watcher-flows.ts";
 import { RUN_WATCHER_ENV } from "../../src/run-watcher/settings.ts";
 import { secretEnvName } from "../../src/service-kit/config.ts";
+import { WINDMILL, WINDMILL_NAMESPACE } from "./windmill.ts";
 
 export { PLATFORM_NAMESPACE };
 const MANAGED_BY_INFRA = "foreman-infra";
@@ -674,7 +675,7 @@ export function platformObjects(
       [dns, kubernetesApi, windmillProxy],
     ),
     // The connector: no ingress; egress to DNS, the receiver, the state API's public port, the app's
-    // service, Cloudflare's API on 443 and Cloudflare's tunnel edge on 7844 (TCP and UDP). Only this pod
+    // service, Foreman's own Windmill, Cloudflare's API on 443 and Cloudflare's tunnel edge on 7844 (TCP and UDP). Only this pod
     // gets 7844.
     policy(
       CLOUDFLARED.name,
@@ -693,6 +694,18 @@ export function platformObjects(
         {
           to: [samePods(APP_SERVER.podLabels)],
           ports: [{ protocol: "TCP", port: APP_SERVER.port }],
+        },
+        // Foreman's own Windmill, in its own namespace (ADR 0136).
+        {
+          to: [
+            {
+              namespaceSelector: {
+                matchLabels: { "kubernetes.io/metadata.name": WINDMILL_NAMESPACE },
+              },
+              podSelector: { matchLabels: { ...WINDMILL.podLabels } },
+            },
+          ],
+          ports: [{ protocol: "TCP", port: WINDMILL.port }],
         },
         publicHttps,
         {

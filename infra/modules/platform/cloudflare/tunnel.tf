@@ -92,6 +92,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "receiver" {
           service  = var.app.service_url
         },
       ],
+      # Foreman's own Windmill, on its own host name (windmill.tf).
+      var.windmill == null ? [] : [
+        {
+          hostname = var.windmill.hostname
+          path     = null
+          service  = var.windmill.service_url
+        },
+      ],
       # Anything else gets 404 at Cloudflare and never reaches the cluster.
       [
         {

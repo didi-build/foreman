@@ -32,6 +32,8 @@ import {
   type ProjectEntry,
 } from "../../src/core/project-entry.ts";
 import {
+  CLOUDFLARED,
+  PLATFORM_NAMESPACE,
   databasePortOf,
   platformObjects,
   type PlatformObject,
@@ -177,6 +179,7 @@ export function clusterObjects(settings: ClusterSettings): {
       ...windmillObjects({
         databasePort: databasePortOf(settings.platform),
         clusterDns: settings.platform.clusterDns,
+        connector: { namespace: PLATFORM_NAMESPACE, podLabels: CLOUDFLARED.podLabels },
       }),
       ...runnerNamespaceObjects(),
       ...settings.projects.flatMap((p) => agentNamespaceObjects(p.slug, p.quota)),
