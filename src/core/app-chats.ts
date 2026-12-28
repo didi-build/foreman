@@ -149,6 +149,8 @@ export function threadWork(chat: ChatRecord & { projectId: string }): AppWork {
             productDirection: plan.draft.productDirection,
           },
     chatCostUsd: costUsd,
+    closed: null,
+    canClose: true,
   };
 }
 

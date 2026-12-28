@@ -6,6 +6,7 @@ import {
   type AppAnswer,
   type AppAnswers,
 } from "../../core/app-answers.ts";
+import type { ClosureChange } from "../../core/closures.ts";
 import type { SettingChange } from "../../core/app-settings.ts";
 import type pg from "pg";
 
@@ -43,6 +44,7 @@ import {
 } from "../../core/app-workspace.ts";
 import type { AskedRequest } from "../../core/app-request-card.ts";
 import type { Json } from "../../core/store.ts";
+import { readClosures } from "./closures.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
 
 /** The newest pieces of work the app shows. */
@@ -91,6 +93,11 @@ export interface AppStore {
   changeSetting(change: SettingChange): Promise<boolean>;
   /** Keeps Didi's answer to an open request for the runner to take (ADR 0131). */
   addAnswer(answer: AppAnswer, at: Date): Promise<AnswerKept>;
+  /**
+   * Closes or reopens a plan, or archives or restores a project (ADR 0134). A mark that already
+   * stands stays as it is. False when there is no such plan or project.
+   */
+  addClosure(change: ClosureChange, at: Date): Promise<boolean>;
   createSession(session: AppSession): Promise<void>;
   /** The session, unless it was ended. Its times are for the caller to judge. */
   findSession(tokenHash: string): Promise<AppSession | null>;
@@ -321,6 +328,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     settings: Object.fromEntries(settings.map(({ key, value }) => [key, value])),
     insights: await readInsights(rows, now),
     chats: await readChats(client),
+    closures: await readClosures(rows),
   };
 }
 
@@ -361,6 +369,32 @@ export function createAppStore(pool: pg.Pool): AppStore {
         [requestId, choice, options, words],
       );
       return { kept: same === 1 ? "repeated" : "closed" };
+    },
+
+    async addClosure({ workId, projectId, mark, reason }, at) {
+      const { rows: known } = await pool.query(
+        workId === null
+          ? "select from factory.projects where id::text = $1"
+          : `select from factory.chats where id = $1 and project_id is not null
+             union all
+             select from factory.nodes n where n.id::text = $1
+               and not exists (select from factory.edges e
+                 where (e.type = 'split_into' and e.to_node = n.id)
+                    or (e.type = 'reworks' and e.from_node = n.id))`,
+        [workId ?? projectId],
+      );
+      if (known.length === 0) return false;
+      await pool.query(
+        `insert into factory.app_closures (work_id, project_id, mark, reason, at)
+         select $1::text, $2::uuid, $3::text, $4::text, $5::timestamptz
+         where $3 is distinct from coalesce(
+           (select mark from factory.app_closures
+            where work_id is not distinct from $1 and project_id is not distinct from $2
+            order by id desc limit 1),
+           'reopened')`,
+        [workId, projectId, mark, reason, at],
+      );
+      return true;
     },
 
     // One snapshot, so an item and its request never disagree.

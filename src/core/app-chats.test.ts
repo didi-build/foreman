@@ -193,6 +193,7 @@ describe("what a chat's model reads", () => {
           hasFileStorage: false,
           packageRegistries: [],
           paused: true,
+          archivedAt: null,
         },
       ],
       works: [threadWork(thread([didi(), QUESTION]))],

@@ -40,6 +40,7 @@ import type {
   StoreOps,
   UsageExhaustedCause,
 } from "./store.ts";
+import { readSetAsides, type SetAside } from "./closures.ts";
 import { isProjectPaused } from "./project-pause.ts";
 import { parseRunPrice, runCostUsd } from "./run-cost.ts";
 import { RUN_TOKEN_HASH, runTokenExpiry } from "./run-tokens.ts";
@@ -105,6 +106,8 @@ export type DispatchRefusal =
   | "kill_switch"
   /** Didi paused the item's project (ADR 0129). */
   | "project_paused"
+  /** Didi closed its plan or archived its project (ADR 0134). */
+  | SetAside
   | "usage_exhausted_wait"
   | "qa_duplicate"
   | "item_has_active_run"
@@ -568,8 +571,8 @@ async function routeInput(
 type Admitted = { admitted: true; node: Node; route: Route; routeInput: RouteInput };
 
 /**
- * Every admission rule, read-only: the kill switch, the project's pause, the usage-exhausted wait, the capacity rules
- * over the active runs plus `alsoActive`, and then the route choice (ADR 0114 section 5). Returns
+ * Every admission rule, read-only: the kill switch, the project's pause, what Didi closed, the
+ * usage-exhausted wait, the capacity rules over the active runs plus `alsoActive`, and then the route choice (ADR 0114 section 5). Returns
  * the node and its route when admitted.
  */
 async function admission(
@@ -587,6 +590,8 @@ async function admission(
   if (await isProjectPaused(store, node.projectId)) {
     return { admitted: false, reason: "project_paused" };
   }
+  const setAside = await (await readSetAsides(store)).of(node);
+  if (setAside !== null) return { admitted: false, reason: setAside };
   const queued = await queuedDispatch(store, node, taskTypes, now);
   if (queued && !queued.ready) {
     return { admitted: false, reason: "usage_exhausted_wait" };

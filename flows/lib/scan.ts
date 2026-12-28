@@ -1,6 +1,6 @@
 // The Scanner's stage 1 pass (D-299, D-300, O-92): once a day, before the daily check, it scans
-// every project's repository at its default branch's head in the repo map Job's scan mode
-// (`repoScans`, src/adapters/agent-runtime/kubernetes/repo-maps.ts) and files the new findings as
+// every project's repository, except the archived ones (ADR 0134), at its default branch's head in
+// the repo map Job's scan mode (`repoScans`, src/adapters/agent-runtime/kubernetes/repo-maps.ts) and files the new findings as
 // ideas in that project, at most 5 per scan, duplicates merged, new findings in the same file as an
 // open scanner idea folded into it, and the open ideas it no longer finds cleaned up: one still in
 // Submitted withdrawn to Rejected by the runner-only move, one further along recorded and asked
@@ -17,6 +17,7 @@
 import { RepoMapJobError } from "../../src/adapters/agent-runtime/kubernetes/repo-maps.ts";
 import { KubernetesApiError } from "../../src/adapters/agent-runtime/kubernetes/client.ts";
 import { GitHubReadError } from "../../src/adapters/github/runner-app-tokens.ts";
+import { readSetAsides } from "../../src/core/closures.ts";
 import { ScanResultError } from "../../src/core/scan.ts";
 import {
   createScanIdeas,
@@ -77,7 +78,9 @@ export async function scanPass(deps: FlowDeps): Promise<ScanPassResult> {
   }
   const filing = createScanIdeas(deps);
   const steps: ProjectScanStep[] = [];
+  const setAsides = await readSetAsides(deps.store);
   for (const project of await deps.store.listProjects()) {
+    if (setAsides.hasProject(project.id)) continue;
     let scan;
     try {
       scan = await deps.repoScans.scan({ slug: project.slug, repo: project.repo });

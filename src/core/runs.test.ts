@@ -36,6 +36,7 @@ import {
 } from "./runs.ts";
 import type {
   AgentRole,
+  Closure,
   DecisionPointRecord,
   Json,
   Node,
@@ -57,8 +58,11 @@ const credential = () => ({ tokenHash: hashRunToken(`test-token-${++tokenCount}`
  * A memory store that also keeps every decision-point record a committed transaction wrote. The
  * store has no read for them, since only the daily jobs read them.
  */
-function recordingStore(): { store: Store; records: DecisionPointRecord[] } {
-  const base = createMemoryStore();
+function recordingStore(closures: Closure[]): {
+  store: Store;
+  records: DecisionPointRecord[];
+} {
+  const base = createMemoryStore(closures);
   const records: DecisionPointRecord[] = [];
   const store: Store = {
     ...base,
@@ -81,7 +85,8 @@ function recordingStore(): { store: Store; records: DecisionPointRecord[] } {
 }
 
 async function setup(clusterLimit: number | null = 10) {
-  const { store, records } = recordingStore();
+  const closures: Closure[] = [];
+  const { store, records } = recordingStore(closures);
   let now = START;
   const clock = { now: () => new Date(now) };
   let counter = 100;
@@ -185,6 +190,7 @@ async function setup(clusterLimit: number | null = 10) {
   };
 
   return {
+    closures,
     store,
     records,
     runs,
@@ -411,6 +417,28 @@ describe("dispatch admission (ADR 0106 section 7)", () => {
       reason: "project_paused",
     });
     await t.setting("paused_projects", []);
+    expect(await t.runs.dispatch(request, credential())).toMatchObject({
+      admitted: true,
+    });
+  });
+
+  it("starts nothing for a closed plan or an archived project, until it is opened again", async () => {
+    const t = await setup();
+    const itemId = await t.item();
+    const { projectId } = (await t.store.getNode(itemId))!;
+    const request = t.request(itemId);
+    const mark = { workId: null, projectId: null, reason: "", at: new Date(START) };
+    for (const [closure, reason] of [
+      [{ ...mark, workId: itemId, mark: "already_done" }, "work_closed"],
+      [{ ...mark, projectId, mark: "archived" }, "project_archived"],
+    ] as const) {
+      t.closures.push(closure);
+      expect(await t.runs.dispatch(request, credential())).toEqual({
+        admitted: false,
+        reason,
+      });
+      t.closures.pop();
+    }
     expect(await t.runs.dispatch(request, credential())).toMatchObject({
       admitted: true,
     });
