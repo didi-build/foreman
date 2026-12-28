@@ -52,13 +52,19 @@ export function dailyReportOf(check: DailyCheck): Omit<DailyReportRecord, "id"> 
   const moved = projects
     .flatMap((project) => project.moved)
     .filter(({ fromState, toState }) => isForward(fromState, toState));
+  const questions = projects.flatMap((project) => project.questions);
   const scans = projects
     .map(({ scan }) => scan)
     .filter(({ lastScanAt }) => lastScanAt !== null && lastScanAt >= window.from);
   return {
     madeAt: check.generatedAt,
     movedForward: new Set(moved.map(({ nodeId }) => nodeId)).size,
-    waitingForDidi: sum(projects.map(({ questions }) => questions.length)),
+    waitingForDidi: questions.length,
+    blockingForDidi: questions.filter(({ blocking }) => blocking).length,
+    longestWaitMinutes: Math.max(
+      0,
+      ...questions.map(({ waitingForMinutes }) => Math.floor(waitingForMinutes)),
+    ),
     spentUsd: sum(projects.map(({ spend }) => spend.costUsd)),
     scans: scans.length,
     scansFailed: scans.filter(({ outcome }) => outcome === "failed").length,

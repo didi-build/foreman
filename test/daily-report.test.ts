@@ -40,11 +40,22 @@ describe("the numbers of a daily check (unit, ADR 0126)", () => {
       actorKind: "runner" as const,
       reason: "Words that must not be kept",
     });
+    const question = (waitingForMinutes: number, blocking: boolean) => ({
+      gateRequestId: "request",
+      nodeId: null,
+      title: null,
+      kind: "scope" as const,
+      blocking,
+      waitingSince: check.generatedAt,
+      waitingForMinutes,
+      question: "Words that must not be kept",
+    });
     const report = dailyReportOf({
       ...check,
       projects: [
         {
           ...project,
+          questions: [question(30, true), question(90, false)],
           moved: [
             move("forward", "ready_for_dev", "in_development"),
             move("forward", "in_development", "in_qa_review"),
@@ -61,7 +72,9 @@ describe("the numbers of a daily check (unit, ADR 0126)", () => {
     expect(report).toEqual({
       madeAt: check.generatedAt,
       movedForward: 1,
-      waitingForDidi: 0,
+      waitingForDidi: 2,
+      blockingForDidi: 1,
+      longestWaitMinutes: 90,
       spentUsd: 0.75,
       scans: 0,
       scansFailed: 0,

@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-618). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -43,6 +43,15 @@ Didi wants to see costs across everything first, with a deeper page behind each 
 2. **Hosting starts from list prices.** The service sends the fixed amounts of [the cost sheet](../costs.md) as `usage.bills`, and the app spreads them evenly over the days and says that they are estimates. A test keeps them equal to the sheet.
 3. **DigitalOcean's page is the next slice.** It shows the real bill, memory and idle time. It needs a read-only token, which is a new credential for Didi to approve.
 4. **Windmill's bill is not counted**, for the reason in decision 4, and the page says so.
+
+## Added on 2026-12-28: Team Insights and Didi's waiting time (D-618)
+
+Didi wants to know whether the team is set up correctly and as efficiently as it can be, and how much of a bottleneck Didi is. Didi approved a drawing of both.
+
+1. **Team Insights is a page of its own.** It shows, over twelve weeks: how often Quality passed work or sent it back, how many runs of each persona finished on each model, and the cost per persona. It also shows the latest weekly model test. The service sends counts, and the app words the answer from them.
+2. **The page says what the numbers cannot tell.** Models had different work in real runs, so only the weekly test compares them fairly, and it has no Developer or Designer cases yet. The holdout is left out of the test's numbers (D-554).
+3. **The daily report shows how long work waits for Didi:** how many requests hold work up, and the longest wait. The daily check saves both with its other numbers, in two new columns that older rows leave empty.
+4. **"Team costs" goes away.** By day, it repeated the models' spending. By project, it moves next to the overview of costs.
 
 ## How success is judged
 

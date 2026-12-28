@@ -65,6 +65,7 @@ function show(over: Partial<AppRecords>) {
       costs: [],
       reports: [],
       usage: { models: [] },
+      team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
     ...over,
