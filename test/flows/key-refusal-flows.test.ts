@@ -162,7 +162,7 @@ describe("a run the model provider refused for its key (flow: fake runtime, N-12
 
     const payload = await didiQuestion(f, idea.id);
     expect(payload.question).toBe(
-      `The model provider ${run?.provider} refused the key for this item's triage run (HTTP 401). A re-run or the Council cannot fix a key, so it was not tried again. The run reads the key at projects/rehearsal/models/${run?.provider}. Check or replace the key, then answer to run it again.`,
+      `The model provider ${run?.provider} refused the key for this item's triage run (HTTP 401). A re-run or the team cannot fix a key, so it was not tried again. The run reads the key at projects/rehearsal/models/${run?.provider}. Check or replace the key, then answer to run it again.`,
     );
     expect(payload).toMatchObject({
       refusedRunId: runId,

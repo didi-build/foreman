@@ -273,8 +273,7 @@ export function createEscalations(options: EscalationsOptions) {
     return toDidi(
       node,
       {
-        question:
-          "The Council could not resolve this item, or its decision needs Didi.",
+        question: "The team could not resolve this item, or its decision needs Didi.",
         councilDecisionId: decision.id,
         councilNote: decision.textVerbatim,
         ...(isObject(decision.scope) && decision.scope.forDidi !== undefined
@@ -299,8 +298,7 @@ export function createEscalations(options: EscalationsOptions) {
     const result = await library.requestTransitionOnce({
       nodeId: node.id,
       toState: state,
-      blockedReason:
-        "Waiting on Didi: the Council could not resolve it, or it needs Didi",
+      blockedReason: "Waiting on Didi: the team could not resolve it, or it needs Didi",
       trigger,
       actor: ACTOR,
       reason,
@@ -358,7 +356,7 @@ export function createEscalations(options: EscalationsOptions) {
     return toDidi(
       node,
       {
-        question: "The Council gave no usable answer for this item.",
+        question: "The team gave no usable answer for this item.",
         reason: why,
         lastCouncilRunId: lastRunId,
         returnState: (await library.returnState(node.id)) ?? "",
@@ -403,7 +401,7 @@ export function createEscalations(options: EscalationsOptions) {
       node,
       {
         question:
-          "The Council has returned this item twice with no step forward in between.",
+          "The team has returned this item twice with no step forward in between.",
         reason: `the Council returned it ${returns.length} times since it last reached a state it had not been in; this escalation's reason is on the item`,
         councilDecisionIds: returns.map((t) =>
           (t.triggerRef ?? "").slice(COUNCIL_TRIGGER.length),

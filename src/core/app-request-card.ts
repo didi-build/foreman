@@ -5,6 +5,7 @@
 import { requestOptions, type ApprovalChoice } from "./approvals.ts";
 import { CANCEL_REQUEST_PREFIX, STILL_NEEDED_PREFIX } from "./cancel.ts";
 import { REVERSAL_PREFIX } from "./council.ts";
+import { inTeamWords } from "./team-words.ts";
 import { readForDidi, type ForDidi } from "./for-didi.ts";
 import { escalationTopic } from "./guards/escalation.ts";
 import { HOLD_RELEASE_PREFIX } from "./hold-release.ts";
@@ -45,14 +46,6 @@ export interface AppRequestCard {
 }
 
 export type AskedRequest = Pick<GateRequest, "kind" | "payload" | "topicKey">;
-
-/** The team as a group is called the Council in the records. Didi reads "the team" (D-619). */
-export function inTeamWords(text: string): string {
-  return text
-    .replace(/\bThe Council\b/g, "The team")
-    .replace(/\bthe Council\b/g, "the team")
-    .replace(/\bCouncil\b/g, "team");
-}
 
 /** The most a reason from the records may take of the card's one line. */
 const MAX_WHY_CHARS = 220;

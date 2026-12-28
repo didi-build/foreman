@@ -759,30 +759,30 @@ export function readCouncilPlanAnswer(
 
 /** What Didi is asked when the Council gave no usable plan for a scanner idea (D-307). */
 export const COUNCIL_PLAN_NO_ANSWER =
-  "The Council gave no usable plan for this idea the Scanner filed. You can plan it in the planning chat.";
+  "The team gave no usable plan for this idea the Scanner filed. You can plan it in the planning chat.";
 
 /** The same for an idea filed from a bot's out-of-scope finding (D-316 (1), (2)). */
 export const COUNCIL_FINDING_PLAN_NO_ANSWER =
-  "The Council gave no usable plan for this idea a bot found outside its own item. You can plan it in the planning chat.";
+  "The team gave no usable plan for this idea a bot found outside its own item. You can plan it in the planning chat.";
 
 /** The same for a replan after Didi sent the Council's plan back (D-316 (2), (3)). */
 export const COUNCIL_REPLAN_NO_ANSWER =
-  "The Council gave no usable new plan for this idea after you sent its plan back. You can plan it in the planning chat.";
+  "The team gave no usable new plan for this idea after you sent its plan back. You can plan it in the planning chat.";
 
 /** What Didi is asked when the Council's answer on a scanner idea needs Didi (D-301). */
 const SCANNER_GONE_DIDI = {
   cannot_decide:
-    "The Scanner no longer finds any of this idea's findings, and the Council could not decide whether to stop it.",
+    "The Scanner no longer finds any of this idea's findings, and the team could not decide whether to stop it.",
   no_answer:
-    "The Scanner no longer finds any of this idea's findings, and the Council gave no usable answer on whether to stop it.",
+    "The Scanner no longer finds any of this idea's findings, and the team gave no usable answer on whether to stop it.",
 } as const;
 
 /** What Didi is told when the Council's answer on a work item needs Didi (D-308). */
 const STILL_NEEDED_DIDI = {
   cannot_decide:
-    "The Council was asked whether this work item is still needed and could not decide. Keeping or cancelling it is yours.",
+    "The team was asked whether this work item is still needed and could not decide. Keeping or cancelling it is yours.",
   no_answer:
-    "The Council was asked whether this work item is still needed and gave no usable answer. Keeping or cancelling it is yours.",
+    "The team was asked whether this work item is still needed and gave no usable answer. Keeping or cancelling it is yours.",
 } as const;
 
 const STILL_NEEDED_REASONS: readonly string[] = [
@@ -1823,7 +1823,7 @@ export function createCouncil(options: CouncilOptions) {
             blocking: true,
             payload: {
               question:
-                "A decision was reversed, and the Council could not decide whether the work on these items still stands.",
+                "A decision was reversed, and the team could not decide whether the work on these items still stands.",
               decisionId: q.decisionId,
               nodeIds: undecided,
               councilDecisionId: decision.id,
@@ -2583,7 +2583,7 @@ export function createCouncil(options: CouncilOptions) {
         blocking: true,
         payload: {
           question:
-            "A decision was reversed, and the Council gave no usable answer on what to redo.",
+            "A decision was reversed, and the team gave no usable answer on what to redo.",
           decisionId: q.decisionId,
           nodeIds: q.staleNodeIds,
           reason,

@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import { appAnswerProblem } from "./app-answers.ts";
-import { appRequestCard, inTeamWords, type AskedRequest } from "./app-request-card.ts";
+import { appRequestCard, type AskedRequest } from "./app-request-card.ts";
+import { inTeamWords } from "./team-words.ts";
 import type { ForDidi } from "./for-didi.ts";
 import type { GateKind, Json } from "./store.ts";
 

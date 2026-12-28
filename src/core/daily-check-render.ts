@@ -45,6 +45,7 @@ import type {
 import type { CloseStatus } from "./pr-close.ts";
 import { SCAN_CHECKS } from "./scan.ts";
 import { STALL_WAIT_TEXT, type StallWait } from "./stalls.ts";
+import { inTeamWords } from "./team-words.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -140,7 +141,7 @@ function projectSections(p: ProjectCheck, to: Date): Section[] {
       "Blocked",
       p.blocked.map(
         (b) =>
-          line`${item(b)} in ${b.stateLabel} for ${duration(minutesSince(b.blockedSince))}, holds up ${plural(b.holdsUp, "item")}. Why: ${quoted(b.reason)}${
+          line`${item(b)} in ${inTeamWords(b.stateLabel)} for ${duration(minutesSince(b.blockedSince))}, holds up ${plural(b.holdsUp, "item")}. Why: ${quoted(b.reason)}${
             b.waitingOn.length > 0
               ? line`. Waits on: ${joined(b.waitingOn.map(item), ", ")}`
               : []
@@ -178,7 +179,7 @@ function projectSections(p: ProjectCheck, to: Date): Section[] {
       ),
     ),
     listed(
-      "Accepted by the Council",
+      "Accepted by the team",
       p.councilAccepted.map(
         (a) =>
           line`${quoted(a.title)} (item ${a.nodeId}), ${when(a.acceptedAt)}. Plan: ${quoted(a.planFirstLine)}. Why Didi was not needed: ${quoted(a.reason)}`,
@@ -188,7 +189,7 @@ function projectSections(p: ProjectCheck, to: Date): Section[] {
       "Side notes waiting on their item",
       p.sideNotesWaiting.map(
         (w) =>
-          line`${quoted(w.title)} (item ${w.nodeId}) waits on ${quoted(w.waitsOn.title)} (item ${w.waitsOn.nodeId}, ${w.waitsOn.stateLabel}); the Council plans it once that item is Done or Cancelled`,
+          line`${quoted(w.title)} (item ${w.nodeId}) waits on ${quoted(w.waitsOn.title)} (item ${w.waitsOn.nodeId}, ${inTeamWords(w.waitsOn.stateLabel)}); the team plans it once that item is Done or Cancelled`,
       ),
     ),
     listed(
@@ -245,7 +246,7 @@ function stalledSection(stalled: StalledSection, to: Date): Section {
   const entries: { since: Date; line: Line }[] = [
     ...stalled.items.map((i) => ({
       since: i.readySince,
-      line: line`ready, no run started: ${quoted(i.title)} (item ${i.nodeId}) in ${i.stateLabel} for ${duration(i.stalledForMinutes)}. Waits on: ${joined(i.waits.map(waitText), "; ")}`,
+      line: line`ready, no run started: ${quoted(i.title)} (item ${i.nodeId}) in ${inTeamWords(i.stateLabel)} for ${duration(i.stalledForMinutes)}. Waits on: ${joined(i.waits.map(waitText), "; ")}`,
     })),
     ...stalled.runs.map((r) => ({
       since: r.lastActivityAt,
@@ -267,9 +268,9 @@ function stalledSection(stalled: StalledSection, to: Date): Section {
 }
 
 const CANCEL_WHO: Record<CancelHow, string> = {
-  council: "the Council cancelled it, on a plan the Council accepted",
+  council: "the team cancelled it, on a plan the team accepted",
   didi_confirmed:
-    "Didi approved the Council's recommendation to cancel it, on a plan Didi approved",
+    "Didi approved the team's recommendation to cancel it, on a plan Didi approved",
   didi: "Didi cancelled it",
 };
 
@@ -307,7 +308,7 @@ function withdrawalLine(c: CancelEntry): Line {
     c.how === "didi"
       ? "Didi withdrew it before it had work items"
       : `${CANCEL_WHO[c.how]}, before it had work items`;
-  const words = c.how === "didi" ? "Didi's reason" : "The Council's note";
+  const words = c.how === "didi" ? "Didi's reason" : "The team's note";
   const state: Line = c.ideaRejected
     ? line`It moved to Rejected ${when(c.ideaRejected.at)}.`
     : ["Still being withdrawn: it waits for the run on it to end."];
@@ -320,13 +321,13 @@ function cancelLine(c: CancelEntry): Line {
   const items: Line = joined(
     c.items.map(
       (i) =>
-        line`${item(i)} ${i.stateLabel}${
+        line`${item(i)} ${inTeamWords(i.stateLabel)}${
           i.state === "verifying_on_staging" ? " (merged: it finishes normally)" : ""
         }${pullRequestLine(i)}`,
     ),
     "; ",
   );
-  const words = c.how === "didi" ? "Didi's reason" : "The Council's note";
+  const words = c.how === "didi" ? "Didi's reason" : "The team's note";
   const state: Line = c.ideaRejected
     ? line`Its idea ${quoted(c.ideaRejected.title)} (item ${c.ideaRejected.nodeId}) moved to Rejected ${when(c.ideaRejected.at)}.`
     : c.finished
@@ -378,7 +379,7 @@ function scanSection(scan: ScanSection): Section {
       ),
       ...scan.askedCouncil.map(
         (a) =>
-          line`no longer found, asked the Council: ${quoted(a.title)} (item ${a.nodeId}), in ${a.state}`,
+          line`no longer found, asked the team: ${quoted(a.title)} (item ${a.nodeId}), in ${a.state}`,
       ),
     ],
   );
@@ -400,7 +401,7 @@ const changeList = (changes: readonly ModelEvalChange[]): string =>
 const ROLE_LABEL: Readonly<Record<ModelEvalHoldoutLine["role"], string>> = {
   qa: "QA",
   triage: "Triage",
-  council: "Council",
+  council: "The team",
 };
 
 /** Each model's holdout totals in one line, by role, never a case id (D-554). */

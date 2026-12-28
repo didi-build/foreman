@@ -9,7 +9,7 @@
 // - A task is ticked only when the item has moved past it.
 import { personaOfBot } from "./app-personas.ts";
 import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
-import { inTeamWords, payloadOf } from "./app-request-card.ts";
+import { payloadOf } from "./app-request-card.ts";
 import {
   appConversation,
   isThread,
@@ -27,6 +27,7 @@ import {
 import type { PersonaId } from "./personas.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
 import type { GateKind, Json, Node, Project } from "./store.ts";
+import { inTeamWords } from "./team-words.ts";
 
 export type AppNode = Pick<
   Node,
