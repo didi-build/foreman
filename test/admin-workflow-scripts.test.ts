@@ -2060,6 +2060,24 @@ describe.skipIf(process.platform === "win32")(
         return { schedule: s.schedule, timezone: s.timezone };
       };
 
+      it("goes to WINDMILL_HOST instead when it is set, and creates the schedules paused when SCHEDULES is off (D-648)", () => {
+        const box = sandbox();
+        const result = deployRun(box, artifact(box), {
+          WINDMILL_HOST: "own.example.com",
+          SCHEDULES: "off",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        for (const { url } of curlCalls(box))
+          expect(url).toMatch(/^https:\/\/own\.example\.com\/api\/w\/example\//);
+        const schedules = Object.values(stored(box, "schedules"));
+        expect(schedules).toHaveLength(2);
+        for (const schedule of schedules)
+          expect(schedule).toMatchObject({ enabled: false });
+        const wrong = deployRun(sandbox(), artifact(box), { SCHEDULES: "no" });
+        expect(wrong.status).toBe(1);
+        expect(wrong.stderr).toContain("SCHEDULES is neither on nor off.");
+      });
+
       it("on a first run deploys each script with its whole text, then creates each schedule enabled and each value as a plain variable, with exactly these calls", () => {
         const box = sandbox();
         const result = deployRun(box, artifact(box));
