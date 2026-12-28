@@ -12,8 +12,7 @@
 // or the pod is replaced. One pod at a time may use it, so an update stops the old pod first and
 // Windmill is away for about a minute.
 //
-// Nothing may call this pod yet: Windmill gets its address, and the tunnel its opening here, in a
-// later step that Didi is asked about first. Its jobs reach cluster DNS, 443 and the database port
+// Only the tunnel connector may call this pod, on Windmill's port (D-645). Its jobs reach cluster DNS, 443 and the database port
 // on public addresses, as they do on Windmill Cloud, and nothing inside the cluster.
 import {
   AGENTS_POOL,
@@ -29,6 +28,7 @@ import type {
   PersistentVolumeClaim,
   Resources,
   SecurityContext,
+  Service,
   Toleration,
   Volume,
   VolumeMount,
@@ -77,6 +77,8 @@ export const WINDMILL_DATABASE = {
 } as const;
 
 export interface WindmillSettings {
+  /** The tunnel connector's pods, the only ones that may call Windmill. */
+  connector: { namespace: string; podLabels: Labels };
   /** The database port that the flows' own store uses on public addresses. */
   databasePort: number;
   clusterDns: { namespace: string; podLabels: Labels };
@@ -141,7 +143,7 @@ export interface WindmillDeployment {
 }
 
 export type WindmillObject =
-  Namespace | NetworkPolicy | PersistentVolumeClaim | WindmillDeployment;
+  Namespace | NetworkPolicy | PersistentVolumeClaim | Service | WindmillDeployment;
 
 const labels = (): Labels => ({ [LABEL_MANAGED_BY]: MANAGED_BY_INFRA });
 
@@ -237,6 +239,7 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
   const policy = (
     name: string,
     podLabels: Labels | undefined,
+    ingress: NetworkPolicy["spec"]["ingress"],
     egress: NetworkPolicy["spec"]["egress"],
   ): NetworkPolicy => ({
     apiVersion: "networking.k8s.io/v1",
@@ -245,7 +248,7 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
     spec: {
       podSelector: podLabels ? { matchLabels: { ...podLabels } } : {},
       policyTypes: ["Ingress", "Egress"],
-      ingress: [],
+      ingress,
       egress,
     },
   });
@@ -266,32 +269,51 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
         },
       },
     },
-    policy("default-deny", undefined, []),
-    policy(WINDMILL.name, WINDMILL.podLabels, [
-      {
-        to: [
-          {
-            namespaceSelector: {
-              matchLabels: {
-                "kubernetes.io/metadata.name": settings.clusterDns.namespace,
+    policy("default-deny", undefined, [], []),
+    policy(
+      WINDMILL.name,
+      WINDMILL.podLabels,
+      [
+        {
+          from: [
+            {
+              namespaceSelector: {
+                matchLabels: {
+                  "kubernetes.io/metadata.name": settings.connector.namespace,
+                },
               },
+              podSelector: { matchLabels: { ...settings.connector.podLabels } },
             },
-            podSelector: { matchLabels: { ...settings.clusterDns.podLabels } },
-          },
-        ],
-        ports: [
-          { protocol: "UDP", port: 53 },
-          { protocol: "TCP", port: 53 },
-        ],
-      },
-      {
-        to: [{ ipBlock: { cidr: "0.0.0.0/0", except: [...NON_PUBLIC_IPV4] } }],
-        ports: [
-          { protocol: "TCP", port: 443 },
-          { protocol: "TCP", port: settings.databasePort },
-        ],
-      },
-    ]),
+          ],
+          ports: [{ protocol: "TCP", port: WINDMILL.port }],
+        },
+      ],
+      [
+        {
+          to: [
+            {
+              namespaceSelector: {
+                matchLabels: {
+                  "kubernetes.io/metadata.name": settings.clusterDns.namespace,
+                },
+              },
+              podSelector: { matchLabels: { ...settings.clusterDns.podLabels } },
+            },
+          ],
+          ports: [
+            { protocol: "UDP", port: 53 },
+            { protocol: "TCP", port: 53 },
+          ],
+        },
+        {
+          to: [{ ipBlock: { cidr: "0.0.0.0/0", except: [...NON_PUBLIC_IPV4] } }],
+          ports: [
+            { protocol: "TCP", port: 443 },
+            { protocol: "TCP", port: settings.databasePort },
+          ],
+        },
+      ],
+    ),
     {
       apiVersion: "v1",
       kind: "PersistentVolumeClaim",
@@ -300,6 +322,23 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
         accessModes: ["ReadWriteOnce"],
         resources: { requests: { storage: WINDMILL_DATABASE.size } },
         storageClassName: WINDMILL_DATABASE.storageClass,
+      },
+    },
+    {
+      apiVersion: "v1",
+      kind: "Service",
+      metadata: metadata(WINDMILL.name),
+      spec: {
+        type: "ClusterIP",
+        selector: { ...WINDMILL.podLabels },
+        ports: [
+          {
+            name: "http",
+            protocol: "TCP",
+            port: WINDMILL.port,
+            targetPort: WINDMILL.port,
+          },
+        ],
       },
     },
     {

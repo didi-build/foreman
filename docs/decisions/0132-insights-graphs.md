@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-645). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -72,7 +72,7 @@ Didi: "there is no way to dig into DO's costs. like what are the 2 servers? what
 2. **It comes from the repository's own setup, not from DigitalOcean.** It needs no credential. A test keeps it equal to `infra/` and to the cost sheet, so a server or service that is added there cannot be missing here.
 3. **The real bill, memory and idle time are still the next slice.** They need the read-only token.
 
-## Added on 2026-12-28: everything opens in place (D-645)
+## Added on 2026-12-28: everything opens in place (D-646)
 
 Didi: "id like all these cards to expand in place", with a carousel of graphs under each, and "Costs by project should be toggle filters under "models"".
 

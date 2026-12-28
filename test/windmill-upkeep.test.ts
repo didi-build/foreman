@@ -1,11 +1,13 @@
 // Foreman's own Windmill, each night (ADR 0136, D-644). Unit, repo guard: what the workflow runs and
-// holds. Integration: windmill-check.sh with bash, the real jq and a fake kubectl. The clean-up's SQL
+// holds. Integration: windmill-check.sh and windmill-setup.sh with
+// bash, the real jq and a fake kubectl, the second against a small fake Windmill. The clean-up's SQL
 // runs against a real database in test/db/windmill-trim.test.ts.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 
 import { WINDMILL, WINDMILL_NAMESPACE } from "../infra/kubernetes/windmill.ts";
@@ -43,17 +45,17 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
 
   it("runs every night or by hand, from main only, with read access to the repository", () => {
     expect(Object.keys(wf.on)).toEqual(["schedule", "workflow_dispatch"]);
-    expect(Object.keys(wf.jobs)).toEqual(["upkeep"]);
-    expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    expect(Object.keys(wf.jobs)).toEqual(["upkeep", "setup"]);
+    expect(job.if).toBe("github.ref == 'refs/heads/main' && !inputs.set_login");
     expect(job.environment).toBe("platform");
     expect(wf.permissions).toEqual({});
     expect(job.permissions).toEqual({ contents: "read" });
   });
 
   it("holds one secret, the DigitalOcean token, in the step that makes the short-lived credential, and removes that credential", () => {
-    expect([...raw.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1])).toEqual([
-      "DIGITALOCEAN_TOKEN",
-    ]);
+    expect(
+      [...JSON.stringify(job).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]),
+    ).toEqual(["DIGITALOCEAN_TOKEN"]);
     const fetch = job.steps.find((s) => s.run?.includes("cluster-credential.sh"));
     expect(fetch?.env).toEqual({
       DIGITALOCEAN_ACCESS_TOKEN: "${{ secrets.DIGITALOCEAN_TOKEN }}",
@@ -80,6 +82,41 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
     const at = (script: string) => runs.findIndex((run) => run.includes(script));
     expect(at("windmill-check.sh")).toBeGreaterThan(-1);
     expect(at("windmill-trim.sh")).toBeGreaterThan(at("windmill-check.sh"));
+  });
+});
+
+describe("the login job (unit: repo guard, D-645)", () => {
+  const { upkeep, setup } = wf.jobs as Record<
+    "upkeep" | "setup",
+    (typeof wf.jobs)[string]
+  >;
+
+  it("runs only when Didi starts it by hand with set_login, from main", () => {
+    expect(setup.if).toBe(
+      "github.ref == 'refs/heads/main' && inputs.set_login && github.actor == 'DiademShoukralla'",
+    );
+    expect(wf.on.workflow_dispatch).toMatchObject({
+      inputs: { set_login: { type: "boolean", default: false } },
+    });
+  });
+
+  it("reaches the cluster as the nightly job does, and gives the password to one step", () => {
+    const same = ({ steps, ...rest }: typeof setup) => ({
+      ...rest,
+      name: undefined,
+      if: undefined,
+      steps: [...steps.slice(0, 3), steps.at(-1)],
+    });
+    expect(same(setup)).toEqual(same(upkeep));
+    expect(setup.steps).toHaveLength(5);
+    expect(setup.steps[3]).toMatchObject({
+      env: {
+        WINDMILL_ADMIN_PASSWORD: "${{ secrets.WINDMILL_ADMIN_PASSWORD }}",
+        WINDMILL_HOST: "windmill.didi.build",
+      },
+      run: "set -euo pipefail\n.github/scripts/windmill-setup.sh\n",
+    });
+    expect(raw.match(/secrets\.WINDMILL_ADMIN_PASSWORD/g)).toHaveLength(1);
   });
 });
 
@@ -175,5 +212,116 @@ describe("windmill-check.sh (integration: bash, jq, a fake kubectl)", () => {
     expect(script).toMatch(
       /\n {2}all\)\n {4}rbac\n {4}network\n {4}pools\n.*windmill-check\.sh" \|\| failures=/,
     );
+  });
+});
+
+describe("windmill-setup.sh (integration: bash, jq, curl, a fake Windmill on localhost)", () => {
+  const PASSWORD = 'made-up"pass\\word-0123456789';
+  const root = mkdtempSync(join(tmpdir(), "windmill-setup-"));
+  // The port-forward: it only has to stay up, since the fake listens on the forwarded port itself.
+  writeFileSync(join(root, "kubectl"), "#!/usr/bin/env bash\nexec sleep 30\n");
+  chmodSync(join(root, "kubectl"), 0o755);
+
+  let password = "changeme";
+  let stuck = false;
+  let settings: Record<string, unknown> = {};
+  let workspaces: unknown[] = [];
+  const server = createServer((request, response) => {
+    let text = "";
+    request.on("data", (chunk: Buffer) => (text += chunk.toString()));
+    request.on("end", () => {
+      const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
+      const answer = (status: number, value = "") =>
+        response.writeHead(status).end(value);
+      const path = request.url ?? "";
+      if (path === "/api/version") return answer(200, "CE v1.921.2");
+      if (path === "/api/auth/login")
+        return body.email === "admin@windmill.dev" &&
+          (body.password === password || (stuck && body.password === "changeme"))
+          ? answer(200, "made-up-session")
+          : answer(400, "Bad request: Invalid login");
+      if (request.headers.authorization !== "Bearer made-up-session")
+        return answer(401);
+      if (path === "/api/users/setpassword") password = String(body.password);
+      else if (path.startsWith("/api/settings/global/"))
+        settings[path.split("/").at(-1) ?? ""] = body.value;
+      else if (path === "/api/workspaces/exists")
+        return answer(200, String(workspaces.length > 0));
+      else if (path === "/api/workspaces/create") workspaces.push(body);
+      else if (path !== "/api/auth/logout") return answer(404);
+      answer(200, "ok");
+    });
+  });
+  beforeAll(() => new Promise<void>((done) => server.listen(18000, "127.0.0.1", done)));
+  afterAll(async () => {
+    await new Promise((done) => server.close(done));
+    rmSync(root, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    password = "changeme";
+    stuck = false;
+    settings = {};
+    workspaces = [];
+  });
+  const setup = (secret: string) =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const child = spawn(resolve(".github/scripts/windmill-setup.sh"), [], {
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          WINDMILL_ADMIN_PASSWORD: secret,
+          WINDMILL_HOST: "windmill.example",
+          WINDMILL_WORKSPACE: "foreman",
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+      child.on("close", (status) => done({ status, stdout, stderr }));
+    });
+
+  it("replaces the first password, sets the address and makes the workspace, and changes nothing the second time", async () => {
+    const first = await setup(PASSWORD);
+    expect(first.stderr).toBe("");
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain("The login has your password now.");
+    expect(password).toBe(PASSWORD);
+    expect(settings).toEqual({
+      base_url: "https://windmill.example",
+      disable_stats: true,
+    });
+    expect(workspaces).toEqual([{ id: "foreman", name: "foreman" }]);
+
+    const second = await setup(PASSWORD);
+    expect(second.status).toBe(0);
+    expect(second.stdout).toContain("The login already has your password.");
+    expect(workspaces).toHaveLength(1);
+    // The session shows only as the mask itself.
+    for (const { stdout } of [first, second]) {
+      expect(stdout).not.toContain(PASSWORD);
+      expect(stdout.replaceAll("::add-mask::made-up-session", "")).not.toContain(
+        "made-up-session",
+      );
+    }
+  });
+
+  it("stops when the first password still works, or when neither password does", async () => {
+    stuck = true;
+    const still = await setup(PASSWORD);
+    expect(still.status).toBe(1);
+    expect(still.stderr).toContain("The password everyone knows still signs in.");
+    stuck = false;
+    password = "changed-in-windmill-itself";
+    const neither = await setup(PASSWORD);
+    expect(neither.status).toBe(1);
+    expect(neither.stderr).toContain("update the secret");
+    expect(password).toBe("changed-in-windmill-itself");
+  });
+
+  it("refuses a short password before it calls anything", async () => {
+    const { status, stderr } = await setup("too-short");
+    expect(status).toBe(1);
+    expect(stderr).toContain("20 to 128 characters");
+    expect(password).toBe("changeme");
   });
 });

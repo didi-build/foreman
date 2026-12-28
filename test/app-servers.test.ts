@@ -23,7 +23,11 @@ describe("the servers in Insights", () => {
 
   it("lists every part of Windmill on its server (D-640)", () => {
     const { clusterDns } = filledSettings().platform;
-    const parts = windmillObjects({ databasePort: 5432, clusterDns }).flatMap((o) =>
+    const parts = windmillObjects({
+      databasePort: 5432,
+      clusterDns,
+      connector: clusterDns,
+    }).flatMap((o) =>
       o.kind === "Deployment"
         ? [...o.spec.template.spec.initContainers, ...o.spec.template.spec.containers]
         : [],
