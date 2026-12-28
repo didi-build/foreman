@@ -193,7 +193,7 @@ function reportsOf(rows: AppReportRow[]): AppDailyReport[] {
 
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   triage: "Triage",
-  council: "Council",
+  council: "The team",
   designer: "Designer",
   developer: "Developer",
   qa: "QA",
