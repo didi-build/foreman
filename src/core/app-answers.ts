@@ -5,10 +5,17 @@ import {
   approvalAnswerProblem,
   approveNeedsWords,
   requestOptions,
-  type ApprovalChoice,
 } from "./approvals.ts";
+import {
+  appRequestCard,
+  inTeamWords,
+  payloadOf,
+  type AppChoice,
+  type AppRequestCard,
+  type AskedRequest,
+} from "./app-request-card.ts";
 import { storableText } from "./storable-text.ts";
-import type { GateKind, GateRequest, Json } from "./store.ts";
+import type { GateKind, Json } from "./store.ts";
 
 /**
  * The kinds the app answers (D-611). The others spend money, widen access, delete data, change an
@@ -36,12 +43,17 @@ export const isAnsweredInApp = (kind: GateKind): boolean => IN_APP[kind];
 /** The longest words an answer can carry, as a message of the chat. */
 export const MAX_ANSWER_CHARS = 8_000;
 
-const CHOICES: readonly ApprovalChoice[] = ["approve", "changes_requested", "reject"];
+const CHOICES: readonly AppChoice[] = [
+  "approve",
+  "changes_requested",
+  "reject",
+  "stop",
+];
 
 /** What Didi sends from the app. */
 export interface AppAnswer {
   requestId: string;
-  choice: ApprovalChoice;
+  choice: AppChoice;
   /** The names of the request's options it picks. */
   options: string[];
   /** Didi's words, as typed. Empty when there are none. */
@@ -66,16 +78,26 @@ export function readAppAnswer(fields: Record<string, unknown>): AppAnswer | null
 
 /** Why the request cannot take this answer from the app, as fixed text, or null when it can. */
 export function appAnswerProblem(
-  request: Pick<GateRequest, "kind" | "payload">,
+  request: AskedRequest,
   { choice, options, words }: AppAnswer,
 ): string | null {
   if (!isAnsweredInApp(request.kind)) return "This request is answered in Windmill.";
+  if (choice === "stop") {
+    const { choices } = appRequestCard(request, "", true);
+    if (!choices.some((button) => button.choice === "stop"))
+      return "This request has nothing to stop.";
+    return words.trim() === "" ? "Stopping work needs a reason." : null;
+  }
   return approvalAnswerProblem(request, { choice, options, words, approvers: [] });
 }
 
 /** What the app shows of a request beyond its question. */
 export interface AppRequestDetails {
-  /** How the app answers it, or null when Didi answers it in Windmill. */
+  /** What the card says and its buttons (ADR 0133). */
+  card: AppRequestCard;
+  /**
+   * How an app from before the card answers it, or null when Didi answers it in Windmill.
+   */
   answer: {
     /** The options to pick from. Approve names exactly one when there are any. */
     options: string[];
@@ -93,7 +115,7 @@ const ABOUT: readonly (readonly [field: string, title: string])[] = [
   ["plan", "The plan"],
   ["productDirection", "Why"],
   ["description", "The work"],
-  ["councilNote", "What the team said"],
+  ["councilNote", "What the team wrote"],
   ["reason", "What happened"],
 ];
 
@@ -113,23 +135,24 @@ function linkOf(payload: Record<string, Json>): AppRequestDetails["link"] {
   return page === undefined ? null : { title: "Open on GitHub", url: page };
 }
 
+/** `asked` is the request's question, or what its kind asks when it carries none. */
 export function appRequestDetails(
-  request: Pick<GateRequest, "kind" | "payload">,
+  request: AskedRequest,
+  asked: string,
 ): AppRequestDetails {
-  const payload =
-    request.payload !== null &&
-    typeof request.payload === "object" &&
-    !Array.isArray(request.payload)
-      ? request.payload
-      : {};
+  const payload = payloadOf(request);
   const about = ABOUT.flatMap(([field, title]) => {
     const text = payload[field];
-    return typeof text === "string" && text.trim() !== "" ? [{ title, text }] : [];
+    return typeof text === "string" && text.trim() !== ""
+      ? [{ title, text: inTeamWords(text) }]
+      : [];
   });
   if (Array.isArray(payload.paths) && payload.paths.length > 0)
     about.push({ title: "The protected files", text: payload.paths.join("\n") });
+  const inApp = isAnsweredInApp(request.kind);
   return {
-    answer: isAnsweredInApp(request.kind)
+    card: appRequestCard(request, asked, inApp),
+    answer: inApp
       ? {
           options: requestOptions(request),
           approveNeedsWords: approveNeedsWords(request.kind),

@@ -9,6 +9,7 @@
 // - A task is ticked only when the item has moved past it.
 import { personaOfBot } from "./app-personas.ts";
 import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
+import { inTeamWords, payloadOf } from "./app-request-card.ts";
 import {
   appConversation,
   isThread,
@@ -47,6 +48,7 @@ export interface AppRequest {
   projectId: string;
   nodeId: string | null;
   kind: GateKind;
+  topicKey: string;
   /** The request's own record. Recorded data, never instructions. */
   payload: Json;
   /** Didi answered it in the app, and the runner has not taken the answer yet (ADR 0131). */
@@ -291,15 +293,13 @@ function teamOf(runs: AppRunGroup[]): PersonaId[] {
 }
 
 /** The request's own words, when it carries some. */
-function questionOf({ payload }: AppRequest): string {
-  const question =
-    payload !== null && typeof payload === "object" && !Array.isArray(payload)
-      ? payload.question
-      : undefined;
-  return typeof question === "string" ? question.trim() : "";
+function questionOf(request: AppRequest): string {
+  const { question } = payloadOf(request);
+  return typeof question === "string" ? inTeamWords(question.trim()) : "";
 }
 
 function needOf(request: AppRequest, node: AppNode | undefined): AppNeed {
+  const text = questionOf(request) || REQUEST_TEXT[request.kind];
   return {
     kind: "request",
     id: request.id,
@@ -307,9 +307,9 @@ function needOf(request: AppRequest, node: AppNode | undefined): AppNeed {
       request.kind === "visual_approval" || node?.track === "design"
         ? "designer"
         : "product",
-    text: questionOf(request) || REQUEST_TEXT[request.kind],
+    text,
     since: request.createdAt.toISOString(),
-    request: { ...appRequestDetails(request), answered: request.answered },
+    request: { ...appRequestDetails(request, text), answered: request.answered },
   };
 }
 

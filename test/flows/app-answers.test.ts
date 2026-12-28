@@ -8,6 +8,7 @@ import { run as fromAppFlow } from "../../flows/build-from-chat.ts";
 import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
 import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
+import { escalationTopic } from "../../src/core/guards/escalation.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
 import type { GateRequest } from "../../src/core/store.ts";
 import { createFlowFixture } from "./flow-fixture.ts";
@@ -120,5 +121,73 @@ describe("an answer from the app", () => {
       { gateRequestId: "broken", outcome: "failed" },
       { gateRequestId: gate.id, outcome: "recorded" },
     ]);
+  });
+});
+
+/** An item that waits for Didi, one that waits for it in turn, and "Stop this work" from the app. */
+async function stopAsked() {
+  const f = await createFlowFixture();
+  await f.live();
+  const node = await f.node("escalated_to_didi");
+  const next = await f.node("blocked", { title: "Comes after it" });
+  await f.store.insertEdge({
+    id: f.deps.ids.next(),
+    fromNode: node.id,
+    toNode: next.id,
+    type: "blocks",
+    createdAt: f.clock.now(),
+  });
+  const gate = await f.openGate(node.id, escalationTopic(node.id), {
+    kind: "escalation",
+    owner: "didi",
+    payload: { question: "How should this go on?" },
+  });
+  f.appAnswers.push({
+    requestId: gate.id,
+    choice: "stop",
+    options: [],
+    words: "Not worth it.",
+  });
+  const state = async (id: string) => (await f.store.getNode(id))?.state;
+  const gateStatus = async () => (await f.store.getGateRequest(gate.id))?.status;
+  return { f, node, next, gate, state, gateStatus };
+}
+
+describe("stopping the work from the app", () => {
+  it("cancels the item and what waits for it, with Didi's words, and asks no more", async () => {
+    const { f, node, next, gate, state, gateStatus } = await stopAsked();
+    expect((await fromAppFlow(f.deps)).answers).toEqual([
+      { gateRequestId: gate.id, outcome: "stopped" },
+    ]);
+    expect(await state(node.id)).toBe("cancelled");
+    expect(await state(next.id)).toBe("cancelled");
+    expect(await gateStatus()).toBe("cancelled");
+    expect(await f.store.listDecisionsForNode(node.id)).toMatchObject([
+      { byActor: "didi", textVerbatim: "Not worth it.", scope: { kind: "cancel" } },
+    ]);
+    expect((await fromAppFlow(f.deps)).answers).toEqual([]);
+  });
+
+  it.each([
+    ["Foreman is paused", "kill_switch"],
+    ["it is a dry run", "dry_run"],
+  ])("waits while %s, and is done afterwards", async (_when, key) => {
+    const { f, node, gate, state, gateStatus } = await stopAsked();
+    await f.setting(key, true);
+    expect((await fromAppFlow(f.deps)).answers).toEqual([
+      { gateRequestId: gate.id, outcome: "waits", problem: key },
+    ]);
+    expect(await state(node.id)).toBe("escalated_to_didi");
+    expect(await gateStatus()).toBe("open");
+    await f.setting(key, false);
+    expect((await fromAppFlow(f.deps)).answers).toMatchObject([{ outcome: "stopped" }]);
+  });
+
+  it("lets a run in progress end first, and asks Didi no more", async () => {
+    const { f, node, state, gateStatus } = await stopAsked();
+    await f.run(node.id, "developer");
+    expect((await fromAppFlow(f.deps)).answers).toMatchObject([{ outcome: "stopped" }]);
+    expect(await state(node.id)).toBe("escalated_to_didi");
+    expect(await gateStatus()).toBe("cancelled");
   });
 });

@@ -400,7 +400,7 @@ Didi's answers to open requests from the app (ADR 0131, D-610). Append-only.
 | Column          | Type        | Notes                                                                   |
 | --------------- | ----------- | ----------------------------------------------------------------------- |
 | gate_request_id | uuid pk fk  | `gate_requests`. One answer for each request                            |
-| choice          | text        | `approve`, `changes_requested` or `reject`                              |
+| choice          | text        | `approve`, `changes_requested`, `reject` or `stop` (migration 0058)     |
 | options         | text[]      | The names of the request's options it picks                             |
 | words           | text        | As Didi typed them, at most 8,000 characters. Empty when there are none |
 | at              | timestamptz |                                                                         |
