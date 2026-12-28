@@ -13,9 +13,11 @@ const perMonth = (item: string): number =>
   Number(new RegExp(`^\\| ${item} +\\| (\\d+) `, "m").exec(sheet)?.[1]);
 
 it("sends the fixed amounts of the cost sheet", () => {
-  const { bills } = appUsage({ models: [] }, "2026-12-28");
+  const { bills } = appUsage({ models: [], deepInfraDays: [] }, "2026-12-28");
   expect(bills.map(({ id, usdPerMonth }) => [id, usdPerMonth])).toEqual([
     ["digitalocean", perMonth("DigitalOcean cluster")],
-    ["supabase", perMonth("Supabase Pro")],
+    ["cloudflare", perMonth("Cloudflare")],
   ]);
+  // Left out while its free plan is in use.
+  expect(perMonth("Supabase")).toBe(0);
 });

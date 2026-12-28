@@ -9,6 +9,7 @@ import {
   type ChatEntry,
   type ChatEvent,
   type ChatPlan,
+  type ChatPlanDraft,
   type NextTurn,
 } from "./chat.ts";
 import { outputProblem, type OutputSchema } from "./output-schema.ts";
@@ -25,6 +26,7 @@ export const FORM_LIMITS = {
   newlySettled: 15,
   settled: 40,
   settledChars: 300,
+  waitsOn: 5,
 } as const;
 
 const CHOICES = {
@@ -128,6 +130,12 @@ export const THREAD_FORM: OutputSchema = {
           type: "boolean",
           description: "True when any screen or anything people see changes.",
         },
+        waitsOn: {
+          type: "array",
+          description:
+            "Only when this plan cannot be built before other work is done: the ids of that work, from the lists you are given. Name them again each time you write the plan.",
+          items: { type: "string" },
+        },
       },
     },
     ready: {
@@ -194,7 +202,7 @@ interface RawMainForm extends RawForm {
 interface RawThreadForm extends RawForm {
   settled?: string[];
   noLongerSettled?: number[];
-  plan?: { title: string; plan: string; productDirection: string; changesUi: boolean };
+  plan?: ChatPlanDraft;
   ready?: boolean;
   ask?: { persona: PersonaId; reason: string };
 }
@@ -319,6 +327,24 @@ export interface ThreadContext {
   events: readonly ChatEvent[];
   plan: ChatPlan;
   turn: NextTurn;
+  /** The work its plan may wait for (./plan-waits.ts). */
+  canWaitFor: ReadonlySet<string>;
+}
+
+/** The work a plan waits for, each named once. */
+function waitsOnOf(
+  raw: string[] | undefined,
+  allowed: ReadonlySet<string>,
+): Pick<ChatPlanDraft, "waitsOn"> {
+  const waitsOn = [...new Set(raw ?? [])];
+  if (waitsOn.length > FORM_LIMITS.waitsOn)
+    refuse(`plan.waitsOn names more than ${FORM_LIMITS.waitsOn} pieces of work`);
+  if (waitsOn.some((id) => !allowed.has(id)))
+    refuse(
+      "plan.waitsOn names an id that is not in the lists, or work that itself waits for this plan",
+    );
+  // Left out when empty, so the hash of a plan that waits for nothing stays as it was.
+  return waitsOn.length > 0 ? { waitsOn } : {};
 }
 
 const same = (a: unknown, b: unknown): boolean =>
@@ -369,6 +395,7 @@ export function readThreadForm(answer: string, context: ThreadContext): FormRead
             PLAN_LIMITS.directionChars,
           ),
           changesUi: form.plan.changesUi,
+          ...waitsOnOf(form.plan.waitsOn, context.canWaitFor),
         }
       : plan.draft;
 

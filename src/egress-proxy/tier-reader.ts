@@ -1,5 +1,6 @@
-// Reading the tier a model provider served from its response body (D-423, ADR 0114 section 8,
-// O-151), for the proxy's tally (./served-tiers.ts). The proxy passes each response through
+// Reading the tier a model provider served and the tokens it counted from its response body
+// (D-423, D-622, ADR 0114 section 8, O-151), for the proxy's tallies (./served-tiers.ts,
+// ./served-use.ts). The proxy passes each response through
 // unchanged (./proxy.ts) and hands this reader each chunk only after the chunk was passed on to
 // the agent. The reader keeps its own copy of what it needs, never writes to the response, never
 // throws and reports once, so a body it cannot read is counted `unknown` and the agent gets the
@@ -12,6 +13,9 @@
 // is read from a decompressed copy. Any other encoding, more than one, or a body that is neither
 // JSON nor an event stream is not read.
 //
+// Beside the tier it reads `usage`: of a JSON body, or of a stream's events, where Anthropic's
+// first event carries it under `message`. A body that is not read has none.
+//
 // Bounds, each per response: a JSON body is kept up to 1 MiB; a stream's current line and its
 // current event up to 1 MiB each; compressed input waiting for the decompressor up to 1 MiB; and
 // at most 64 MiB is decompressed. Past a bound the request is `unknown`, except that an over-long
@@ -22,7 +26,9 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
+import { isObject } from "./log-lines.ts";
 import { tierOf, type RequestTier, type TallyTier } from "./served-tiers.ts";
+import { mergeUsage, type UsedTokens } from "./served-use.ts";
 
 export interface TierReadLimits {
   maxJsonBytes: number;
@@ -42,7 +48,15 @@ export const TIER_READ_LIMITS: TierReadLimits = {
 /** The most responses the proxy reads at once; any others are counted `unknown`. */
 export const MAX_CONCURRENT_TIER_READS = 4;
 
-export interface TierReader {
+/** What one served response said: its tier, and the tokens it used, or null when it named none. */
+export interface ServedAnswer {
+  tier: RequestTier;
+  tokens: UsedTokens | null;
+}
+
+const UNREAD: ServedAnswer = { tier: "unknown", tokens: null };
+
+export interface ServedReader {
   /** A chunk of the response body, given after it was passed on. Never throws. */
   push(chunk: Buffer): void;
   /** The body ended (`complete`) or was cut short. Only the first call counts. Never throws. */
@@ -52,7 +66,7 @@ export interface TierReader {
 /** What a body reads as, from what has been pushed. Throws only on a bug; the caller catches. */
 interface Scanner {
   push(chunk: Buffer): void;
-  result(complete: boolean): RequestTier;
+  result(complete: boolean): ServedAnswer;
 }
 
 interface InnerReader {
@@ -64,25 +78,22 @@ interface InnerReader {
 
 type Encoding = "identity" | "gzip" | "deflate" | "br";
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * A reader for one served response. `report` is called once with what the body read as, when it
  * has been read (for a compressed body, after the decompressor has finished).
  */
-export function readServedTier(
+export function readServed(
   headers: IncomingHttpHeaders,
-  report: (tier: RequestTier) => void,
+  report: (answer: ServedAnswer) => void,
   limits: TierReadLimits = TIER_READ_LIMITS,
-): TierReader {
+): ServedReader {
   let settled = false;
   let finished = false;
-  const settle = (tier: RequestTier): void => {
+  const settle = (answer: ServedAnswer): void => {
     if (settled) return;
     settled = true;
     try {
-      report(tier);
+      report(answer);
     } catch {
       // Counting is best effort. The response is never touched.
     }
@@ -99,7 +110,7 @@ export function readServedTier(
     } catch {
       // Already released.
     }
-    settle("unknown");
+    settle(UNREAD);
   };
   return {
     push(chunk) {
@@ -115,7 +126,7 @@ export function readServedTier(
       finished = true;
       if (settled) return;
       if (inner === undefined) {
-        settle("unknown");
+        settle(UNREAD);
         return;
       }
       try {
@@ -129,13 +140,13 @@ export function readServedTier(
 
 function createReader(
   headers: IncomingHttpHeaders,
-  settle: (tier: RequestTier) => void,
+  settle: (answer: ServedAnswer) => void,
   limits: TierReadLimits,
 ): InnerReader {
   const kind = bodyKind(headers["content-type"]);
   const encoding = encodingOf(headers["content-encoding"]);
   if (kind === null || encoding === null) {
-    return { push: () => {}, finish: () => settle("unknown"), stop: () => {} };
+    return { push: () => {}, finish: () => settle(UNREAD), stop: () => {} };
   }
   const scanner = kind === "json" ? jsonScanner(limits) : eventScanner(limits);
   if (encoding === "identity") {
@@ -185,7 +196,7 @@ function decompressor(encoding: Exclude<Encoding, "identity">): Transform {
 function decompressing(
   encoding: Exclude<Encoding, "identity">,
   scanner: Scanner,
-  settle: (tier: RequestTier) => void,
+  settle: (answer: ServedAnswer) => void,
   limits: TierReadLimits,
 ): InnerReader {
   const zip = decompressor(encoding);
@@ -198,7 +209,7 @@ function decompressing(
   };
   const giveUp = (): void => {
     stop();
-    settle("unknown");
+    settle(UNREAD);
   };
   zip.on("error", giveUp);
   zip.on("data", (chunk: Buffer) => {
@@ -217,9 +228,9 @@ function decompressing(
   zip.on("end", () => {
     if (stopped) return;
     try {
-      const tier = scanner.result(true);
+      const answer = scanner.result(true);
       stop();
-      settle(tier);
+      settle(answer);
     } catch {
       giveUp();
     }
@@ -239,9 +250,9 @@ function decompressing(
         zip.end();
         return;
       }
-      const tier = scanner.result(false);
+      const answer = scanner.result(false);
       stop();
-      settle(tier);
+      settle(answer);
     },
     stop,
   };
@@ -258,6 +269,13 @@ const parseJson = (text: string): unknown => {
 /** The tier the top-level `service_tier` of a parsed body names, or null. */
 const namedTier = (value: unknown): TallyTier | null =>
   isObject(value) ? tierOf(value.service_tier) : null;
+
+/** The tokens after one parsed body or event: its `usage`, or that of the `message` it starts. */
+function namedTokens(earlier: UsedTokens | null, value: unknown): UsedTokens | null {
+  if (!isObject(value)) return earlier;
+  const started = isObject(value.message) ? value.message.usage : undefined;
+  return mergeUsage(earlier, value.usage ?? started);
+}
 
 /** A JSON body: kept whole up to its bound, parsed once it has ended. */
 function jsonScanner(limits: TierReadLimits): Scanner {
@@ -276,10 +294,11 @@ function jsonScanner(limits: TierReadLimits): Scanner {
       parts.push(Buffer.from(chunk));
     },
     result(complete) {
-      if (!complete || over) return "unknown";
+      if (!complete || over) return UNREAD;
       const text = Buffer.concat(parts).toString("utf8");
       parts = [];
-      return namedTier(parseJson(text)) ?? "unknown";
+      const body = parseJson(text);
+      return { tier: namedTier(body) ?? "unknown", tokens: namedTokens(null, body) };
     },
   };
 }
@@ -293,6 +312,7 @@ function jsonScanner(limits: TierReadLimits): Scanner {
  */
 function eventScanner(limits: TierReadLimits): Scanner {
   const named = new Set<TallyTier>();
+  let tokens: UsedTokens | null = null;
   // The start of the current line, copied, when a chunk ended inside it.
   let pending: Buffer[] = [];
   let pendingSize = 0;
@@ -306,8 +326,10 @@ function eventScanner(limits: TierReadLimits): Scanner {
   const dispatch = (): void => {
     if (hasData && !eventTooLong) {
       const text = data.join("\n");
-      const tier = text === "[DONE]" ? null : namedTier(parseJson(text));
+      const event = text === "[DONE]" ? null : parseJson(text);
+      const tier = namedTier(event);
       if (tier !== null) named.add(tier);
+      tokens = namedTokens(tokens, event);
     }
     data = [];
     dataSize = 0;
@@ -381,8 +403,9 @@ function eventScanner(limits: TierReadLimits): Scanner {
       }
       pending = [];
       data = [];
-      if (named.size === 0) return "unknown";
-      return named.size === 1 ? ([...named][0] as TallyTier) : "mixed";
+      const [first] = named;
+      if (first === undefined) return { tier: "unknown", tokens };
+      return { tier: named.size === 1 ? first : "mixed", tokens };
     },
   };
 }

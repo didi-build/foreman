@@ -1,0 +1,66 @@
+name: Windmill upkeep
+
+# Every night, for Foreman's own Windmill on its server (ADR 0136, D-644): check that it works
+# (windmill-check.sh), then empty the script versions that newer ones replaced more than 14 days
+# ago (windmill-trim.sh).
+#
+# It runs in the environment `platform` (main only) for the DigitalOcean token, and fetches its own
+# short-lived cluster credential as the Platform workflow does (D-340). It deploys nothing, so a
+# nightly run needs no approval (D-604). It checks out `.github/` only. The repository is public,
+# so the log shows counts and sizes only.
+#
+# When a run fails, GitHub emails whoever last changed the schedule.
+
+on:
+  schedule:
+    - cron: "47 8 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: windmill-upkeep
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  CLUSTER_NAME: foreman
+
+jobs:
+  upkeep:
+    name: windmill-upkeep
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: platform
+    permissions:
+      contents: read
+    env:
+      CREDENTIAL_SECONDS: "900"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Install kubectl and doctl at pinned versions
+        run: |
+          set -euo pipefail
+          .github/scripts/install-cluster-tools.sh
+      - name: Fetch a short-lived cluster credential
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/scripts/cluster-credential.sh
+      - name: Check that Windmill works
+        run: |
+          set -euo pipefail
+          .github/scripts/windmill-check.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Empty the old script versions
+        run: |
+          set -euo pipefail
+          .github/scripts/windmill-trim.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the credential
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig"

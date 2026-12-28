@@ -865,6 +865,7 @@ describe("cluster objects (unit: render)", () => {
         .map((o) => o.metadata.name);
     expect(namespaces({ quota: EVAL_QUOTA })).toEqual([
       PLATFORM_NAMESPACE,
+      "foreman-windmill",
       "foreman-runner",
       "agents-rehearsal",
       EVAL_NAMESPACE,
@@ -883,7 +884,7 @@ describe("cluster objects (unit: render)", () => {
     expect(EVAL_NAMESPACE.startsWith("agents-")).toBe(false);
   });
 
-  it("lists the platform, the runner's namespace and each project's agent namespace", () => {
+  it("lists the platform, Windmill's namespace, the runner's namespace and each project's agent namespace", () => {
     const list = clusterObjects({
       platform: PLATFORM,
       projects: [
@@ -905,6 +906,7 @@ describe("cluster objects (unit: render)", () => {
       .map((o) => o.metadata.name);
     expect(namespaces).toEqual([
       PLATFORM_NAMESPACE,
+      "foreman-windmill",
       "foreman-runner",
       "agents-rehearsal",
     ]);

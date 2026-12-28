@@ -6,6 +6,7 @@
 // result line from the agent's, and fills the run's served tier from it when the agent reported
 // none. The line's format and its parser live here together, so the two cannot drift apart.
 // The line holds counts only: never a body, a header value or a credential.
+import { isCount, isObject, newestLine } from "./log-lines.ts";
 
 /** The tiers a request can be counted under, each a `runs.service_tier_served` value. */
 export const TALLY_TIERS = ["standard", "flex", "priority"] as const;
@@ -26,8 +27,6 @@ export type RunServedTier = TallyTier | "mixed" | null;
 
 /** The message of the tally line. */
 export const SERVED_TIERS_MESSAGE = "served tiers";
-/** The service name the proxy's logger writes on every line (./main.ts). */
-const SERVICE = "egress-proxy";
 const KEYS: readonly RequestTier[] = [...TALLY_TIERS, "mixed", "unknown"];
 
 export function emptyTally(): ServedTierTally {
@@ -63,11 +62,6 @@ export function servedTierOf(tally: ServedTierTally): RunServedTier {
   return served.length === 1 ? (served[0] as TallyTier) : "mixed";
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-
 /**
  * The tally from the newest tally line of a proxy's log, or null. A line counts as a tally line
  * by its message; the newest one must be well formed (the proxy's service, level and run id, and
@@ -78,31 +72,7 @@ export function parseServedTiersLog(
   log: string | null,
   runId: string,
 ): ServedTierTally | null {
-  if (!log) return null;
-  const lines = log.split("\n");
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const line = (lines[i] as string).trim();
-    if (!line.startsWith("{")) continue;
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!isObject(value) || value.message !== SERVED_TIERS_MESSAGE) continue;
-    return readTallyLine(value, runId);
-  }
-  return null;
-}
-
-function readTallyLine(
-  line: Record<string, unknown>,
-  runId: string,
-): ServedTierTally | null {
-  if (line.service !== SERVICE || line.level !== "info" || line.runId !== runId) {
-    return null;
-  }
-  const counts = line.servedTiers;
+  const counts = newestLine(log, SERVED_TIERS_MESSAGE, runId)?.servedTiers;
   if (!isObject(counts) || Object.keys(counts).length !== KEYS.length) return null;
   const tally = emptyTally();
   for (const key of KEYS) {

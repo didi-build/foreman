@@ -730,7 +730,7 @@ describe("who accepted every plan, and the daily check's list (unit: D-307, D-30
       },
     ]);
     const text = renderDailyCheck(check);
-    expect(text).toContain("Accepted by the Council (1):");
+    expect(text).toContain("Accepted by the team (1):");
     expect(text).toContain(
       `- "Broken link in docs/a.md" (item ${t.idea.id}), ${acceptedAt.toISOString().slice(0, 16).replace("T", " ")} UTC. Plan: "Fix the broken link in docs/a.md.". Why Didi was not needed: "A broken docs link; nothing a user sees."`,
     );

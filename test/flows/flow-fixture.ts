@@ -52,6 +52,7 @@ import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
+import type { ModelBill } from "../../src/core/model-bills.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { SUBMITTABLE_STATES } from "../../src/core/plans.ts";
 import type { ReconcileDeps } from "../../src/core/reconcile.ts";
@@ -291,6 +292,23 @@ export function flowDepsFor(
   const bootstrap = createFakeBootstrap();
   const addOnlyApplies = createFakeAddOnlyApplies();
   const modelEval = createFakeModelEval();
+  /** DeepInfra's bill: the same use every day, until a test makes it fail. */
+  const billControl = { fail: false };
+  const modelBill: ModelBill = {
+    async read() {
+      if (billControl.fail) throw new Error("DeepInfra answered 503");
+      return [
+        {
+          model: "maker/one",
+          usd: 0.5,
+          requests: 7,
+          inputTokens: 100,
+          cachedTokens: 60,
+          outputTokens: 9,
+        },
+      ];
+    },
+  };
   /** The app's threads whose plan Didi tapped "Build it" on (ADR 0129). */
   const threads: ChatRecord[] = [];
   /** Didi's answers from the app (ADR 0131). */
@@ -323,6 +341,7 @@ export function flowDepsFor(
     bootstrapRuns: bootstrap,
     addOnlyApplies,
     modelEval,
+    modelBill,
     projectSummaries: {
       async save(projectId, summary) {
         summaries.set(projectId, summary);
@@ -392,6 +411,7 @@ export function flowDepsFor(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    billControl,
     sentAlerts,
     alertControl,
     threads,
@@ -431,6 +451,7 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    billControl,
     sentAlerts,
     alertControl,
     threads,
@@ -481,6 +502,7 @@ export async function createFlowFixture(
     bootstrap,
     addOnlyApplies,
     modelEval,
+    billControl,
     sentAlerts,
     alertControl,
     threads,

@@ -217,9 +217,10 @@ describe.skipIf(!adminUrl)(
       // 0030 the product secret names (O-163), 0046 the app's sessions (D-582), 0047 the daily
       // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
-      // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131) and 0059 the
-      // closures (ADR 0134).
-      expect(Number(count.out)).toBe(33);
+      // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131), 0059 the closures
+      // (ADR 0134), 0060 the early starts (ADR 0135) and 0061 the days of DeepInfra's bill
+      // (D-623).
+      expect(Number(count.out)).toBe(35);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */

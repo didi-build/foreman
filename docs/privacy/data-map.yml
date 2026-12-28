@@ -125,8 +125,8 @@ other_items:
     purpose: Planning work with the operator and answering questions about it.
     storage: >-
       Supabase Postgres, ca-central-1, tables factory.chats, factory.chat_messages,
-      factory.chat_plans, factory.chat_calls, factory.chat_builds, factory.app_answers and
-      factory.app_closures. What the
+      factory.chat_plans, factory.chat_calls, factory.chat_builds, factory.chat_early_starts,
+      factory.app_answers and factory.app_closures. What the
       operator says in a thread also goes with its plan when it is built, as the answers of any
       planned idea do. An answer to a request also becomes a decision, as one from Windmill does. The
       app's service logs no message.

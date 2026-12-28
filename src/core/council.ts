@@ -179,6 +179,7 @@ import { outputProblem, type OutputSchema } from "./output-schema.ts";
 import type { BotProfile } from "./reconcile.ts";
 import { quoted } from "./task-input.ts";
 import { FINDING_SOURCE } from "./finding-ideas.ts";
+import { forDidiJson, readForDidi, type ForDidi } from "./for-didi.ts";
 import { isScannerIdea, SCANNER_GONE_PREFIX } from "./scan-ideas.ts";
 import {
   COUNCIL_PLAN_PREFIX,
@@ -257,6 +258,8 @@ const NOT_AN_ATTEMPT: readonly (string | null)[] = ["usage_exhausted", "cancelle
 
 /** The fields of each answer, as the readers below check them. */
 const ESCALATION_FIELDS = ["outcome", "note", "changesProductDirection", "passesGate"];
+/** Only an answer that goes to Didi carries it (D-621). */
+const FOR_DIDI_FIELD = "forDidi";
 
 export type { Verdict };
 
@@ -265,6 +268,8 @@ export interface EscalationAnswer {
   note: string;
   changesProductDirection: boolean;
   passesGate: boolean;
+  /** What Didi is asked, when the answer goes to Didi (D-621). */
+  forDidi?: ForDidi;
 }
 
 export interface ReversalAnswer {
@@ -621,9 +626,10 @@ export function readEscalationAnswer(
   value: unknown,
 ): { answer: EscalationAnswer } | { problem: string } {
   if (!isObject(value)) return { problem: "the answer is not an object" };
-  const shape = exactKeys(value, ESCALATION_FIELDS, "the answer ");
+  const { [FOR_DIDI_FIELD]: asked, ...rest } = value;
+  const shape = exactKeys(rest, ESCALATION_FIELDS, "the answer ");
   if (shape) return { problem: shape };
-  const { outcome, note, changesProductDirection, passesGate } = value;
+  const { outcome, note, changesProductDirection, passesGate } = rest;
   if (outcome !== "resolve" && outcome !== COUNCIL_CANNOT_RESOLVE) {
     return { problem: "outcome must be resolve or cannot_resolve" };
   }
@@ -635,8 +641,18 @@ export function readEscalationAnswer(
   }
   if (typeof passesGate !== "boolean")
     return { problem: "passesGate must be true or false" };
+  const forDidi = asked === undefined ? undefined : readForDidi(asked);
+  if (forDidi === null) {
+    return { problem: "forDidi must hold a question, why, a suggestion and stop" };
+  }
   return {
-    answer: { outcome, note: noteOf(note), changesProductDirection, passesGate },
+    answer: {
+      outcome,
+      note: noteOf(note),
+      changesProductDirection,
+      passesGate,
+      ...(forDidi === undefined ? {} : { forDidi }),
+    },
   };
 }
 
@@ -743,30 +759,30 @@ export function readCouncilPlanAnswer(
 
 /** What Didi is asked when the Council gave no usable plan for a scanner idea (D-307). */
 export const COUNCIL_PLAN_NO_ANSWER =
-  "The Council gave no usable plan for this idea the Scanner filed. You can plan it in the planning chat.";
+  "The team gave no usable plan for this idea the Scanner filed. You can plan it in the planning chat.";
 
 /** The same for an idea filed from a bot's out-of-scope finding (D-316 (1), (2)). */
 export const COUNCIL_FINDING_PLAN_NO_ANSWER =
-  "The Council gave no usable plan for this idea a bot found outside its own item. You can plan it in the planning chat.";
+  "The team gave no usable plan for this idea a bot found outside its own item. You can plan it in the planning chat.";
 
 /** The same for a replan after Didi sent the Council's plan back (D-316 (2), (3)). */
 export const COUNCIL_REPLAN_NO_ANSWER =
-  "The Council gave no usable new plan for this idea after you sent its plan back. You can plan it in the planning chat.";
+  "The team gave no usable new plan for this idea after you sent its plan back. You can plan it in the planning chat.";
 
 /** What Didi is asked when the Council's answer on a scanner idea needs Didi (D-301). */
 const SCANNER_GONE_DIDI = {
   cannot_decide:
-    "The Scanner no longer finds any of this idea's findings, and the Council could not decide whether to stop it.",
+    "The Scanner no longer finds any of this idea's findings, and the team could not decide whether to stop it.",
   no_answer:
-    "The Scanner no longer finds any of this idea's findings, and the Council gave no usable answer on whether to stop it.",
+    "The Scanner no longer finds any of this idea's findings, and the team gave no usable answer on whether to stop it.",
 } as const;
 
 /** What Didi is told when the Council's answer on a work item needs Didi (D-308). */
 const STILL_NEEDED_DIDI = {
   cannot_decide:
-    "The Council was asked whether this work item is still needed and could not decide. Keeping or cancelling it is yours.",
+    "The team was asked whether this work item is still needed and could not decide. Keeping or cancelling it is yours.",
   no_answer:
-    "The Council was asked whether this work item is still needed and gave no usable answer. Keeping or cancelling it is yours.",
+    "The team was asked whether this work item is still needed and gave no usable answer. Keeping or cancelling it is yours.",
 } as const;
 
 const STILL_NEEDED_REASONS: readonly string[] = [
@@ -1380,6 +1396,7 @@ export function createCouncil(options: CouncilOptions) {
         outcome: answer.outcome,
         changesProductDirection: answer.changesProductDirection,
         passesGate: answer.passesGate,
+        ...(answer.forDidi ? { forDidi: forDidiJson(answer.forDidi) } : {}),
         ...discussionOf(discussion),
       },
       textVerbatim: answer.note,
@@ -1806,7 +1823,7 @@ export function createCouncil(options: CouncilOptions) {
             blocking: true,
             payload: {
               question:
-                "A decision was reversed, and the Council could not decide whether the work on these items still stands.",
+                "A decision was reversed, and the team could not decide whether the work on these items still stands.",
               decisionId: q.decisionId,
               nodeIds: undecided,
               councilDecisionId: decision.id,
@@ -2566,7 +2583,7 @@ export function createCouncil(options: CouncilOptions) {
         blocking: true,
         payload: {
           question:
-            "A decision was reversed, and the Council gave no usable answer on what to redo.",
+            "A decision was reversed, and the team gave no usable answer on what to redo.",
           decisionId: q.decisionId,
           nodeIds: q.staleNodeIds,
           reason,

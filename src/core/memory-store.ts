@@ -18,6 +18,7 @@ import {
   type GateRequest,
   type GithubDelivery,
   type Json,
+  type ModelBillDay,
   type ModelEvalJob,
   type ModelEvalResult,
   type Node,
@@ -61,6 +62,8 @@ interface State {
   decisionPointOutcomes: Map<string, DecisionPointOutcome>;
   scans: Map<string, ScanRecord>;
   dailyReports: Map<string, DailyReportRecord>;
+  /** By provider and day. */
+  modelBillDays: Map<string, ModelBillDay>;
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
@@ -90,6 +93,7 @@ const emptyState = (closures: readonly Closure[]): State => ({
   decisionPointOutcomes: new Map(),
   scans: new Map(),
   dailyReports: new Map(),
+  modelBillDays: new Map(),
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
@@ -558,6 +562,15 @@ function ops(state: State): StoreOps {
     async insertDailyReport(report) {
       insertUnique(state.dailyReports, report.id, report, "daily_checks_pkey");
     },
+    async saveModelBillDay(bill) {
+      state.modelBillDays.set(`${bill.provider} ${bill.day}`, copy(bill));
+    },
+    async listModelBillDays(provider, since) {
+      return [...state.modelBillDays.values()]
+        .filter((bill) => bill.provider === provider && bill.day >= since)
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .map((bill) => copy(bill));
+    },
 
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
@@ -669,6 +682,7 @@ function cloneState(state: State): State {
     decisionPointOutcomes: new Map(state.decisionPointOutcomes),
     scans: new Map(state.scans),
     dailyReports: new Map(state.dailyReports),
+    modelBillDays: new Map(state.modelBillDays),
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),

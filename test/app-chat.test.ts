@@ -127,7 +127,7 @@ async function start(): Promise<void> {
     insights: {
       costs: [],
       reports: [],
-      usage: { models: [] },
+      usage: { models: [], deepInfraDays: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
@@ -396,7 +396,7 @@ describe("what a thread knows of its project", () => {
     expect(blocks).toHaveLength(3);
     expect(blocks[0]!.text).toContain("Labels on each note.");
     expect(blocks[1]!.text).toContain("Search");
-    expect(blocks[2]!.text).toContain("- Sharing: being planned");
+    expect(blocks[2]!.text).toContain("- id t2: Sharing: being planned");
   });
 
   it("tells the main chat nothing of them", async () => {
@@ -438,6 +438,7 @@ describe("Build it", () => {
     expect(store.chats.get("t1")!.build).toEqual({
       planVersion: 2,
       hash: chatPlanHash(PLAN),
+      startedAnyway: false,
     });
     expect(buildStarts).toBe(1);
     expect(await work()).toMatchObject({ stage: "building", needs: [] });
@@ -472,6 +473,45 @@ describe("Build it", () => {
     expect((await tap()).status).toBe(204);
     expect((await work())?.stage).toBe("building");
     expect(logs.join("\n")).toContain("a tap waits for the next pass");
+  });
+
+  describe("on a plan that waits for other work (ADR 0135)", () => {
+    const start = (workId: unknown) => post("/works/start-anyway", { workId });
+    const waiting = { ...PLAN, draft: { ...PLAN.draft, waitsOn: ["t2"] } };
+
+    beforeEach(() => {
+      store.put("t2", "p1", didi("Tags"), said("product", 1, "Which?"));
+      store.chats.get("t1")!.plan = waiting;
+    });
+    const shownWork = async () =>
+      (await workspace()).works.find(({ id }) => id === "t1");
+
+    it("shows what it waits for, until Didi starts it anyway", async () => {
+      await tap({ hash: chatPlanHash(waiting) });
+      expect(await shownWork()).toMatchObject({
+        stage: "building",
+        waitsOn: [{ workId: "t2", ended: false }],
+      });
+      expect((await start("t1")).status).toBe(204);
+      expect(buildStarts).toBe(2);
+      expect((await shownWork())?.waitsOn).toEqual([]);
+      // A second tap changes nothing.
+      expect((await start("t1")).status).toBe(204);
+    });
+
+    it.each([
+      ["a plan Didi has not approved", "t1", 404],
+      ["an unknown thread", "t9", 404],
+      ["no thread", null, 400],
+    ])("starts nothing for %s", async (_what, workId, expected) => {
+      expect((await start(workId)).status).toBe(expected);
+      expect(buildStarts).toBe(0);
+    });
+
+    it("needs a session", async () => {
+      const headers = { authorization: "Bearer bad" };
+      expect((await post("/works/start-anyway", {}, { headers })).status).toBe(401);
+    });
   });
 
   it("leaves the plan as it is, and lets the team only talk", async () => {
@@ -750,6 +790,11 @@ describe("closing and archiving (ADR 0134)", () => {
     expect(closures).toEqual([{ ...CLOSED, projectId: null }]);
     expect(buildStarts).toBe(0);
     expect(logs.join("\n")).not.toContain(CLOSED.reason);
+  });
+
+  it("tells the runner that a plan is already done, since another may wait for it", async () => {
+    expect((await mark({ ...CLOSED, mark: "already_done" })).status).toBe(204);
+    expect(buildStarts).toBe(1);
   });
 
   it.each([{ workId: "t1" }, { projectId: "p1" }])(

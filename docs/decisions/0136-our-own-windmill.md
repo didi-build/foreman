@@ -1,0 +1,50 @@
+# 0136. Foreman's own Windmill
+
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-644).
+- **Date:** 2026-12-28
+- **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
+
+## Summary for Didi
+
+- Foreman gets its own Windmill, on a new server, with the free edition only. Runs no longer cost anything each.
+- The server and a disk cost about 25 USD a month. Windmill Cloud, about 30 USD a month, ends two quiet weeks after the switch-over.
+- Windmill's data is on a disk of its own. Replacing the server, updating its system or updating Windmill does not touch it.
+- **What it needs from you now:** nothing. You are asked again before Windmill gets a web address and before the switch-over.
+
+## Context
+
+December was a quiet month for the agents, and Windmill Cloud still counted close to 30,000 executions. Each further 10,000 is another 10 USD, so the cost grows with the work Foreman does.
+
+Didi, 2026-12-28: "I think we need to move now before we start actually ramping up agent usage", and "I only want to use the free version". Didi also asked what happens to the data when the server has an issue or its images are updated: "I'm worried the data would be lost".
+
+A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does all that Foreman uses, once each flow is uploaded as an ordinary script (D-637).
+
+## Decision
+
+1. **A node pool of its own in the cluster we have (D-640).** One server of 2 processors and 4 GB, labelled and tainted `foreman/pool=windmill`, in Toronto. Deploys, checks, firewall and updates are the ones the cluster already has.
+   - Rejected: the platform's server. It has too little free memory, and a busy flow would slow the services down.
+   - Rejected: a separate server outside the cluster. It would need its own updates, access and deploys.
+2. **One pod with Postgres, the server and three workers (D-641).** Postgres listens on a socket in a folder that only this pod has, and on no network address. So there is no database password. Kubernetes starts Postgres first and stops it last.
+   - Rejected: Postgres in its own pod. It would need a password and a network opening, and with one server it would not be any safer.
+   - Rejected: Windmill's all-in-one mode. It runs one job at a time.
+   - A flow's code could reach Windmill's database through the socket. That is so in every layout where workers read the database themselves. All flows come from this repository through a reviewed pull request.
+3. **The data on a retained disk (D-642).** The claim uses DigitalOcean's class that keeps the disk when its claim is deleted. The pod is replaced by stopping the old one first, since the disk takes one pod at a time. Windmill is away for about a minute then. The services already live with that: the reconcile pass picks up a start that failed.
+4. **A look and a clean-up every night (D-644).** A GitHub Actions job checks that the pod is ready, that every worker answers and that the disk is at most 80% full. A failed check fails the run, and GitHub emails it. The job then empties script versions that a newer one replaced and that are more than 14 days old, as Windmill's own "delete script" does. It keeps a version that an unfinished job still uses. Every version's code stays in git. The same check runs after each change to the cluster.
+5. **No way in yet.** The namespace accepts no traffic. Its first login is replaced before it gets an address.
+
+## Constraints
+
+- The free edition only. Nothing may depend on a paid feature.
+- Images are pinned by version and digest. Postgres stays on major version 18: a newer major cannot read its files, and needs a dump and a restore.
+- An infrastructure plan that deletes or replaces something still stops until Didi starts it by hand (ADR 0130).
+
+## Still to come
+
+- A backup every night to Cloudflare R2, and one before each Windmill update.
+- Replacing the server on purpose, with data on it, before the switch-over.
+
+## How success is judged
+
+- After the server is replaced on purpose, every script, schedule, variable and past run is still there.
+- A full round of the flows succeeds on it before Windmill Cloud is left.
+- Windmill Cloud is cancelled and the month's bill for running flows is the server and its disk only.

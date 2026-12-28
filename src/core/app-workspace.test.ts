@@ -3,12 +3,15 @@
 // routes. Made-up data only.
 import { describe, expect, it } from "vitest";
 
+import type { ChatRecord } from "./app-chats.ts";
 import {
   appWorkspace,
   type AppNode,
   type AppRecords,
   type AppRequest,
 } from "./app-workspace.ts";
+import { NO_PLAN } from "./chat.ts";
+import { canWaitFor } from "./plan-waits.ts";
 import type { Closure } from "./store.ts";
 
 const NOW = new Date("2026-12-22T03:30:00Z");
@@ -67,7 +70,7 @@ function show(over: Partial<AppRecords>) {
     insights: {
       costs: [],
       reports: [],
-      usage: { models: [] },
+      usage: { models: [], deepInfraDays: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
@@ -171,6 +174,90 @@ describe("a piece of work", () => {
   it("comes newest first", () => {
     const nodes = [idea("old"), idea("new")];
     expect(works({ nodes }).map(({ id }) => id)).toEqual(["new", "old"]);
+  });
+});
+
+describe("a plan that waits for other work (ADR 0135)", () => {
+  const draft = {
+    title: "Later",
+    plan: "A box.",
+    productDirection: "",
+    changesUi: false,
+  };
+  const thread = (id: string, waitsOn: string[], over: Partial<ChatRecord> = {}) => ({
+    id,
+    projectId: "p1",
+    title: `Thread ${id}`,
+    createdAt: later(),
+    events: [],
+    plan: { settled: [], draft: { ...draft, waitsOn }, ready: true },
+    planVersion: 1,
+    costUsd: 0,
+    build: { planVersion: 1, hash: "h", startedAnyway: false },
+    ...over,
+  });
+  const nodes = [
+    idea("going"),
+    node("g", { state: "in_development" }),
+    idea("finished"),
+    node("f", { state: "done" }),
+    idea("stopped"),
+    node("s", { state: "cancelled" }),
+  ];
+  const edges = [split("going", "g"), split("finished", "f"), split("stopped", "s")];
+  const waitsOf = (chats: ChatRecord[], id = "t1") =>
+    works({ nodes, edges, chats }).find((work) => work.id === id)?.waitsOn;
+
+  it("names what is still to be done, and what never will be", () => {
+    const chats = [
+      thread("t1", ["going", "finished", "stopped", "t2", "old"]),
+      thread("t2", [], { plan: NO_PLAN, build: null }),
+    ];
+    expect(waitsOf(chats)).toEqual([
+      { workId: "going", title: "Idea going", ended: false },
+      { workId: "stopped", title: "Idea stopped", ended: true },
+      { workId: "t2", title: "Thread t2", ended: false },
+      { workId: "old", title: "An older plan", ended: false },
+    ]);
+  });
+
+  it("goes by Didi's marks on the other work, and drops its own wait once closed", () => {
+    const chats = [thread("t1", ["going", "t2"]), thread("t2", [])];
+    const marked = (workId: string, mark: Closure["mark"]) =>
+      works({
+        nodes,
+        edges,
+        chats,
+        closures: [{ workId, projectId: null, mark, reason: "", at: later() }],
+      }).find(({ id }) => id === "t1")?.waitsOn;
+    expect(marked("going", "already_done")).toMatchObject([{ workId: "t2" }]);
+    expect(marked("t2", "wont_do")).toMatchObject([
+      { workId: "going", ended: false },
+      { workId: "t2", ended: true },
+    ]);
+    expect(marked("t1", "wont_do")).toEqual([]);
+  });
+
+  it("waits for nothing once Didi started it anyway, or once its idea is there", () => {
+    const build = { planVersion: 1, hash: "h", startedAnyway: true };
+    expect(waitsOf([thread("t1", ["going"], { build })])).toEqual([]);
+    expect(waitsOf([thread("finished", ["going"])], "finished")).toEqual([]);
+  });
+
+  it("may wait for any work but itself, what waits for it and a lone request", () => {
+    const chats = [
+      thread("t1", ["going"]),
+      thread("t2", ["t1"]),
+      thread("t3", ["t2"]),
+      thread("t4", []),
+    ];
+    const all = works({ nodes, edges, chats, requests: [request("r1")] });
+    expect(all.map(({ id }) => id)).toContain("r1");
+    expect(
+      canWaitFor(all, "t1")
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(["finished", "going", "t4"]);
   });
 });
 

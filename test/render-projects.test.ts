@@ -184,6 +184,7 @@ describe("the render from the settings repository (unit: D-377, ADR 0118 appendi
       list.items.filter((o) => o.kind === "Namespace").map((o) => o.metadata.name),
     ).toEqual([
       "foreman-platform",
+      "foreman-windmill",
       "foreman-runner",
       ...slugs.map((s) => `agents-${s}`),
       "foreman-eval",
