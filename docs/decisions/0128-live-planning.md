@@ -11,7 +11,7 @@
 - The plan card fills in as you answer.
 - The chat can talk and fill in the card. It cannot start, stop or approve anything. "Build it" comes in the next item and stays your tap.
 - At first the personas do not read your project's code, and they say so when it matters. The project's earlier plans and its summary come in the second slice.
-- **What it needs from you:** one model key for the chat. ADR 0116 picked Claude Sonnet 5.5, and Anthropic refused both of Foreman's keys on 2026-12-07. A new Anthropic key makes it work. Until there is one, the chat can run on a DeepInfra model by changing one setting.
+- **What it needs from you:** one DeepInfra key for the chat. It first asked for an Anthropic key, for Claude Sonnet 5.5. You moved the chat to DeepInfra on 2026-12-28 (D-609).
 
 ## Context
 
@@ -35,7 +35,7 @@ Foreman's agents run as Windmill flows that start a Kubernetes Job for each ques
 3. **Four tables, written only by the app's own role (D-593).** `factory_app` keeps its few rights on Foreman's records: it can still change none of them. A message, a plan version and a call are only ever added, never changed.
 4. **New messages arrive through a waiting request (D-594).** `GET /api/app/workspace?wait=1` with the last tag is held for up to 25 seconds and answers as soon as something changed. It gives the speed of a stream with the read the app already has, in the browser and in the Android app. This settles the stream ADR 0126 left open.
 5. **The model is a setting, and its key stays outside the service (D-595).** The task type `chat` joins the routing policy of ADR 0114, so its model must be in the catalog with a price and an approved provider.
-   - It starts as Claude Sonnet 5.5 at Standard (D-400). Flex is not used, since Didi is waiting.
+   - It started as Claude Sonnet 5.5 at Standard (D-400). Since 2026-12-28 it is DeepSeek V4 Pro on DeepInfra, at Standard (D-609). Flex is not used, since Didi is waiting.
    - An egress proxy of the chat's own (`chat-proxy`) adds the key to each call, as for the agents' runs. The service never holds it, and a missing key stops the chat but not the sign-in, which has its own proxy.
    - The chat has its own key at `platform/app-server/models/<provider>`, so its spending can have its own limit at the provider.
 6. **What the chat reads grows in slices (D-596).** Didi's words are the only instructions. Everything else is framed as data.

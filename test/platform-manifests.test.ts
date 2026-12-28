@@ -1167,16 +1167,20 @@ describe("the app's service and its proxies (unit: ADR 0126, D-580, D-581, ADR 0
       .map((d) => d.metadata.name)
       .filter((name) => ingressPorts(CHAT_PROXY.name, platformPod(name)).length > 0);
     expect(callers).toEqual([APP_SERVER.name]);
-    const keyEnv = secretEnvName(chatKeyPath("anthropic"));
+    const keyEnv = secretEnvName(chatKeyPath("deepinfra"));
     const config = readProxyConfig({
       ...plainEnvOf(CHAT_PROXY.name),
       [keyEnv]: "test-only",
     });
     expect(config.allowedHosts.size).toBe(0);
     expect(config.providers).toMatchObject([
-      { name: "anthropic", credential: "x-api-key" },
+      {
+        name: "deepinfra",
+        upstream: new URL("https://api.deepinfra.com/anthropic"),
+        credential: "x-api-key",
+      },
     ]);
-    expect([...config.credentials.keys()]).toEqual(["anthropic"]);
+    expect([...config.credentials.keys()]).toEqual(["deepinfra"]);
     expect(config.maxModelRequests).toBeGreaterThanOrEqual(1_000_000);
     // The service itself never gets the key.
     expect(envOf(APP_SERVER.name).map((e) => e.name)).not.toContain(keyEnv);
