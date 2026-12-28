@@ -40,7 +40,7 @@ let records: AppRecords;
 const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
-  usage: { models: [], windmill: [] },
+  usage: { models: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
 let logs: string[];
@@ -646,10 +646,6 @@ describe("the workspace", () => {
               cachedTokens: 800,
               outputTokens: 40,
             },
-          ],
-          windmill: [
-            { readAt: new Date("2026-12-21T22:00:00Z"), monthExecutions: 20_000 },
-            { readAt: new Date("2026-12-22T14:00:00Z"), monthExecutions: 20_500 },
           ],
         },
         latest: {

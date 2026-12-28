@@ -3,7 +3,7 @@
 // adds: the execution count from the composition layer and one result per run, the live
 // staging pass's deploy waits on the attention count (D-225), and the staging deploy backstop
 // before it (O-116).
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { run } from "../../flows/reconcile.ts";
 import { run as deployStaging } from "../../flows/deploy-staging.ts";
@@ -45,28 +45,6 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
 
     f.setExecutions(800);
     expect((await run(f.deps)).executions).toMatchObject({ count: 800, alert: true });
-  });
-
-  it("saves each count it reads for the app's Insights, and none it could not read", async () => {
-    const { f } = await withRelease();
-    const saved = vi.spyOn(f.store, "insertWindmillUsage");
-    f.setExecutions(28_212);
-    await run(f.deps);
-    f.setExecutions(null);
-    await run(f.deps);
-    expect(saved.mock.calls).toEqual([
-      [expect.objectContaining({ monthExecutions: 28_212 })],
-    ]);
-  });
-
-  it("still runs the pass when the count cannot be saved, and says so", async () => {
-    const { f } = await withRelease();
-    vi.spyOn(f.store, "insertWindmillUsage").mockRejectedValue(new Error("no table"));
-    const result = await run(f.deps);
-    expect(result.planned.releases).toBe(1);
-    expect(result.problems).toEqual([
-      "the Windmill execution count could not be saved for the app",
-    ]);
   });
 
   it("writes only dry-run rows, and the node never moves", async () => {

@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks` and `windmill_usage`, the counts and cost in `model_eval_results` (migration 0056), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, the counts and cost in `model_eval_results` (migration 0056), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -414,18 +414,6 @@ One row per daily check, for the app's daily report (ADR 0126, slice 3b). Counts
 | scans_failed     | integer     | Of those, how many failed                                             |
 | scan_findings    | integer     | What those scans found                                                |
 | scan_new_ideas   | integer     | The ideas they filed                                                  |
-
-Roles: the runner inserts and reads. `factory_app` reads.
-
-## windmill_usage (migration 0056)
-
-Windmill's own count of the month's executions, each time the reconcile pass reads it, about every two hours (ADR 0132, D-615). Append-only.
-
-| Column           | Type        | Notes                                  |
-| ---------------- | ----------- | -------------------------------------- |
-| id               | uuid pk     |                                        |
-| read_at          | timestamptz |                                        |
-| month_executions | integer     | The executions of the UTC month so far |
 
 Roles: the runner inserts and reads. `factory_app` reads.
 

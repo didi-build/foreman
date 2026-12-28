@@ -151,8 +151,6 @@ insert into factory.scans (id, project_id, commit_sha, outcome, summary, recorde
 insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi, spent_usd, scans,
     scans_failed, scan_findings, scan_new_ideas)
   values ('${ID.dailyCheck}', ${AT}, 1, 0, 0.5, 1, 0, 0, 0);
-insert into factory.windmill_usage (id, read_at, month_executions)
-  values (gen_random_uuid(), ${AT}, 120);
 insert into factory.model_eval_jobs (id, week_start, started_at, deadline_at, baseline, cap_usd,
     spent_before_usd, plan, recorded_by, ended_at, outcome, spent_usd)
   values ('${ID.evalJob}', '2026-10-25', ${AT}, '2026-10-29T12:00:00Z', false, 10, 0,
@@ -180,7 +178,6 @@ const APPEND_ONLY = [
   "github_deliveries",
   "scans",
   "daily_checks",
-  "windmill_usage",
   "model_eval_results",
   "project_secret_names",
 ];
@@ -220,8 +217,8 @@ describe.skipIf(!adminUrl)(
       // 0030 the product secret names (O-163), 0046 the app's sessions (D-582), 0047 the daily
       // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
-      // and 0053 the summaries of code (D-602), and 0056 Windmill's use (D-615).
-      expect(Number(count.out)).toBe(32);
+      // and 0053 the summaries of code (D-602).
+      expect(Number(count.out)).toBe(31);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */
@@ -230,7 +227,6 @@ describe.skipIf(!adminUrl)(
         spec_versions: "loaded_at",
         transitions: "at",
         daily_checks: "made_at",
-        windmill_usage: "read_at",
         settings_log: "changed_at",
         github_deliveries: "received_at",
         project_secret_names: "set_at",

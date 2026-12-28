@@ -121,7 +121,7 @@ async function start(): Promise<void> {
     insights: {
       costs: [],
       reports: [],
-      usage: { models: [], windmill: [] },
+      usage: { models: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
     chats: structuredClone([...store.chats.values()]),

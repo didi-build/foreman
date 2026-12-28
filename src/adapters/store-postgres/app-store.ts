@@ -16,11 +16,7 @@ import {
   type AppRunRow,
   type AppScanRow,
 } from "../../core/app-insights.ts";
-import {
-  firstUsageDay,
-  type AppModelUse,
-  type WindmillReading,
-} from "../../core/app-usage.ts";
+import { firstUsageDay, type AppModelUse } from "../../core/app-usage.ts";
 import {
   APP_SETTING_KEYS,
   isEscalated,
@@ -141,14 +137,6 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
          ) used
          group by 1, 2 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2`,
         [TIME_ZONE, firstUsageDay(torontoDay(now))],
-      ),
-      // The month's days, and the last reading before them.
-      windmill: await rows<WindmillReading>(
-        `select distinct on ((read_at at time zone 'UTC')::date) read_at as "readAt",
-                month_executions as "monthExecutions"
-         from factory.windmill_usage where read_at >= $1::timestamptz - interval '32 days'
-         order by (read_at at time zone 'UTC')::date, read_at desc`,
-        [now],
       ),
     },
     latest: {

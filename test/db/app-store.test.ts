@@ -376,24 +376,6 @@ describe.skipIf(!adminUrl)(
       ]);
     });
 
-    it("reads the last count of Windmill's executions of each UTC day", async () => {
-      for (const [readAt, count] of [
-        ["2026-12-19T08:00:00Z", 100],
-        ["2026-12-19T22:00:00Z", 140],
-        ["2026-12-20T08:00:00Z", 150],
-      ] as const)
-        await insert("windmill_usage", {
-          id: randomUUID(),
-          read_at: readAt,
-          month_executions: count,
-        });
-      const { usage } = (await store.readRecords(AT)).insights;
-      expect(usage.windmill).toEqual([
-        { readAt: new Date("2026-12-19T22:00:00Z"), monthExecutions: 140 },
-        { readAt: new Date("2026-12-20T08:00:00Z"), monthExecutions: 150 },
-      ]);
-    });
-
     it("reads the latest runs, moves, deliveries and scans for the log", async () => {
       const { latest } = (await store.readRecords(AT)).insights;
       expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
@@ -573,10 +555,6 @@ describe.skipIf(!adminUrl)(
       ["read what a scan found", "select summary from factory.scans"],
       ["read why an item moved", "select reason from factory.transitions"],
       ["read the model test's cases", "select case_id from factory.model_eval_results"],
-      [
-        "add a Windmill count",
-        "insert into factory.windmill_usage (id) values (gen_random_uuid())",
-      ],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
       [
         "add a daily report",
