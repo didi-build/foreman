@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -71,6 +71,15 @@ Didi: "there is no way to dig into DO's costs. like what are the 2 servers? what
 1. **"DigitalOcean" opens a page of its own.** For each server it shows the price, the cores, memory, disk and region, and what runs there. The service sends this as `usage.servers` (`src/core/app-servers.ts`).
 2. **It comes from the repository's own setup, not from DigitalOcean.** It needs no credential. A test keeps it equal to `infra/` and to the cost sheet, so a server or service that is added there cannot be missing here.
 3. **The real bill, memory and idle time are still the next slice.** They need the read-only token.
+
+## Added on 2026-12-28: everything opens in place (D-646)
+
+Didi: "id like all these cards to expand in place", with a carousel of graphs under each, and "Costs by project should be toggle filters under "models"".
+
+1. **The Insights page has no pages behind it any more.** Models, DigitalOcean, Team Insights and the daily report open where they are. This replaces the pages of their own in the parts above.
+2. **The service also sends each project's use** as `usage.byProject`: a row per day, model and project, for the last 30 days, without a project for the main chat. The app's project filters add it up.
+3. **It is always Foreman's own count,** also on days that DeepInfra has billed, because the bill names no project. So a filtered graph can show less than the whole. The weekly model test belongs to no project and is left out.
+4. **The service sends 45 daily reports instead of 20,** so that the lines over time can cover a month.
 
 ## How success is judged
 

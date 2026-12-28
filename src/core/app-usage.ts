@@ -17,6 +17,17 @@ export interface AppModelUse extends BilledModel {
   day: string;
 }
 
+/** What one project used of one model on one day. */
+export interface AppProjectUse extends AppModelUse {
+  /** Null for the main chat, which belongs to no project. */
+  projectId: string | null;
+}
+
+/** Foreman's own count of one model on one day, for one project or for the weekly model test. */
+export interface AppCountedUse extends AppProjectUse {
+  isModelTest: boolean;
+}
+
 /** What DeepInfra billed on one day; no models when nothing was used. */
 export interface AppBillDay {
   day: string;
@@ -35,7 +46,7 @@ export interface AppFixedBill {
 /** The records of use, as the store returns them. */
 export interface AppUsageRecords {
   /** Foreman's own count: the agents' runs, the chat and the weekly model test. */
-  models: AppModelUse[];
+  counted: AppCountedUse[];
   deepInfraDays: AppBillDay[];
 }
 
@@ -46,6 +57,11 @@ export interface AppUsage {
   bills: AppFixedBill[];
   /** What the DigitalOcean bill pays for. */
   servers: AppServer[];
+  /**
+   * The agents' and the chat's use by project (D-640). Always Foreman's own count, because the bill
+   * names no project.
+   */
+  byProject: AppProjectUse[];
 }
 
 /**
@@ -71,6 +87,48 @@ export const firstUsageDay = (today: string): string => addDays(today, 1 - USAGE
 /** DeepInfra names every model with its maker, as `maker/model`; Anthropic's have no maker. */
 const onDeepInfra = (model: string): boolean => model.includes("/");
 
+function withoutTestMark(use: AppCountedUse): AppProjectUse {
+  const {
+    day,
+    model,
+    projectId,
+    usd,
+    requests,
+    inputTokens,
+    cachedTokens,
+    outputTokens,
+  } = use;
+  return {
+    day,
+    model,
+    projectId,
+    usd,
+    requests,
+    inputTokens,
+    cachedTokens,
+    outputTokens,
+  };
+}
+
+/** The use of each model on each day, whoever used it. */
+function byDayAndModel(uses: AppCountedUse[]): AppModelUse[] {
+  const totals = new Map<string, AppModelUse>();
+  for (const { day, model, ...use } of uses) {
+    const key = `${day} ${model}`;
+    const total = totals.get(key);
+    totals.set(key, {
+      day,
+      model,
+      usd: (total?.usd ?? 0) + use.usd,
+      requests: (total?.requests ?? 0) + use.requests,
+      inputTokens: (total?.inputTokens ?? 0) + use.inputTokens,
+      cachedTokens: (total?.cachedTokens ?? 0) + use.cachedTokens,
+      outputTokens: (total?.outputTokens ?? 0) + use.outputTokens,
+    });
+  }
+  return [...totals.values()];
+}
+
 /**
  * The models' use, a day at a time: DeepInfra's bill where that day was read, Foreman's own count
  * otherwise. The bill also holds the calls Foreman never sees and the runs that were cut off, so
@@ -81,9 +139,10 @@ export function appUsage(records: AppUsageRecords, today: string): AppUsage {
   const shown = ({ day }: { day: string }) => day >= first && day <= today;
   const billed = records.deepInfraDays.filter(shown);
   const billedDays = new Set(billed.map(({ day }) => day));
-  const counted = records.models
-    .filter(shown)
-    .filter(({ day, model }) => !(billedDays.has(day) && onDeepInfra(model)));
+  const own = records.counted.filter(shown);
+  const counted = byDayAndModel(own).filter(
+    ({ day, model }) => !(billedDays.has(day) && onDeepInfra(model)),
+  );
   const fromBill = billed.flatMap(({ day, models }) =>
     models.map((use) => ({ day, ...use })),
   );
@@ -94,5 +153,6 @@ export function appUsage(records: AppUsageRecords, today: string): AppUsage {
     billedThrough: [...billedDays].sort().at(-1) ?? null,
     bills: [...FIXED_BILLS],
     servers: [...APP_SERVERS],
+    byProject: own.filter(({ isModelTest }) => !isModelTest).map(withoutTestMark),
   };
 }

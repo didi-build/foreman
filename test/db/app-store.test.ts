@@ -590,16 +590,10 @@ describe.skipIf(!adminUrl)(
       await agentRun("qa", "2026-12-20T12:00:00Z", usedRun);
       // This one ended with no cost, turns or tokens recorded.
       await agentRun("qa", "2026-12-20T12:00:00Z", { ...ended, model: "maker/none" });
-      const chatId = randomUUID();
-      await insert("chats", {
-        id: chatId,
-        project_id: ids.project,
-        title: "A thread",
-        created_at: AT,
-      });
+      // The main chat belongs to no project.
       await insert("chat_calls", {
         id: randomUUID(),
-        chat_id: chatId,
+        chat_id: "main",
         persona: "product",
         provider: "deepinfra",
         model,
@@ -674,17 +668,31 @@ describe.skipIf(!adminUrl)(
         { model: "maker/tested", correct: 1, total: 1, usd: 0 },
         { model, correct: 0, total: 1, usd: 0.25 },
       ]);
-      expect(usage.models.filter((use) => use.model !== "maker/model-1")).toEqual([
-        {
-          day: "2026-12-20",
-          model,
-          usd: 0.875,
-          requests: 6,
-          inputTokens: 300,
-          cachedTokens: 270,
-          outputTokens: 15,
-        },
-      ]);
+      const of = (
+        projectId: string | null,
+        isModelTest: boolean,
+        usd: number,
+        requests: number,
+      ) => ({
+        day: "2026-12-20",
+        model,
+        projectId,
+        isModelTest,
+        usd,
+        requests,
+        inputTokens: 100,
+        cachedTokens: 90,
+        outputTokens: 5,
+      });
+      const counted = usage.counted.filter((use) => use.model !== "maker/model-1");
+      expect(counted).toHaveLength(3);
+      expect(counted).toEqual(
+        expect.arrayContaining([
+          of(ids.project, false, 0.5, 3),
+          of(null, false, 0.125, 1),
+          of(null, true, 0.25, 2),
+        ]),
+      );
     });
 
     it("counts what QA passed and sent back, and the runs that finished", async () => {

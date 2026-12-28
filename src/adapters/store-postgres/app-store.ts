@@ -33,7 +33,7 @@ import {
 import {
   firstUsageDay,
   type AppBillDay,
-  type AppModelUse,
+  type AppCountedUse,
 } from "../../core/app-usage.ts";
 import {
   APP_SETTING_KEYS,
@@ -58,8 +58,8 @@ const MAX_ITEMS = 3000;
 const MAX_REQUESTS = 300;
 /** The newest of each kind in the developer log, so a burst of one kind hides no other. */
 const MAX_LOG_ROWS = 40;
-/** The daily checks read, newest first: two weeks of them, with room for ones started by hand. */
-const MAX_REPORTS = 20;
+/** The daily checks read, newest first: a month of them, with room for ones started by hand. */
+const MAX_REPORTS = 45;
 
 export interface AppPasskey {
   /** The credential's id, as WebAuthn sends it. */
@@ -150,29 +150,33 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
       [MAX_REPORTS],
     ),
     usage: {
-      models: await rows<AppModelUse>(
+      counted: await rows<AppCountedUse>(
         `select to_char(at at time zone $1, 'YYYY-MM-DD') as day, model,
+                project_id as "projectId", is_model_test as "isModelTest",
                 coalesce(sum(usd), 0)::float8 as usd,
                 coalesce(sum(requests), 0)::float8 as requests,
                 sum(uncached + cached + written)::float8 as "inputTokens",
                 sum(cached)::float8 as "cachedTokens", sum(output)::float8 as "outputTokens"
          from (
-           select at, model, usd, requests,
+           select at, model, project_id, is_model_test, usd, requests,
                   coalesce((tokens ->> 'uncachedInput')::numeric, 0) as uncached,
                   coalesce((tokens ->> 'cachedInput')::numeric, 0) as cached,
                   coalesce((tokens ->> 'cacheWriteInput')::numeric, 0) as written,
                   coalesce((tokens ->> 'output')::numeric, 0) as output
            from (
-             select ended_at as at, model, cost_usd as usd, turns as requests, tokens
+             select ended_at as at, model, project_id, false as is_model_test, cost_usd as usd,
+                    turns as requests, tokens
              from factory.runs where ended_at is not null
              union all
-             select at, model, cost_usd, requests, tokens from factory.chat_calls
+             select c.at, c.model, chats.project_id, false, c.cost_usd, c.requests, c.tokens
+             from factory.chat_calls c join factory.chats on chats.id = c.chat_id
              union all
-             select recorded_at, model, cost_usd, turns, tokens from factory.model_eval_results
+             select recorded_at, model, null, true, cost_usd, turns, tokens
+             from factory.model_eval_results
            ) calls
            where at >= ($2::date)::timestamp at time zone $1
          ) used
-         group by 1, 2 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2`,
+         group by 1, 2, 3, 4 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2, 3, 4`,
         [TIME_ZONE, firstUsageDay(torontoDay(now))],
       ),
       deepInfraDays: await rows<AppBillDay>(
