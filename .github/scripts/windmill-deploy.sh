@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upload the bundle job's scripts, schedules and plain values to Windmill (D-371, O-123). The
 # Windmill deploy workflow's `deploy` job runs it once Didi approves, with the folder the bundle
-# job uploaded (its manifest.json and bundles/<name>.js):
+# job uploaded (its manifest.json and bundles/<name>.ts):
 #
 #   windmill-deploy.sh <folder>
 #
@@ -22,10 +22,11 @@
 # `schedules:write:f/foreman/*` and `variables:write` on the exact value paths, first-hosting
 # runbook step 15), each call as Windmill's source (version 1.865.0) answers it:
 #
-#   - each script: one `POST .../scripts/create_snapshot?skip_if_noop=true`, multipart, its JSON
-#     first and then its bundle, as a Bun codebase (`codebase` the bundle's sha256, which runs on
-#     Node as CommonJS) with `auto_parent`, so the first run creates it and a later one adds a
-#     version on top of the current one (Windmill Cloud adds one even when nothing changed, O-123);
+#   - each script: one `POST .../scripts/create?skip_if_noop=true` with its JSON, whose content is
+#     the whole bundle as an ordinary Bun script that runs on Node (D-637), never a codebase
+#     script, which a self-hosted Windmill runs only in its paid edition. It carries an empty lock,
+#     so Windmill starts no job to look for packages. With `auto_parent` the first run creates the
+#     script and a later one adds a version on top of the current one;
 #   - each schedule: `GET .../schedules/exists/<path>`, then `POST .../schedules/create` (enabled)
 #     or `POST .../schedules/update/<path>` (which leaves a schedule Didi paused paused);
 #   - each value: `GET .../variables/exists/<path>`, then `POST .../variables/create` or
@@ -66,9 +67,11 @@ description="Written by the Windmill deploy workflow (D-371). Change flows/windm
 max_scripts=32
 max_schedules=8
 max_bundle_bytes=16777216
-max_content_bytes=65536
 max_value_bytes=15000
 max_manifest_bytes=4194304
+# What Windmill itself writes as the lock of a Bun script that imports no package: the bundle holds
+# everything it needs.
+empty_lock=$'{\n  "dependencies": {}\n}\n//bun.lock\n<empty>'
 
 report() {
   if [ -n "${REPORT:-}" ]; then
@@ -111,7 +114,6 @@ if ! [[ "$workspace" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$ ]]; then
 fi
 
 # The folder and the manifest: plain files, the manifest bounded and checked before anything else.
-# The folder's path goes into curl's form arguments, where `;`, `,` and `"` have a meaning.
 if ! [[ "$dir" =~ ^[A-Za-z0-9/._-]+$ ]] || [ ! -d "$dir" ] || [ -L "$dir" ]; then
   refuse "The bundle job's folder is not a plain folder."
 fi
@@ -170,12 +172,10 @@ checks='
           ($m.scripts | to_entries[] | .key as $i | .value as $s
             | if ($s | type == "object" and has("schema")) and $s.path != $form_path then
                 "scripts[\($i)] carries a schema, which only the Set project secret form may"
-              elif ($s | keys_are(["content", "job_token_scopes", "path", "sha256", "size"]) or ($s.path == $form_path and keys_are(["content", "job_token_scopes", "path", "schema", "sha256", "size"])) | not) then
-                "scripts[\($i)] does not hold exactly content, job_token_scopes, path, sha256 and size"
+              elif ($s | keys_are(["job_token_scopes", "path", "sha256", "size"]) or ($s.path == $form_path and keys_are(["job_token_scopes", "path", "schema", "sha256", "size"])) | not) then
+                "scripts[\($i)] does not hold exactly job_token_scopes, path, sha256 and size"
               elif ($s.path | type == "string" and test("^f/foreman/[a-z_]{1,64}$") | not) then
                 "scripts[\($i)].path is not f/foreman/ followed by lowercase letters and underscores"
-              elif ($s.content | text($max_content_bytes) | not) then
-                "scripts[\($i)].content is empty, not text or larger than \($max_content_bytes) bytes"
               elif ($s.sha256 | type == "string" and test("^[0-9a-f]{64}$") | not) then
                 "scripts[\($i)].sha256 is not a sha256"
               elif ($s.size | type == "number" and . == floor and . > 0 and . <= $max_bundle_bytes | not) then
@@ -221,7 +221,7 @@ checks='
 if ! verdict="$(
   jq -r \
     --argjson max_scripts "$max_scripts" --argjson max_schedules "$max_schedules" \
-    --argjson max_bundle_bytes "$max_bundle_bytes" --argjson max_content_bytes "$max_content_bytes" \
+    --argjson max_bundle_bytes "$max_bundle_bytes" \
     --argjson max_value_bytes "$max_value_bytes" --argjson value_names "$value_list" \
     --arg every_scope "$every_script_scope" --arg reconcile_scope "$reconcile_only_scope" \
     --arg reconcile_path "$reconcile_path" --arg form_scope "$form_only_scope" \
@@ -247,12 +247,12 @@ if jq -e --arg scope "$form_only_scope" 'any(.scripts[]; .job_token_scopes | ind
 fi
 form_user_scope="variables:write:u/$form_user/secret_arg/*"
 
-# Each bundle: a plain file at bundles/<name>.js with the size and sha256 the manifest gives.
+# Each bundle: a plain file at bundles/<name>.ts with the size and sha256 the manifest gives.
 script_count="$(jq '.scripts | length' "$manifest")"
 for ((i = 0; i < script_count; i++)); do
   path="$(jq -r --argjson i "$i" '.scripts[$i].path' "$manifest")"
   name="${path#f/foreman/}"
-  bundle="$dir/bundles/$name.js"
+  bundle="$dir/bundles/$name.ts"
   if [ ! -f "$bundle" ] || [ -L "$bundle" ]; then
     refuse "The bundle of $path is missing."
   fi
@@ -321,24 +321,25 @@ post_json() {
   printf '%s' "$status"
 }
 
-# The scripts: each as a codebase script, its JSON first and then its bundle (the order
-# `create_snapshot` requires). Only fixed fields go into the JSON: no lock, worker tag, identity
-# or any other setting, and a schema only for the Set project secret form, checked above, so
-# Windmill infers every other form from `main` and keeps nothing else. The form's scope gets the
+# The scripts: each as an ordinary script whose content is its bundle, checked above and read from
+# its file. Only fixed fields go into the JSON: no worker tag, identity or any other setting, and a
+# schema only for the Set project secret form, checked above, so Windmill infers every other form
+# from `main` and keeps nothing else. The form's scope gets the
 # username in place of the placeholder.
 for ((i = 0; i < script_count; i++)); do
   path="$(jq -r --argjson i "$i" '.scripts[$i].path' "$manifest")"
   name="${path#f/foreman/}"
   jq -c --argjson i "$i" --arg description "$description" --arg commit "$commit" \
-    --arg form_scope "$form_only_scope" --arg form_user_scope "$form_user_scope" '
+    --arg form_scope "$form_only_scope" --arg form_user_scope "$form_user_scope" \
+    --arg lock "$empty_lock" --rawfile content "$dir/bundles/$name.ts" '
     .scripts[$i] as $s
     | {
         path: $s.path,
         summary: ($s.path | ltrimstr("f/foreman/")),
         description: $description,
-        content: $s.content,
+        content: $content,
         language: "bun",
-        codebase: $s.sha256,
+        lock: $lock,
         auto_parent: true,
         job_token_scopes: ($s.job_token_scopes | map(if . == $form_scope then $form_user_scope else . end)),
         deployment_message: "Windmill deploy workflow, commit \($commit)"
@@ -348,11 +349,11 @@ for ((i = 0; i < script_count; i++)); do
     curl --silent --show-error --proto '=https' --max-time 120 \
       --request POST \
       --header @"$work/headers" \
-      --form "script=<$work/script.json;type=application/json" \
-      --form "file=@$dir/bundles/$name.js;type=application/javascript" \
+      --header 'Content-Type: application/json' \
+      --data-binary @"$work/script.json" \
       --output /dev/null \
       --write-out '%{http_code}' \
-      "$api/scripts/create_snapshot?skip_if_noop=true" </dev/null
+      "$api/scripts/create?skip_if_noop=true" </dev/null
   )"; then
     refuse "Windmill could not be reached to deploy $path (curl's own error is above; it shows no value)."
   fi

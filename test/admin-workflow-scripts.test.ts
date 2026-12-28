@@ -1910,7 +1910,6 @@ describe.skipIf(process.platform === "win32")(
         commit: COMMIT,
         scripts: Object.entries(bundles).map(([name, text]) => ({
           path: `f/foreman/${name}`,
-          content: `export async function main() {\n  return "${name}";\n}\n`,
           job_token_scopes: name === "reconcile" ? [READ, USAGE] : [READ],
           sha256: sha(text),
           size: Buffer.byteLength(text),
@@ -1940,14 +1939,6 @@ describe.skipIf(process.platform === "win32")(
         url: string;
         body: string;
         stdin?: string;
-        form: {
-          name: string;
-          kind: string;
-          type: string;
-          text?: string;
-          sha256?: string;
-          size?: number;
-        }[];
       }
       const curlCalls = (box: Sandbox): CurlCall[] =>
         readFileSync(box.env.FAKE_CURL_LOG as string, "utf8")
@@ -1966,7 +1957,7 @@ describe.skipIf(process.platform === "win32")(
           JSON.stringify(held),
         );
 
-      /** The artifact folder as the bundle job leaves it: manifest.json and bundles/<name>.js. */
+      /** The artifact folder as the bundle job leaves it: manifest.json and bundles/<name>.ts. */
       const artifact = (
         box: Sandbox,
         manifest: unknown = manifestOf(),
@@ -1976,7 +1967,7 @@ describe.skipIf(process.platform === "win32")(
         const dir = join(box.root, folder);
         mkdirSync(join(dir, "bundles"), { recursive: true });
         for (const [name, text] of Object.entries(bundles))
-          writeFileSync(join(dir, "bundles", `${name}.js`), text);
+          writeFileSync(join(dir, "bundles", `${name}.ts`), text);
         writeFileSync(
           join(dir, "manifest.json"),
           typeof manifest === "string" ? manifest : JSON.stringify(manifest),
@@ -2026,7 +2017,6 @@ describe.skipIf(process.platform === "win32")(
         for (const call of curlCalls(box)) {
           expect(call.args.join(" ")).not.toContain(TOKEN);
           expect(call.body).not.toContain(TOKEN);
-          expect(JSON.stringify(call.form)).not.toContain(TOKEN);
           for (const value of Object.values(VALUES))
             expect(call.args.join(" ")).not.toContain(value);
         }
@@ -2037,55 +2027,31 @@ describe.skipIf(process.platform === "win32")(
         for (const content of leftOver(box)) expect(content).not.toContain(TOKEN);
       };
 
+      /** A lock without a dependency, so Windmill starts no job to work one out (D-637). */
+      const EMPTY_LOCK = '{\n  "dependencies": {}\n}\n//bun.lock\n<empty>';
       const scriptBody = (name: string) => {
         const entry = manifestOf().scripts.find((s) => s.path === `f/foreman/${name}`);
         return {
           path: `f/foreman/${name}`,
           summary: name,
           description: DESCRIPTION,
-          content: entry?.content,
+          content: BUNDLES[name],
           language: "bun",
-          codebase: entry?.sha256,
+          lock: EMPTY_LOCK,
           auto_parent: true,
           job_token_scopes: entry?.job_token_scopes,
           deployment_message: `Windmill deploy workflow, commit ${COMMIT}`,
         };
       };
-      /** Each call's method and URL, the script's JSON and bundle of a deploy, or a write's JSON. */
+      /** Each call's method and URL, and the JSON of a write. */
       const requests = (box: Sandbox) =>
         curlCalls(box).map((c) =>
           c.method === "GET"
             ? [c.method, c.url]
-            : c.form.length > 0
-              ? [
-                  c.method,
-                  c.url,
-                  JSON.parse(c.form[0]?.text ?? "{}") as unknown,
-                  c.form.map(({ name, kind, type, sha256: s, size }) => ({
-                    name,
-                    kind,
-                    type,
-                    ...(s === undefined ? {} : { sha256: s, size }),
-                  })),
-                ]
-              : [c.method, c.url, JSON.parse(c.body) as unknown],
+            : [c.method, c.url, JSON.parse(c.body) as unknown],
         );
-      const SNAPSHOT = `${API}/scripts/create_snapshot?skip_if_noop=true`;
-      const deployRequest = (name: string) => [
-        "POST",
-        SNAPSHOT,
-        scriptBody(name),
-        [
-          { name: "script", kind: "<", type: "application/json" },
-          {
-            name: "file",
-            kind: "@",
-            type: "application/javascript",
-            sha256: sha(BUNDLES[name] as string),
-            size: Buffer.byteLength(BUNDLES[name] as string),
-          },
-        ],
-      ];
+      const CREATE = `${API}/scripts/create?skip_if_noop=true`;
+      const deployRequest = (name: string) => ["POST", CREATE, scriptBody(name)];
       const SCHEDULE_BODY = (path: string) => {
         const s = manifestOf().schedules.find((x) => x.path === path) as Record<
           string,
@@ -2094,7 +2060,7 @@ describe.skipIf(process.platform === "win32")(
         return { schedule: s.schedule, timezone: s.timezone };
       };
 
-      it("on a first run deploys each script as a codebase script, then creates each schedule enabled and each value as a plain variable, with exactly these calls", () => {
+      it("on a first run deploys each script with its whole text, then creates each schedule enabled and each value as a plain variable, with exactly these calls", () => {
         const box = sandbox();
         const result = deployRun(box, artifact(box));
         expect(result.status, result.stderr).toBe(0);
@@ -2136,25 +2102,25 @@ describe.skipIf(process.platform === "win32")(
         for (const call of curlCalls(box)) {
           expect(call.headerFiles).toHaveLength(1);
           expect(call.headers).toEqual(
-            call.method === "POST" && call.form.length === 0
+            call.method === "POST"
               ? [`Authorization: Bearer ${TOKEN}`, "Content-Type: application/json"]
               : [`Authorization: Bearer ${TOKEN}`],
           );
           expect(call.args).toContain("=https");
           if (call.body === "") expect(call.stdin).toBe("");
         }
-        // Windmill now holds one version of each script, with its bundle, and the schedules and values.
+        // Windmill now holds one version of each script, with its text, and the schedules and values.
         const scripts = stored(box, "scripts") as Record<
           string,
-          { codebase: string; bundle: string }[]
+          { content: string; codebase?: string }[]
         >;
         expect(Object.keys(scripts)).toEqual(
           Object.keys(BUNDLES).map((n) => `f/foreman/${n}`),
         );
         for (const [name, text] of Object.entries(BUNDLES)) {
           expect(
-            scripts[`f/foreman/${name}`]?.map((v) => [v.codebase, v.bundle]),
-          ).toEqual([[sha(text), sha(text)]]);
+            scripts[`f/foreman/${name}`]?.map((v) => [v.content, v.codebase]),
+          ).toEqual([[text, undefined]]);
         }
         expect(
           Object.values(stored(box, "schedules")).map(
@@ -2251,13 +2217,10 @@ describe.skipIf(process.platform === "win32")(
           artifact(box, manifestOf(changed), changed, "artifact-2"),
         );
         expect(result.status, result.stderr).toBe(0);
-        const scripts = stored(box, "scripts") as Record<
-          string,
-          { codebase: string }[]
-        >;
-        expect(scripts["f/foreman/scan"]?.map((v) => v.codebase)).toEqual([
-          sha(BUNDLES.scan as string),
-          sha(changed.scan),
+        const scripts = stored(box, "scripts") as Record<string, { content: string }[]>;
+        expect(scripts["f/foreman/scan"]?.map((v) => v.content)).toEqual([
+          BUNDLES.scan,
+          changed.scan,
         ]);
         expect(scripts["f/foreman/reconcile"]).toHaveLength(1);
         expect(scripts["f/foreman/cancel_item"]).toHaveLength(1);
@@ -2477,18 +2440,15 @@ describe.skipIf(process.platform === "win32")(
             "an identity to run as",
             (m) => void (script(m).on_behalf_of_email = "admin@example.com"),
             refused(
-              "scripts[0] does not hold exactly content, job_token_scopes, path, sha256 and size",
+              "scripts[0] does not hold exactly job_token_scopes, path, sha256 and size",
             ),
           ],
           [
-            "empty content",
-            (m) => void (script(m).content = ""),
-            refused("scripts[0].content is empty, not text or larger than 65536 bytes"),
-          ],
-          [
-            "content too large",
-            (m) => void (script(m).content = "x".repeat(65537)),
-            refused("scripts[0].content is empty, not text or larger than 65536 bytes"),
+            "the script's text beside its hash",
+            (m) => void (script(m).content = "export async function main() {}\n"),
+            refused(
+              "scripts[0] does not hold exactly job_token_scopes, path, sha256 and size",
+            ),
           ],
           [
             "a bad sha256",
@@ -2686,7 +2646,6 @@ describe.skipIf(process.platform === "win32")(
             x.path === `f/foreman/${FORM}`
               ? {
                   path: x.path,
-                  content: x.content,
                   job_token_scopes: [READ, FORM_SCOPE],
                   schema: structuredClone(SCHEMA),
                   sha256: x.sha256,
@@ -2700,8 +2659,8 @@ describe.skipIf(process.platform === "win32")(
           formManifest().scripts.findIndex((x) => x.path === `f/foreman/${FORM}`);
         const scriptJsonOf = (box: Sandbox, path: string) =>
           curlCalls(box)
-            .filter((c) => c.form.length > 0)
-            .map((c) => JSON.parse(c.form[0]?.text ?? "{}") as Record<string, unknown>)
+            .filter((c) => c.url.includes("/scripts/create"))
+            .map((c) => JSON.parse(c.body) as Record<string, unknown>)
             .find((json) => json.path === path);
 
         it("sends the schema with the form only, and its scope with the username put in, never printing it", () => {
@@ -2838,7 +2797,7 @@ describe.skipIf(process.platform === "win32")(
               "an extra key on the form",
               (m) => void (form(m).lock = "x"),
               refused(
-                `scripts[${i}] does not hold exactly content, job_token_scopes, path, sha256 and size`,
+                `scripts[${i}] does not hold exactly job_token_scopes, path, sha256 and size`,
               ),
             ],
             [
@@ -2970,7 +2929,7 @@ describe.skipIf(process.platform === "win32")(
             "a missing bundle",
             (box) => {
               const dir = artifact(box);
-              rmSync(join(dir, "bundles", "scan.js"));
+              rmSync(join(dir, "bundles", "scan.ts"));
               return dir;
             },
             "The bundle of f/foreman/scan is missing.",
@@ -2979,10 +2938,10 @@ describe.skipIf(process.platform === "win32")(
             "a link",
             (box) => {
               const dir = artifact(box);
-              rmSync(join(dir, "bundles", "scan.js"));
+              rmSync(join(dir, "bundles", "scan.ts"));
               symlinkSync(
-                join(dir, "bundles", "reconcile.js"),
-                join(dir, "bundles", "scan.js"),
+                join(dir, "bundles", "reconcile.ts"),
+                join(dir, "bundles", "scan.ts"),
               );
               return dir;
             },
@@ -2993,7 +2952,7 @@ describe.skipIf(process.platform === "win32")(
             (box) => {
               const dir = artifact(box);
               writeFileSync(
-                join(dir, "bundles", "scan.js"),
+                join(dir, "bundles", "scan.ts"),
                 (BUNDLES.scan as string).replace("scan", "SCAN"),
               );
               return dir;
@@ -3005,7 +2964,7 @@ describe.skipIf(process.platform === "win32")(
             (box) => {
               const dir = artifact(box);
               writeFileSync(
-                join(dir, "bundles", "scan.js"),
+                join(dir, "bundles", "scan.ts"),
                 `${BUNDLES.scan as string}\n`,
               );
               return dir;
