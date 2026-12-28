@@ -26,6 +26,9 @@ export interface AppServer {
 /** DigitalOcean's `s-2vcpu-4gb` in Toronto (D-194), at the list price in docs/costs.md. */
 const SIZE = { cpus: 2, memoryGb: 4, diskGb: 80, region: "Toronto", usdPerMonth: 24 };
 
+/** The disk of Windmill's database (D-642), a month, beside the servers. */
+export const WINDMILL_DISK_USD = 1;
+
 export const APP_SERVERS: readonly AppServer[] = [
   {
     id: "platform",
@@ -52,6 +55,17 @@ export const APP_SERVERS: readonly AppServer[] = [
       { name: "Agent runs", detail: "Developer, Quality, Designer and the others" },
       { name: "Weekly model test", detail: "the same cases for every model" },
       { name: "Code summaries", detail: "the map of a project's code for the agents" },
+    ],
+  },
+  {
+    id: "windmill",
+    name: "Windmill server",
+    detail: "Runs Foreman's flows, once they have moved here from Windmill Cloud.",
+    ...SIZE,
+    runs: [
+      { name: "postgres", detail: "Windmill's records, on a disk of their own" },
+      { name: "server", detail: "Windmill's pages and schedules" },
+      { name: "worker", detail: "three of them, each runs one flow at a time" },
     ],
   },
 ];

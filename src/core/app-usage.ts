@@ -4,7 +4,7 @@
 // them make up the overview of all costs, and the servers (./app-servers.ts) are what the largest
 // of those pays for. Pure.
 
-import { APP_SERVERS, type AppServer } from "./app-servers.ts";
+import { APP_SERVERS, WINDMILL_DISK_USD, type AppServer } from "./app-servers.ts";
 import type { BilledModel } from "./store.ts";
 import { addDays } from "./toronto-day.ts";
 
@@ -56,8 +56,11 @@ const FIXED_BILLS: readonly AppFixedBill[] = [
   {
     id: "digitalocean",
     name: "DigitalOcean",
-    detail: "two servers",
-    usdPerMonth: APP_SERVERS.reduce((sum, { usdPerMonth }) => sum + usdPerMonth, 0),
+    detail: "three servers and a disk",
+    usdPerMonth: APP_SERVERS.reduce(
+      (sum, { usdPerMonth }) => sum + usdPerMonth,
+      WINDMILL_DISK_USD,
+    ),
   },
   { id: "cloudflare", name: "Cloudflare", detail: "the Workers plan", usdPerMonth: 5 },
 ];

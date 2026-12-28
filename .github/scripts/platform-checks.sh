@@ -9,13 +9,14 @@
 # network: default deny holds: a probe pod with no allow policy, in the platform namespace and in
 #          each agent namespace, reaches neither cluster DNS, a public address on 443, nor the API
 #          server. It lands on its own pool.
-# pools:   platform pods run on platform nodes, agent pods on agent nodes, and agent nodes carry
-#          the NoSchedule taint.
+# pools:   platform pods run on platform nodes, Windmill's on Windmill's node, agent pods on agent
+#          nodes, and agent nodes carry the NoSchedule taint.
 # The checks read names and answers only, never a Secret or a pod's log beyond the probe's own.
 set -euo pipefail
 manifests="${1:?the rendered manifests}"
 which="${2:-all}"
 platform_ns="foreman-platform"
+windmill_ns="foreman-windmill"
 pool_key="foreman/pool"
 watcher="system:serviceaccount:foreman-platform:run-watcher"
 runner="system:serviceaccount:foreman-runner:foreman-runner"
@@ -228,9 +229,10 @@ pools() {
       (.metadata.labels[$k] // ""),
       (if any(.spec.taints[]?; .key == $k and .value == "agents" and .effect == "NoSchedule") then "yes" else "no" end)
     ] | @tsv' <<<"$nodes")
-  for ns in "$platform_ns" "${agent_namespaces[@]+"${agent_namespaces[@]}"}"; do
+  for ns in "$platform_ns" "$windmill_ns" "${agent_namespaces[@]+"${agent_namespaces[@]}"}"; do
     local want="agents"
     [ "$ns" = "$platform_ns" ] && want="platform"
+    [ "$ns" = "$windmill_ns" ] && want="windmill"
     while IFS=$'\t' read -r pod node; do
       [ -n "$pod" ] || continue
       row "pod \`$ns/$pod\` runs on the $want pool" "$want" \

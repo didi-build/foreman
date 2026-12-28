@@ -1,10 +1,10 @@
-# One DOKS cluster with two node pools (ADR 0106 section 1, D-193, D-194). Never applied by the
+# One DOKS cluster with three node pools (ADR 0106 section 1, D-193, D-194, ADR 0136). Never applied by the
 # runner or an agent: Didi applies it at first hosting (D-188).
 #
 # Pool labels and the agents taint must match what the Kubernetes agent runtime adapter sets on
 # every run pod (AGENTS_POOL in src/adapters/agent-runtime/kubernetes/manifests.ts) and what the
-# platform manifests select (PLATFORM_POOL in infra/kubernetes/platform.ts). test/infra-cluster.test.ts
-# checks both.
+# platform manifests select (PLATFORM_POOL in infra/kubernetes/platform.ts, WINDMILL_POOL in
+# infra/kubernetes/windmill.ts). test/infra-cluster.test.ts checks them.
 
 data "digitalocean_kubernetes_versions" "this" {
   version_prefix = var.kubernetes_version_prefix
@@ -69,6 +69,26 @@ resource "digitalocean_kubernetes_node_pool" "agents" {
   taint {
     key    = "foreman/pool"
     value  = "agents"
+    effect = "NoSchedule"
+  }
+}
+
+# The Windmill pool: Foreman's own Windmill and its database only (ADR 0136, D-640). Tainted the same
+# way. Windmill's data is on a disk of its own, not on this server, so the server can be replaced.
+resource "digitalocean_kubernetes_node_pool" "windmill" {
+  cluster_id = digitalocean_kubernetes_cluster.this.id
+  name       = "windmill"
+  size       = var.node_size
+  node_count = var.windmill_node_count
+  auto_scale = false
+
+  labels = {
+    "foreman/pool" = "windmill"
+  }
+
+  taint {
+    key    = "foreman/pool"
+    value  = "windmill"
     effect = "NoSchedule"
   }
 }

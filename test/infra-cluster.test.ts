@@ -14,6 +14,7 @@ import {
   TUNNEL_EDGE_PORT,
   serviceUrl,
 } from "../infra/kubernetes/platform.ts";
+import { WINDMILL_POOL } from "../infra/kubernetes/windmill.ts";
 import { PROJECT_SLUG, projectStagingUrl } from "../src/core/project-repository.ts";
 import { isProjectEntrySlug, parseProjectEntry } from "../src/core/project-entry.ts";
 
@@ -102,7 +103,7 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     );
   });
 
-  it("has a platform pool and an agents pool, one 2 vCPU / 4 GB node each", () => {
+  it("has a platform, an agents and a Windmill pool, one 2 vCPU / 4 GB node each", () => {
     expect(only(doCode, /variable\s+"node_size"/)).toMatch(
       /default\s*=\s*"s-2vcpu-4gb"/,
     );
@@ -112,10 +113,17 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
       doCode,
       /resource\s+"digitalocean_kubernetes_node_pool"\s+"agents"/,
     );
+    const windmill = only(
+      doCode,
+      /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,
+    );
     expect(agents).toMatch(/name\s*=\s*"agents"/);
     expect(
       blocks(doCode, /resource\s+"digitalocean_kubernetes_node_pool"\s+"\w+"/),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
+    expect(windmill).toMatch(/name\s*=\s*"windmill"/);
+    expect(windmill).toMatch(/size\s*=\s*var\.node_size/);
+    expect(stackCode).toMatch(/windmill_node_count\s*=\s*1\b/);
     expect(stackCode).toMatch(/platform_node_count\s*=\s*1\b/);
     expect(stackCode).toMatch(/agents_node_count\s*=\s*1\b/);
   });
@@ -131,6 +139,21 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     expect(attrs(only(agents, /taint/))).toEqual({
       key: AGENTS_POOL.key,
       value: AGENTS_POOL.value,
+      effect: "NoSchedule",
+    });
+  });
+
+  it("labels and taints the Windmill pool exactly as Windmill's pod expects (D-640)", () => {
+    const windmill = only(
+      doCode,
+      /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,
+    );
+    expect(attrs(only(windmill, /labels\s*=/))).toEqual({
+      [WINDMILL_POOL.key]: WINDMILL_POOL.value,
+    });
+    expect(attrs(only(windmill, /taint/))).toEqual({
+      key: WINDMILL_POOL.key,
+      value: WINDMILL_POOL.value,
       effect: "NoSchedule",
     });
   });

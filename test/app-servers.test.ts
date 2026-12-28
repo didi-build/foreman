@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { platformObjects } from "../infra/kubernetes/platform.ts";
+import { windmillObjects } from "../infra/kubernetes/windmill.ts";
 import { APP_SERVERS } from "../src/core/app-servers.ts";
 import { filledSettings } from "./admin-workflows-fixture.ts";
 
@@ -18,6 +19,18 @@ describe("the servers in Insights", () => {
       .map(({ metadata }) => metadata.name);
     const platform = APP_SERVERS.find(({ id }) => id === "platform");
     expect(platform?.runs.map(({ name }) => name).sort()).toEqual(services.sort());
+  });
+
+  it("lists every part of Windmill on its server (D-640)", () => {
+    const { clusterDns } = filledSettings().platform;
+    const parts = windmillObjects({ databasePort: 5432, clusterDns }).flatMap((o) =>
+      o.kind === "Deployment"
+        ? [...o.spec.template.spec.initContainers, ...o.spec.template.spec.containers]
+        : [],
+    );
+    const names = new Set(parts.map(({ name }) => name.replace(/-\d+$/, "")));
+    const windmill = APP_SERVERS.find(({ id }) => id === "windmill");
+    expect(windmill?.runs.map(({ name }) => name)).toEqual([...names]);
   });
 
   it("names one server for each node", () => {

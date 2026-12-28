@@ -458,8 +458,8 @@
       {
         "id": "digitalocean",
         "name": "DigitalOcean",
-        "detail": "two servers",
-        "usdPerMonth": 48
+        "detail": "three servers and a disk",
+        "usdPerMonth": 73
       },
       {
         "id": "cloudflare",
@@ -534,6 +534,30 @@
           {
             "name": "Code summaries",
             "detail": "the map of a project's code for the agents"
+          }
+        ]
+      },
+      {
+        "id": "windmill",
+        "name": "Windmill server",
+        "detail": "Runs Foreman's flows, once they have moved here from Windmill Cloud.",
+        "cpus": 2,
+        "memoryGb": 4,
+        "diskGb": 80,
+        "region": "Toronto",
+        "usdPerMonth": 24,
+        "runs": [
+          {
+            "name": "postgres",
+            "detail": "Windmill's records, on a disk of their own"
+          },
+          {
+            "name": "server",
+            "detail": "Windmill's pages and schedules"
+          },
+          {
+            "name": "worker",
+            "detail": "three of them, each runs one flow at a time"
           }
         ]
       }
