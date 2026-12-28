@@ -1016,7 +1016,7 @@ describe("one cap on Council returns (unit, D-414, O-143)", () => {
       blocking: true,
       payload: {
         question:
-          "The Council has returned this item twice with no step forward in between.",
+          "The team has returned this item twice with no step forward in between.",
         councilDecisionIds: decisions,
         returnState: "in_development",
       },
@@ -1115,7 +1115,7 @@ describe("one cap on Council returns (unit, D-414, O-143)", () => {
         nodeId: node.id,
         toState: DIDI,
         blockedReason:
-          "Waiting on Didi: the Council could not resolve it, or it needs Didi",
+          "Waiting on Didi: the team could not resolve it, or it needs Didi",
         trigger: { kind: "event", ref: `${BUILDER_STOPS_TRIGGER}r3` },
         actor: { kind: "runner", id: "escalation" },
       }),

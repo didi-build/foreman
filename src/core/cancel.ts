@@ -106,7 +106,7 @@ export const cancelRequestTopic = (nodeId: string): string =>
 /** Its gate kind: whether planned work is still done is Didi's scope call (spec section 5). */
 export const CANCEL_REQUEST_KIND: GateKind = "scope";
 export const CANCEL_REQUEST_QUESTION =
-  "The Council recommends cancelling this work: it says the work is no longer needed. Approve to cancel it; Reject to keep it.";
+  "The team recommends cancelling this work: it says the work is no longer needed. Approve to cancel it; Reject to keep it.";
 
 /** `scope.kind` of Didi's own cancel, an `answer` by Didi on the item. */
 export const DIDI_CANCEL_KIND = "cancel";
@@ -116,9 +116,9 @@ export const DIDI_CANCEL_REASON_CHARS = 2000;
 /** The reason recorded on each move, by who let the cancel stand. Fixed text, no ids. */
 export const CANCEL_REASONS = {
   council:
-    "The Council cancelled this work, which it says is no longer needed, on a plan the Council accepted (D-308).",
+    "The team cancelled this work, which it says is no longer needed, on a plan the team accepted (D-308).",
   didi_confirmed:
-    "Didi approved the Council's recommendation to cancel this work, on a plan Didi approved (D-308).",
+    "Didi approved the team's recommendation to cancel this work, on a plan Didi approved (D-308).",
   didi: "Didi cancelled this work (D-308).",
 } as const;
 

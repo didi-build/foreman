@@ -95,11 +95,11 @@ export const PLAN_APPROVAL_QUESTION =
 
 /** The fixed question on a plan-approval request for a plan a Council run wrote (D-307). */
 export const COUNCIL_PLAN_APPROVAL_QUESTION =
-  "The Council wrote this plan for an idea the Scanner filed and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
+  "The team wrote this plan for an idea the Scanner filed and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
 
 /** The same question for an idea filed from a bot's out-of-scope finding (D-244, D-316 (1)). */
 export const COUNCIL_FINDING_PLAN_APPROVAL_QUESTION =
-  "The Council wrote this plan for an idea a bot found outside its own item and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
+  "The team wrote this plan for an idea a bot found outside its own item and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
 
 /** The topic of the Council's planning question on a scanner idea, and its answer (D-307). */
 export const COUNCIL_PLAN_PREFIX = "council-plan:";

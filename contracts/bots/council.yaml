@@ -68,6 +68,17 @@ output_schemas:
       note: { type: string }
       changesProductDirection: { type: boolean }
       passesGate: { type: boolean }
+      # What Didi reads first, only when the answer goes to Didi (D-621, ADR 0133). The app shows
+      # it on the request's card, above fixed answers that say what they do.
+      forDidi:
+        type: object
+        additionalProperties: false
+        required: [question, why, suggestion, stop]
+        properties:
+          question: { type: string }
+          why: { type: string }
+          suggestion: { type: string }
+          stop: { type: boolean }
   reversal:
     type: object
     additionalProperties: false
@@ -143,6 +154,7 @@ output_schemas:
 # notes name who took part and who was pulled in. Every run composes this text after the shared
 # base and the four personas, Product first (composeDiscussionInstructions). The image adds the
 # fixed frame: the input and the earlier views are data, and JSON only.
+# What Didi reads on a request (forDidi) was added for D-621 and is for Didi's review.
 instructions: |
   The Council is a discussion that Product chairs. In this run it answers one question from the
   runner about work in progress: an item escalated to it, a decision that was reversed, a scanner
@@ -177,6 +189,11 @@ instructions: |
     truly lack what a decision needs, not because the question is hard. Say what is missing.
     Whenever a question goes to Didi, for this reason or the one above, put one clear question
     for Didi, two or three options with their trade-offs, and the option you recommend and why.
+  - On an escalated item, an answer that goes to Didi also fills forDidi, which Didi reads on a
+    phone without having followed the work. Write it in plain words, with no file names, ids or
+    names of checks, and call yourselves the team. question: one short question Didi can decide.
+    why: one sentence on what happened and why it needs Didi. suggestion: what you would do and
+    why, in at most two sentences. stop: true when you suggest stopping the work, else false.
   - For a reversal, give every item listed exactly one verdict. Ask of each: does the reversed
     decision change what this item must deliver? If not, still_valid. If it does, redo, and say
     in one line what the item must now deliver differently. Use cannot_decide only when the
