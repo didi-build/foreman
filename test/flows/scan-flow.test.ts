@@ -12,6 +12,8 @@ import { runnerRepoScans } from "../../flows/lib/compose.ts";
 import { run as scanFlow } from "../../flows/scan.ts";
 import { RepoMapJobError } from "../../src/adapters/agent-runtime/kubernetes/repo-maps.ts";
 import { GitHubReadError } from "../../src/adapters/github/runner-app-tokens.ts";
+import { createMemoryStore } from "../../src/core/memory-store.ts";
+import type { Closure } from "../../src/core/store.ts";
 import { SCAN_CHECKS, ScanResultError, type RepoScan } from "../../src/core/scan.ts";
 import { REPO } from "../reconcile-fixture.ts";
 import {
@@ -111,6 +113,21 @@ describe("the scan flow (flow: fake adapters, D-300, O-92)", () => {
       expect(await f.store.getLatestScan(f.projectId)).toBeNull();
     },
   );
+
+  it("leaves an archived project alone (ADR 0134)", async () => {
+    const closures: Closure[] = [];
+    const f = await createFlowFixture({ store: createMemoryStore(closures) });
+    await f.live();
+    closures.push({
+      workId: null,
+      projectId: f.projectId,
+      mark: "archived",
+      reason: "",
+      at: f.clock.now(),
+    });
+    expect(await scanFlow(f.deps)).toMatchObject({ outcome: "scanned", projects: [] });
+    expect(f.repoScans.scans).toEqual([]);
+  });
 
   it("with no runner App key stored, refuses on the token before any Job, reads no cluster, and records the failed step only", async () => {
     const f = await createFlowFixture();

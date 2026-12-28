@@ -73,13 +73,15 @@ const speakerLine = (speaker: PersonaId): string =>
 export const OTHER_WORKS = 25;
 
 /** What was settled in another thread is all that is known of it until its plan is accepted. */
-const otherWork = ({ title, stage, settled }: AppWork): string =>
-  [
-    `- ${title}: ${STAGES[stage]}`,
-    ...(stage === "planning" || stage === "ready"
+const otherWork = (work: AppWork): string => {
+  const { title, stage, settled, closed } = work;
+  return [
+    `- ${title}: ${standing(work)}`,
+    ...(closed === null && (stage === "planning" || stage === "ready")
       ? settled.map(({ text }) => `  settled there: ${text}`)
       : []),
   ].join("\n");
+};
 
 /** How a thread stands, and who speaks. */
 export function threadTurn(options: {
@@ -142,6 +144,14 @@ const STAGES: Readonly<Record<AppWork["stage"], string>> = {
   done: "done",
 };
 
+/** Where the work stands. What Didi closed is over, whatever its stage was. */
+const standing = ({ stage, closed }: AppWork): string =>
+  closed === null
+    ? STAGES[stage]
+    : closed.mark === "wont_do"
+      ? "closed by Didi, who decided not to do it"
+      : "closed by Didi, who said it was already done";
+
 function statusOf(work: AppWork, projectName: string): string {
   const current = work.steps.find(({ tasks }) =>
     tasks.some(({ state }) => state === "active"),
@@ -151,7 +161,7 @@ function statusOf(work: AppWork, projectName: string): string {
   ).length;
   return [
     `- id ${work.id}, project ${projectName}: ${work.title}`,
-    STAGES[work.stage],
+    standing(work),
     ...(work.steps.length > 0 ? [`${done} of ${work.steps.length} steps done`] : []),
     ...(current ? [`now: ${current.title}`] : []),
     work.working ? "someone is on it now" : "nobody is on it right now",
@@ -168,6 +178,7 @@ export function mainTurn(
   const names = new Map(workspace.projects.map(({ id, name }) => [id, name]));
   const nameOf = (id: string | null): string =>
     id === null ? "the main chat" : (names.get(id) ?? "a removed project");
+  const projects = workspace.projects.filter(({ archivedAt }) => archivedAt === null);
   const works = workspace.works.slice(0, STATUS_WORKS);
   const spent = new Map<string, number>();
   for (const { projectId, usd } of workspace.costs)
@@ -178,7 +189,7 @@ export function mainTurn(
     ...(workspace.settings.paused ? ["Everything is paused by Didi's setting."] : []),
     quoted(
       "projects",
-      workspace.projects
+      projects
         .map(
           ({ id, name, paused }) => `- id ${id}: ${name}${paused ? " (paused)" : ""}`,
         )

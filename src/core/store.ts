@@ -502,6 +502,20 @@ export interface ProjectSecretName {
   recordedBy: string;
 }
 
+/** What Didi can mark in the app (ADR 0134): a plan as closed, or a project as archived. */
+export type ClosureMark = "wont_do" | "already_done" | "archived";
+
+/** One mark that stands (migration 0059). It names a plan or a project, never both. */
+export interface Closure {
+  /** The plan's idea, its item with no idea, or its thread that has no idea yet. */
+  workId: string | null;
+  projectId: string | null;
+  mark: ClosureMark;
+  /** Didi's words, or empty. */
+  reason: string;
+  at: Date;
+}
+
 /** A write the store refused because of a uniqueness rule, for example a second open gate request. */
 export class StoreConflictError extends Error {
   readonly constraint: string;
@@ -711,6 +725,9 @@ export interface StoreOps {
   insertProjectSecretName(record: ProjectSecretName): Promise<void>;
   /** The product secret names recorded for a project, oldest first. */
   listProjectSecretNames(projectId: string): Promise<ProjectSecretName[]>;
+
+  /** The plans Didi closed and the projects Didi archived that were not reopened since. */
+  listClosures(): Promise<Closure[]>;
 }
 
 export interface Store extends StoreOps {
