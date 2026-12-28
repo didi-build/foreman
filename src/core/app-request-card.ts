@@ -5,6 +5,7 @@
 import { requestOptions, type ApprovalChoice } from "./approvals.ts";
 import { CANCEL_REQUEST_PREFIX, STILL_NEEDED_PREFIX } from "./cancel.ts";
 import { REVERSAL_PREFIX } from "./council.ts";
+import { readForDidi, type ForDidi } from "./for-didi.ts";
 import { escalationTopic } from "./guards/escalation.ts";
 import { HOLD_RELEASE_PREFIX } from "./hold-release.ts";
 import { privilegedPathTopic } from "./merge.ts";
@@ -97,7 +98,7 @@ const DROP = choice(
 );
 
 type CardText = Pick<AppRequestCard, "question" | "why" | "choices"> &
-  Partial<Pick<AppRequestCard, "from" | "readTitle">>;
+  Partial<Pick<AppRequestCard, "from" | "readTitle" | "suggestion">>;
 
 /** Why the team wants Didi's word on its plan, when it said so shortly. */
 function planWhy({ needsDidi }: Payload): string {
@@ -110,7 +111,34 @@ function planWhy({ needsDidi }: Payload): string {
     : "The team wrote a plan. Work starts only with your yes.";
 }
 
+/** Stuck work with the team's own question: its suggestion is the first button. */
+function askedByTeam({ question, why, suggestion, stop }: ForDidi): CardText {
+  const said = inTeamWords(suggestion);
+  const ownAnswer = choice(
+    stop ? "Go on" : "Do something else",
+    "The team goes on with your answer.",
+    "approve",
+    { hint: "What should they do?", defaultWords: null },
+  );
+  return {
+    question: inTeamWords(question),
+    why: inTeamWords(why),
+    suggestion: said,
+    choices: stop
+      ? [STOP, ownAnswer]
+      : [
+          choice("Do that", "The team goes on as it suggests.", "approve", {
+            defaultWords: `Do what the team suggests: ${said}`,
+          }),
+          ownAnswer,
+          STOP,
+        ],
+  };
+}
+
 function escalated(payload: Payload): CardText {
+  const asked = readForDidi(payload.forDidi);
+  if (asked !== null) return askedByTeam(asked);
   const provider = textOf(payload.provider);
   if (textOf(payload.refusedRunId) !== null)
     return {

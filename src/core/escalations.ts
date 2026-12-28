@@ -64,6 +64,9 @@ export { ESCALATION_GUARD };
 /** The guard of the move from the Council to Didi (escalation.yaml). */
 export const DIDI_QUESTION_GUARD = "didi_question_open";
 
+const isObject = (value: Json): value is { [key: string]: Json } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const ACTOR = { kind: "runner" as const, id: "escalation" };
 
 /** The trigger ref prefixes of the moves out of an escalation, followed by the decision id. */
@@ -274,6 +277,9 @@ export function createEscalations(options: EscalationsOptions) {
           "The Council could not resolve this item, or its decision needs Didi.",
         councilDecisionId: decision.id,
         councilNote: decision.textVerbatim,
+        ...(isObject(decision.scope) && decision.scope.forDidi !== undefined
+          ? { forDidi: decision.scope.forDidi }
+          : {}),
         returnState: back ?? "",
       },
       trigger,

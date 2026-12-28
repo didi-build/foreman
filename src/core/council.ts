@@ -179,6 +179,7 @@ import { outputProblem, type OutputSchema } from "./output-schema.ts";
 import type { BotProfile } from "./reconcile.ts";
 import { quoted } from "./task-input.ts";
 import { FINDING_SOURCE } from "./finding-ideas.ts";
+import { forDidiJson, readForDidi, type ForDidi } from "./for-didi.ts";
 import { isScannerIdea, SCANNER_GONE_PREFIX } from "./scan-ideas.ts";
 import {
   COUNCIL_PLAN_PREFIX,
@@ -257,6 +258,8 @@ const NOT_AN_ATTEMPT: readonly (string | null)[] = ["usage_exhausted", "cancelle
 
 /** The fields of each answer, as the readers below check them. */
 const ESCALATION_FIELDS = ["outcome", "note", "changesProductDirection", "passesGate"];
+/** Only an answer that goes to Didi carries it (D-621). */
+const FOR_DIDI_FIELD = "forDidi";
 
 export type { Verdict };
 
@@ -265,6 +268,8 @@ export interface EscalationAnswer {
   note: string;
   changesProductDirection: boolean;
   passesGate: boolean;
+  /** What Didi is asked, when the answer goes to Didi (D-621). */
+  forDidi?: ForDidi;
 }
 
 export interface ReversalAnswer {
@@ -621,9 +626,10 @@ export function readEscalationAnswer(
   value: unknown,
 ): { answer: EscalationAnswer } | { problem: string } {
   if (!isObject(value)) return { problem: "the answer is not an object" };
-  const shape = exactKeys(value, ESCALATION_FIELDS, "the answer ");
+  const { [FOR_DIDI_FIELD]: asked, ...rest } = value;
+  const shape = exactKeys(rest, ESCALATION_FIELDS, "the answer ");
   if (shape) return { problem: shape };
-  const { outcome, note, changesProductDirection, passesGate } = value;
+  const { outcome, note, changesProductDirection, passesGate } = rest;
   if (outcome !== "resolve" && outcome !== COUNCIL_CANNOT_RESOLVE) {
     return { problem: "outcome must be resolve or cannot_resolve" };
   }
@@ -635,8 +641,18 @@ export function readEscalationAnswer(
   }
   if (typeof passesGate !== "boolean")
     return { problem: "passesGate must be true or false" };
+  const forDidi = asked === undefined ? undefined : readForDidi(asked);
+  if (forDidi === null) {
+    return { problem: "forDidi must hold a question, why, a suggestion and stop" };
+  }
   return {
-    answer: { outcome, note: noteOf(note), changesProductDirection, passesGate },
+    answer: {
+      outcome,
+      note: noteOf(note),
+      changesProductDirection,
+      passesGate,
+      ...(forDidi === undefined ? {} : { forDidi }),
+    },
   };
 }
 
@@ -1380,6 +1396,7 @@ export function createCouncil(options: CouncilOptions) {
         outcome: answer.outcome,
         changesProductDirection: answer.changesProductDirection,
         passesGate: answer.passesGate,
+        ...(answer.forDidi ? { forDidi: forDidiJson(answer.forDidi) } : {}),
         ...discussionOf(discussion),
       },
       textVerbatim: answer.note,
