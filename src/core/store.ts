@@ -399,6 +399,10 @@ export interface DailyReportRecord {
   movedForward: number;
   /** Open requests that Didi owns. */
   waitingForDidi: number;
+  /** How many of those hold work up. Null in the rows from before migration 0057. */
+  blockingForDidi: number | null;
+  /** How long the oldest of them has waited, 0 when none waits. Null as above. */
+  longestWaitMinutes: number | null;
   /** The recorded cost of the runs that ended in the check's 24 hours. */
   spentUsd: number;
   /** The projects whose last scan ran in the check's 24 hours, and how many of those failed. */

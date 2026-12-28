@@ -411,6 +411,8 @@ describe.skipIf(!adminUrl)(
       const report = {
         movedForward: 3,
         waitingForDidi: 1,
+        blockingForDidi: 1,
+        longestWaitMinutes: 2940,
         spentUsd: 1.25,
         scans: 2,
         scansFailed: 1,
@@ -536,7 +538,39 @@ describe.skipIf(!adminUrl)(
         recorded_by: "runner:weekly-model-test",
         recorded_at: "2026-12-20T12:00:00Z",
       });
-      const { usage } = (await store.readRecords(AT)).insights;
+      // Neither the holdout nor Claude's baseline is a score the app shows (D-554).
+      for (const [seq, over] of [
+        { outcome: "correct", reason: "matched", facts: "{}" },
+        { case_set: "holdout" },
+        { baseline: true },
+        { outcome: "skipped", reason: "cap_reached" },
+      ].entries())
+        await insert("model_eval_results", {
+          id: randomUUID(),
+          job_id: job,
+          seq: seq + 2,
+          case_id: "qa-a-case",
+          case_version: 1,
+          role: "qa",
+          model: "maker/tested",
+          provider: "deepinfra",
+          tier: "flex",
+          baseline: false,
+          outcome: "unusable",
+          reason: "no_answer",
+          turns: 0,
+          tokens: "{}",
+          cost_usd: 0,
+          minutes: 1,
+          recorded_by: "runner:weekly-model-test",
+          recorded_at: "2026-12-20T12:00:00Z",
+          ...over,
+        });
+      const { usage, team } = (await store.readRecords(AT)).insights;
+      expect(team.modelTest).toEqual([
+        { model: "maker/tested", correct: 1, total: 1, usd: 0 },
+        { model, correct: 0, total: 1, usd: 0.25 },
+      ]);
       expect(usage.models.filter((use) => use.model !== "maker/model-1")).toEqual([
         {
           day: "2026-12-20",
@@ -547,6 +581,31 @@ describe.skipIf(!adminUrl)(
           cachedTokens: 270,
           outputTokens: 15,
         },
+      ]);
+    });
+
+    it("counts what QA passed and sent back, and the runs that finished", async () => {
+      await owner.query("begin");
+      const day = -24 * 60;
+      await move("in_qa_review", "in_development", day);
+      await move("in_qa_review", "building_components", day);
+      await move("in_qa_review", "verifying_on_staging", day);
+      await move("in_qa_review", "verifying_on_staging", day, "dry_run");
+      await move("in_qa_review", "cancelled", day);
+      const ended = { ended_at: "2026-12-10T12:05:00Z", model: "maker/team" };
+      const started = "2026-12-10T12:00:00Z";
+      await agentRun("designer", started, {
+        ...ended,
+        outcome: "success",
+        cost_usd: 0.5,
+      });
+      await agentRun("designer", started, { ...ended, outcome: "fail" });
+      await agentRun("designer", started, { ...ended, outcome: "cancelled" });
+      await owner.query("commit");
+      const { team } = (await store.readRecords(AT)).insights;
+      expect(team.reviews.at(-1)).toMatchObject({ passed: 1, sentBack: 2 });
+      expect(team.runs.filter((run) => run.model === "maker/team")).toEqual([
+        { bot: "designer", model: "maker/team", finished: 1, ended: 2, usd: 0.5 },
       ]);
     });
 
