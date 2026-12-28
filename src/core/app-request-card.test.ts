@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 
 import { appAnswerProblem } from "./app-answers.ts";
-import { appRequestCard, inTeamWords, type AskedRequest } from "./app-request-card.ts";
+import { appRequestCard, type AskedRequest } from "./app-request-card.ts";
+import { inTeamWords } from "./team-words.ts";
+import type { ForDidi } from "./for-didi.ts";
 import type { GateKind, Json } from "./store.ts";
 
 const asked = (kind: GateKind, topicKey: string, payload: Json = {}): AskedRequest => ({
@@ -15,6 +17,13 @@ const card = (request: AskedRequest) => appRequestCard(request, "Ready?", true);
 const labels = (request: AskedRequest) =>
   card(request).choices.map(({ label }) => label);
 
+const FOR_DIDI: ForDidi = {
+  question: "Should search find archived notes?",
+  why: "The plan does not say, and it changes what people see.",
+  suggestion: "Leave them out. The Council thinks few people look for them.",
+  stop: false,
+};
+
 /** One request of every subject the app answers. */
 const SUBJECTS: [name: string, request: AskedRequest, labels: string[]][] = [
   ["stuck work", asked("escalation", "escalation:n"), ["Try again", "Stop this work"]],
@@ -22,6 +31,16 @@ const SUBJECTS: [name: string, request: AskedRequest, labels: string[]][] = [
     "a refused key",
     asked("escalation", "escalation:n", { refusedRunId: "r", provider: "deepinfra" }),
     ["Run it again", "Stop this work"],
+  ],
+  [
+    "the team's own question",
+    asked("escalation", "escalation:n", { forDidi: { ...FOR_DIDI } }),
+    ["Do that", "Do something else", "Stop this work"],
+  ],
+  [
+    "work the team would give up",
+    asked("escalation", "escalation:n", { forDidi: { ...FOR_DIDI, stop: true } }),
+    ["Stop this work", "Go on"],
   ],
   ["a reversal", asked("escalation", "decision-reversed:d"), ["Tell the team"]],
   [
@@ -79,6 +98,20 @@ describe("the card of a request", () => {
           words: defaultWords ?? "Smaller, please.",
         }),
       ).toBeNull();
+  });
+
+  it("asks the team's own question, and sends its suggestion as Didi's answer", () => {
+    const shown = card(
+      asked("escalation", "escalation:n", { forDidi: { ...FOR_DIDI } }),
+    );
+    expect(shown).toMatchObject({
+      question: FOR_DIDI.question,
+      why: FOR_DIDI.why,
+      suggestion: "Leave them out. The team thinks few people look for them.",
+    });
+    expect(shown.choices[0]?.defaultWords).toBe(
+      "Do what the team suggests: Leave them out. The team thinks few people look for them.",
+    );
   });
 
   it("says why the team wants Didi's word on a plan, when it said so shortly", () => {

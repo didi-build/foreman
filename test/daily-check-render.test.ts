@@ -379,7 +379,7 @@ describe("the daily check's page (unit: D-319, D-320, O-100)", () => {
       "Blocked (1)",
       "Staging",
       "Questions waiting for Didi (1)",
-      "Accepted by the Council (1)",
+      "Accepted by the team (1)",
       "Side notes waiting on their item (0)",
       "Held with no open release request (1)",
       "Spend",

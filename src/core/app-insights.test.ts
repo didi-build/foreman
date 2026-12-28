@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 import {
   appInsights,
   firstCostDay,
-  torontoDay,
   type AppInsightRecords,
   type AppReportRow,
   type AppRunRow,
 } from "./app-insights.ts";
+import { torontoDay } from "./toronto-day.ts";
 
 // 22:30 on 21 December in Toronto.
 const NOW = new Date("2026-12-22T03:30:00Z");
@@ -22,7 +22,7 @@ const NONE: AppInsightRecords["latest"] = {
   deliveries: [],
   scans: [],
 };
-const NO_USE: AppInsightRecords["usage"] = { models: [] };
+const NO_USE: AppInsightRecords["usage"] = { models: [], deepInfraDays: [] };
 const NO_TEAM: AppInsightRecords["team"] = { reviews: [], runs: [], modelTest: [] };
 function show(over: Partial<Omit<AppInsightRecords, "latest">>) {
   return appInsights(

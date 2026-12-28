@@ -8,7 +8,6 @@ import {
 } from "./approvals.ts";
 import {
   appRequestCard,
-  inTeamWords,
   payloadOf,
   type AppChoice,
   type AppRequestCard,
@@ -16,6 +15,7 @@ import {
 } from "./app-request-card.ts";
 import { storableText } from "./storable-text.ts";
 import type { GateKind, Json } from "./store.ts";
+import { inTeamWords } from "./team-words.ts";
 
 /**
  * The kinds the app answers (D-611). The others spend money, widen access, delete data, change an

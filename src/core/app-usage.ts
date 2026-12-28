@@ -1,21 +1,26 @@
 // What the models used, for the graphs in the app's Insights (ADR 0132): dollars, requests and
-// tokens by Toronto day and model, from Foreman's own records. Those are the agents' runs, the chat
-// and the weekly model test. The fixed bills beside them make up the overview of all costs. Pure.
+// tokens by Toronto day and model, from DeepInfra's bill (./model-bills.ts) and Foreman's own
+// records. Those are the agents' runs, the chat and the weekly model test. The fixed bills beside
+// them make up the overview of all costs, and the servers (./app-servers.ts) are what the largest
+// of those pays for. Pure.
+
+import { APP_SERVERS, type AppServer } from "./app-servers.ts";
+import type { BilledModel } from "./store.ts";
+import { addDays } from "./toronto-day.ts";
 
 /** The days of use the app shows, today included. */
 export const USAGE_DAYS = 30;
 
 /** What one model used on one day. */
-export interface AppModelUse {
+export interface AppModelUse extends BilledModel {
   /** The Toronto day, as YYYY-MM-DD. */
   day: string;
-  model: string;
-  usd: number;
-  requests: number;
-  /** Everything read, `cachedTokens` included. */
-  inputTokens: number;
-  cachedTokens: number;
-  outputTokens: number;
+}
+
+/** What DeepInfra billed on one day; no models when nothing was used. */
+export interface AppBillDay {
+  day: string;
+  models: BilledModel[];
 }
 
 /** A cost that is the same every month, from the provider's list price. */
@@ -29,38 +34,62 @@ export interface AppFixedBill {
 
 /** The records of use, as the store returns them. */
 export interface AppUsageRecords {
+  /** Foreman's own count: the agents' runs, the chat and the weekly model test. */
   models: AppModelUse[];
+  deepInfraDays: AppBillDay[];
 }
 
-export interface AppUsage extends AppUsageRecords {
+export interface AppUsage {
+  models: AppModelUse[];
+  /** The last day whose DeepInfra numbers are its bill's, or null while none is. */
+  billedThrough: string | null;
   bills: AppFixedBill[];
+  /** What the DigitalOcean bill pays for. */
+  servers: AppServer[];
 }
 
 /**
  * What hosting Foreman costs, from docs/costs.md, section 1 (D-616). Change both together. Windmill
- * is left out: Foreman will soon host it itself (D-614).
+ * is left out: Foreman will soon host it itself (D-614). So is Supabase, whose free plan is in use.
  */
 const FIXED_BILLS: readonly AppFixedBill[] = [
   {
     id: "digitalocean",
     name: "DigitalOcean",
-    detail: "two servers and backup storage",
-    usdPerMonth: 53,
+    detail: "two servers",
+    usdPerMonth: APP_SERVERS.reduce((sum, { usdPerMonth }) => sum + usdPerMonth, 0),
   },
-  { id: "supabase", name: "Supabase", detail: "the database", usdPerMonth: 25 },
+  { id: "cloudflare", name: "Cloudflare", detail: "the Workers plan", usdPerMonth: 5 },
 ];
 
 /** The first of the days of use that end on `today`. */
-export function firstUsageDay(today: string): string {
-  const first = new Date(`${today}T00:00:00Z`);
-  first.setUTCDate(first.getUTCDate() - (USAGE_DAYS - 1));
-  return first.toISOString().slice(0, 10);
-}
+export const firstUsageDay = (today: string): string => addDays(today, 1 - USAGE_DAYS);
 
+/** DeepInfra names every model with its maker, as `maker/model`; Anthropic's have no maker. */
+const onDeepInfra = (model: string): boolean => model.includes("/");
+
+/**
+ * The models' use, a day at a time: DeepInfra's bill where that day was read, Foreman's own count
+ * otherwise. The bill also holds the calls Foreman never sees and the runs that were cut off, so
+ * for its models it replaces the count and is never added to it (D-623).
+ */
 export function appUsage(records: AppUsageRecords, today: string): AppUsage {
   const first = firstUsageDay(today);
+  const shown = ({ day }: { day: string }) => day >= first && day <= today;
+  const billed = records.deepInfraDays.filter(shown);
+  const billedDays = new Set(billed.map(({ day }) => day));
+  const counted = records.models
+    .filter(shown)
+    .filter(({ day, model }) => !(billedDays.has(day) && onDeepInfra(model)));
+  const fromBill = billed.flatMap(({ day, models }) =>
+    models.map((use) => ({ day, ...use })),
+  );
   return {
-    models: records.models.filter(({ day }) => day >= first && day <= today),
+    models: [...counted, ...fromBill].sort(
+      (a, b) => a.day.localeCompare(b.day) || a.model.localeCompare(b.model),
+    ),
+    billedThrough: [...billedDays].sort().at(-1) ?? null,
     bills: [...FIXED_BILLS],
+    servers: [...APP_SERVERS],
   };
 }

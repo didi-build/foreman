@@ -399,6 +399,10 @@ describe("the answer's schema (unit, D-228, D-229)", () => {
       [{ ...RESOLVE, note: " " }, "note must be non-empty text"],
       [{ ...RESOLVE, passesGate: "no" }, "passesGate must be true or false"],
       [
+        { ...RESOLVE, forDidi: { question: "Go on?" } },
+        "forDidi must hold a question, why, a suggestion and stop",
+      ],
+      [
         { outcome: "resolve", note: "n", passesGate: false },
         "the answer changesProductDirection is missing",
       ],
@@ -513,6 +517,27 @@ describe("recording an escalation answer (unit, D-228)", () => {
       owner: "didi",
       payload: { councilNote: RESOLVE.note },
     });
+  });
+
+  it("keeps what the team asks Didi on the request (D-621)", async () => {
+    const t = await setup();
+    const node = await t.escalated();
+    const run = await t.councilRun(node.id, escalationTopic(node.id));
+    const forDidi = {
+      question: "Should search find archived notes?",
+      why: "The plan does not say.",
+      suggestion: "Leave them out.",
+      stop: false,
+    };
+    await t.council.recordAnswer(run.id, {
+      ...RESOLVE,
+      outcome: "cannot_resolve",
+      forDidi,
+    });
+    await t.escalations.resolve(node.id);
+    expect(
+      await t.store.findOpenGateRequest(t.projectId, escalationTopic(node.id)),
+    ).toMatchObject({ payload: { councilNote: RESOLVE.note, forDidi } });
   });
 
   it("checks the answer against the schema the Council's bot profile gives, then reads it", async () => {

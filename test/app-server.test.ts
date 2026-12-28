@@ -40,7 +40,7 @@ let records: AppRecords;
 const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
-  usage: { models: [] },
+  usage: { models: [], deepInfraDays: [] },
   team: { reviews: [], runs: [], modelTest: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
@@ -667,6 +667,21 @@ describe("the workspace", () => {
               inputTokens: 900,
               cachedTokens: 800,
               outputTokens: 40,
+            },
+          ],
+          deepInfraDays: [
+            {
+              day: "2026-12-21",
+              models: [
+                {
+                  model: "maker/model-2",
+                  usd: 1.05,
+                  requests: 608,
+                  inputTokens: 5000,
+                  cachedTokens: 3000,
+                  outputTokens: 700,
+                },
+              ],
             },
           ],
         },

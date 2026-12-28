@@ -435,6 +435,15 @@
   "usage": {
     "models": [
       {
+        "day": "2026-12-21",
+        "model": "maker/model-2",
+        "usd": 1.05,
+        "requests": 608,
+        "inputTokens": 5000,
+        "cachedTokens": 3000,
+        "outputTokens": 700
+      },
+      {
         "day": "2026-12-22",
         "model": "maker/model-1",
         "usd": 0.42,
@@ -444,18 +453,89 @@
         "outputTokens": 40
       }
     ],
+    "billedThrough": "2026-12-21",
     "bills": [
       {
         "id": "digitalocean",
         "name": "DigitalOcean",
-        "detail": "two servers and backup storage",
-        "usdPerMonth": 53
+        "detail": "two servers",
+        "usdPerMonth": 48
       },
       {
-        "id": "supabase",
-        "name": "Supabase",
-        "detail": "the database",
-        "usdPerMonth": 25
+        "id": "cloudflare",
+        "name": "Cloudflare",
+        "detail": "the Workers plan",
+        "usdPerMonth": 5
+      }
+    ],
+    "servers": [
+      {
+        "id": "platform",
+        "name": "Platform server",
+        "detail": "Always on. It runs Foreman's own services.",
+        "cpus": 2,
+        "memoryGb": 4,
+        "diskGb": 80,
+        "region": "Toronto",
+        "usdPerMonth": 24,
+        "runs": [
+          {
+            "name": "app-server",
+            "detail": "this app's data and the chat"
+          },
+          {
+            "name": "chat-proxy",
+            "detail": "the chat's way to its model"
+          },
+          {
+            "name": "google-proxy",
+            "detail": "the sign-in's way to Google"
+          },
+          {
+            "name": "state-api",
+            "detail": "what the agents may read and record"
+          },
+          {
+            "name": "github-receiver",
+            "detail": "news from GitHub"
+          },
+          {
+            "name": "windmill-proxy",
+            "detail": "the services' way to Windmill"
+          },
+          {
+            "name": "run-watcher",
+            "detail": "notices when an agent run ends"
+          },
+          {
+            "name": "cloudflared",
+            "detail": "the way in from the internet"
+          }
+        ]
+      },
+      {
+        "id": "agents",
+        "name": "Agents server",
+        "detail": "Works only while a run is going, and is paid for all month.",
+        "cpus": 2,
+        "memoryGb": 4,
+        "diskGb": 80,
+        "region": "Toronto",
+        "usdPerMonth": 24,
+        "runs": [
+          {
+            "name": "Agent runs",
+            "detail": "Developer, Quality, Designer and the others"
+          },
+          {
+            "name": "Weekly model test",
+            "detail": "the same cases for every model"
+          },
+          {
+            "name": "Code summaries",
+            "detail": "the map of a project's code for the agents"
+          }
+        ]
       }
     ]
   },

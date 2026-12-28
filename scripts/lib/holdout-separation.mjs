@@ -23,6 +23,7 @@ export const SET_READS = [
   "src/core/council-input.ts",
   "src/core/council-cast.ts",
   "src/core/council-discussion.ts",
+  "src/core/for-didi.ts",
   "src/core/guards/escalation.ts",
   "src/core/output-schema.ts",
   "src/core/personas.ts",

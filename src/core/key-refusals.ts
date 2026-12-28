@@ -67,7 +67,7 @@ export function keyRefusalQuestion(bot: string, refusal: KeyRefusal): string {
     : refusal.keyPaths.shared
       ? `The run reads the project's own key at ${refusal.keyPaths.own}, or the shared key at ${refusal.keyPaths.shared} when the project has none.`
       : `The run reads the key at ${refusal.keyPaths.own}.`;
-  return `The model provider ${refusal.provider} refused the key for this item's ${bot} run (HTTP ${refusal.status}). A re-run or the Council cannot fix a key, so it was not tried again. ${where} Check or replace the key, then answer to run it again.`;
+  return `The model provider ${refusal.provider} refused the key for this item's ${bot} run (HTTP ${refusal.status}). A re-run or the team cannot fix a key, so it was not tried again. ${where} Check or replace the key, then answer to run it again.`;
 }
 
 /** Reads a refusal back from its report's payload; null when it is not one. */

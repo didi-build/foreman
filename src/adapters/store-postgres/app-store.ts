@@ -12,8 +12,6 @@ import type pg from "pg";
 
 import {
   firstCostDay,
-  TIME_ZONE,
-  torontoDay,
   type AppCostRow,
   type AppDeliveryRow,
   type AppInsightRecords,
@@ -22,6 +20,7 @@ import {
   type AppRunRow,
   type AppScanRow,
 } from "../../core/app-insights.ts";
+import { TIME_ZONE, torontoDay } from "../../core/toronto-day.ts";
 import {
   MODEL_TEST_DAYS,
   PASSED_TO,
@@ -31,7 +30,11 @@ import {
   type AppReviewRow,
   type AppTeamRunRow,
 } from "../../core/app-team.ts";
-import { firstUsageDay, type AppModelUse } from "../../core/app-usage.ts";
+import {
+  firstUsageDay,
+  type AppBillDay,
+  type AppModelUse,
+} from "../../core/app-usage.ts";
 import {
   APP_SETTING_KEYS,
   isEscalated,
@@ -43,6 +46,7 @@ import {
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
 import type { AskedRequest } from "../../core/app-request-card.ts";
+import { BILLED_PROVIDER } from "../../core/model-bills.ts";
 import type { Json } from "../../core/store.ts";
 import { readClosures } from "./closures.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
@@ -170,6 +174,11 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
          ) used
          group by 1, 2 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2`,
         [TIME_ZONE, firstUsageDay(torontoDay(now))],
+      ),
+      deepInfraDays: await rows<AppBillDay>(
+        `select to_char(day, 'YYYY-MM-DD') as day, models from factory.model_bill_days
+         where provider = $1 and day >= $2 order by day`,
+        [BILLED_PROVIDER, firstUsageDay(torontoDay(now))],
       ),
     },
     team: {
