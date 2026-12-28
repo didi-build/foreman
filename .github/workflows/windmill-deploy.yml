@@ -1,6 +1,6 @@
 name: Windmill deploy
 
-# Puts the flows into Windmill from main once Didi approves (D-371, O-123): each entry of
+# Puts the flows into Windmill from main when Didi merges them (D-371, D-604, O-123): each entry of
 # flows/windmill.yaml as a script, its schedules and the plain values the flows read.
 #
 # - `bundle` (no environment, no secret): bundles each entry with esbuild, the bundle files
@@ -8,9 +8,10 @@ name: Windmill deploy
 #   one day. Its summary lists each script's path with its bundle's sha256 and size, each schedule,
 #   and each plain value by name with the sha256 of its text. Only this job runs the repository's
 #   TypeScript.
-# - `deploy` (environment `windmill`, main only, Didi the only required reviewer): checks out
-#   `.github/` and the settings file only (the Windmill host and workspace), and runs
-#   `.github/scripts/windmill-deploy.sh` with bash, curl and jq and the one secret
+# - `deploy` (environment `windmill`, main only, no reviewer), only for a run that Didi's merge or
+#   Didi started: the merge is the approval (D-604, ADR 0130). It checks out
+#   `.github/` and the settings file only (the Windmill host and workspace), waits for the
+#   database migrations (migrations-applied.sh, D-606), and runs `.github/scripts/windmill-deploy.sh` with bash, curl and jq and the one secret
 #   WINDMILL_DEPLOY_TOKEN, and the variable WINDMILL_FORM_USERNAME, Didi's Windmill username,
 #   which the Set project secret form's scope names and which is not committed (O-163). The script
 #   checks the manifest strictly, then creates or updates each script, schedule and plain value,
@@ -18,11 +19,10 @@ name: Windmill deploy
 #   scripts and schedules under `f/foreman/` and exactly the plain value paths, and no secret
 #   variable, resource, flow, job, user or workspace (first-hosting runbook step 15).
 #
-# It starts on a push to main that changes what the flows use, or by hand. A run waiting for Didi
-# blocks no merge and no other workflow. One run at a time: a newer run waits until the older one
-# is approved, rejected or finished, and a newer waiting run replaces an older waiting one, which
-# loses nothing since each run deploys its whole commit, so Didi approves once per batch. Pull
-# requests never run this workflow.
+# It starts on a push to main that changes what the flows use, or by hand. One run at a
+# time: a newer run waits until the older one is finished, and a newer waiting run replaces an
+# older waiting one, which loses nothing since each run deploys its whole commit. Pull requests
+# never run this workflow.
 
 on:
   push:
@@ -97,12 +97,13 @@ jobs:
   deploy:
     name: windmill-deploy
     needs: bundle
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.actor == 'DiademShoukralla'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment: windmill
     permissions:
       contents: read
+      actions: read
     steps:
       # The scripts and the settings file (the Windmill host and workspace), and nothing else.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -112,6 +113,12 @@ jobs:
             /.github/
             /infra/kubernetes/settings/production.json
           sparse-checkout-cone-mode: false
+      - name: Wait for the database migrations (D-606)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          .github/scripts/migrations-applied.sh
       - name: Fetch the bundles and the manifest the bundle job made
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

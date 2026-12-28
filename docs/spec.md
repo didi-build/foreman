@@ -131,7 +131,7 @@ Three kinds of gate. Everything not listed here runs without Didi.
 
 - Spending money or starting a paid plan.
 - Sending personal messages and emails. Agents may write drafts. Didi sends.
-- Production deploys (v1 rule): Didi reviews staging each morning and approves the deploy on GitHub. They need to be able to do this from their phone.
+- Production deploys (v1 rule): Didi reviews staging each morning and approves the deploy on GitHub. They need to be able to do this from their phone. For Foreman itself, Didi's merge of the pull request is that approval (D-604); a merge by the runner is not.
 
 **Visual approval.** Design look and ease of use, before the design is finished (section 4). The Council approves small visual tweaks. Didi approves new screens, changed flows, and changes to the look and feel.
 
