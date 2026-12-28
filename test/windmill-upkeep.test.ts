@@ -10,7 +10,11 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 
-import { WINDMILL, WINDMILL_NAMESPACE } from "../infra/kubernetes/windmill.ts";
+import {
+  WINDMILL,
+  WINDMILL_DATABASE,
+  WINDMILL_NAMESPACE,
+} from "../infra/kubernetes/windmill.ts";
 
 interface Step {
   uses?: string;
@@ -52,10 +56,17 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
     expect(job.permissions).toEqual({ contents: "read" });
   });
 
-  it("holds one secret, the DigitalOcean token, in the step that makes the short-lived credential, and removes that credential", () => {
-    expect(
-      [...JSON.stringify(job).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]),
-    ).toEqual(["DIGITALOCEAN_TOKEN"]);
+  it("gives the cluster's token and the bucket's key to one step each, and removes the short-lived credential", () => {
+    const secretsOf = (part: unknown) =>
+      [...JSON.stringify(part).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
+    expect(job.steps.map(secretsOf).filter((names) => names.length > 0)).toEqual([
+      ["DIGITALOCEAN_TOKEN"],
+      [
+        "CLOUDFLARE_ACCOUNT_ID",
+        "R2_BACKUP_ACCESS_KEY_ID",
+        "R2_BACKUP_SECRET_ACCESS_KEY",
+      ],
+    ]);
     const fetch = job.steps.find((s) => s.run?.includes("cluster-credential.sh"));
     expect(fetch?.env).toEqual({
       DIGITALOCEAN_ACCESS_TOKEN: "${{ secrets.DIGITALOCEAN_TOKEN }}",
@@ -66,7 +77,7 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
     expect(job.steps.at(-1)?.run).toContain('rm -f "$RUNNER_TEMP/kubeconfig"');
   });
 
-  it("runs only protected code, pinned, and checks Windmill before it cleans up", () => {
+  it("runs only protected code, pinned, and cleans up only after the check and the backup", () => {
     const [checkout] = job.steps;
     expect(job.steps.filter(({ uses }) => uses)).toEqual([checkout]);
     expect(checkout?.uses).toMatch(/@[0-9a-f]{40}$/);
@@ -81,7 +92,19 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
     }
     const at = (script: string) => runs.findIndex((run) => run.includes(script));
     expect(at("windmill-check.sh")).toBeGreaterThan(-1);
-    expect(at("windmill-trim.sh")).toBeGreaterThan(at("windmill-check.sh"));
+    expect(at("db-backup.sh")).toBeGreaterThan(at("windmill-check.sh"));
+    expect(at("db-backup-upload.sh")).toBeGreaterThan(at("db-backup.sh"));
+    expect(at("windmill-trim.sh")).toBeGreaterThan(at("db-backup-upload.sh"));
+  });
+
+  it("proves the dump on the Postgres that Windmill runs, with no network, and writes no plain dump to the runner", () => {
+    const dump = job.steps.find((s) => s.run?.includes("db-backup.sh"));
+    expect(dump?.env).toEqual({ POSTGRES_IMAGE: WINDMILL_DATABASE.image });
+    expect(dump?.run).toMatch(
+      /pg_dump --format=custom --username windmill windmill \|\n\s*docker run --rm --interactive --network none --user postgres /,
+    );
+    expect(dump?.run?.replaceAll(">/dev/null", "")).not.toContain(">");
+    expect(raw).not.toContain("upload-artifact");
   });
 });
 

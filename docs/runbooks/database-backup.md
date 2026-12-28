@@ -58,3 +58,9 @@ GitHub emails the failure to whoever last changed the workflow's schedule. The l
 ## Replace the key pair
 
 Make a new pair, put its public key in `recipients.txt`, and keep the old private key in Bitwarden for 30 more days, until the last backup it opens is gone.
+
+## Windmill's database (ADR 0136, D-647)
+
+The Windmill upkeep workflow (`.github/workflows/windmill-upkeep.yml`) backs up our own Windmill every night at 08:47 UTC, into the folder `windmill` of the same bucket, encrypted to the same public key. Its key for the bucket is a second Cloudflare token, `foreman-backups-windmill`, made as in "Set it up once", step 4, and kept as `R2_BACKUP_ACCESS_KEY_ID` and `R2_BACKUP_SECRET_ACCESS_KEY` in the `platform` environment.
+
+A backup holds everything in Windmill: scripts, schedules, variables, past runs and logins. To restore, decrypt the newest file as above, and restore it into an empty PostgreSQL 18 database owned by a user `windmill`, with `RESTORE_BEFORE_FILE=.github/db-backup/windmill-roles.sql`. Replacing the server needs no restore: the disk keeps the data.

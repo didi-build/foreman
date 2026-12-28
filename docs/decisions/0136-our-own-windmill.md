@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-645).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-647).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -31,6 +31,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
 3. **The data on a retained disk (D-642).** The claim uses DigitalOcean's class that keeps the disk when its claim is deleted. The pod is replaced by stopping the old one first, since the disk takes one pod at a time. Windmill is away for about a minute then. The services already live with that: the reconcile pass picks up a start that failed.
 4. **A look and a clean-up every night (D-644).** A GitHub Actions job checks that the pod is ready, that every worker answers and that the disk is at most 80% full. A failed check fails the run, and GitHub emails it. The job then empties script versions that a newer one replaced and that are more than 14 days old, as Windmill's own "delete script" does. It keeps a version that an unfinished job still uses. Every version's code stays in git. The same check runs after each change to the cluster.
 5. **The address windmill.didi.build (D-645).** Didi, 2026-12-28: "Yes, put it online". It is one more route on the tunnel we have, so the server opens no port, and only the tunnel's pod may call Windmill. First a job replaces the login that every new Windmill comes with by Didi's own password, a secret of the `platform` environment. Windmill checks that password and its own tokens, so the tunnel passes every path.
+6. **A backup every night (D-647).** The nightly job dumps Windmill's database inside its pod, restores the dump into an empty Postgres of the same version, encrypts it to Didi's public key and puts it in the private bucket `foreman-backups`, folder `windmill`. The clean-up of old versions comes after it. The database holds the flows' secrets, encrypted with a key that is in the same database, so the backup's own encryption is what protects them.
 
 ## Constraints
 
@@ -40,7 +41,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
 
 ## Still to come
 
-- A backup every night to Cloudflare R2, and one before each Windmill update.
+- A backup before each Windmill update: start the nightly job by hand.
 - Replacing the server on purpose, with data on it, before the switch-over.
 
 ## How success is judged

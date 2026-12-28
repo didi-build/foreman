@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Back up one Postgres database into one encrypted file, and prove first that it restores (D-629,
 # docs/runbooks/database-backup.md). Foreman's nightly job (.github/workflows/db-backup.yml) runs
-# it in the official postgres image. It is not tied to GitHub or to Foreman's schema: another
-# database, such as a self-hosted Windmill's, uses it with its own settings.
+# it in the official postgres image. It is not tied to GitHub or to Foreman's schema: our own
+# Windmill's database uses it too, with its own settings (.github/workflows/windmill-upkeep.yml).
 #
-# 1. pg_dump writes the database, in the custom format, to a private temporary folder.
+# 1. pg_dump writes the database, in the custom format, to a private temporary folder. A database
+#    that only its own machine can reach is dumped there, and its dump is read from BACKUP_DUMP_FILE.
 # 2. db-restore.sh, the script a real restore uses, restores that file into a new, empty
 #    PostgreSQL started here, reachable only through a socket in that folder. Every table in the
 #    dump must be there. Any error stops the run, so a file that does not restore is never kept.
@@ -13,6 +14,8 @@
 #
 # Settings, all from the environment:
 #   BACKUP_DATABASE_URL         the connection string (postgresql://...). Never printed.
+#   BACKUP_DUMP_FILE            instead of the connection string: a dump in the custom format, such
+#                               as /dev/stdin.
 #   BACKUP_RECIPIENTS_FILE      age public keys, one per line; `#` starts a comment.
 #   BACKUP_OUTPUT               the encrypted file to write.
 #   BACKUP_CA_FILE              optional: the CA certificate the server's must chain to. With it,
@@ -25,7 +28,9 @@
 # database's major version or newer, and a user other than root (initdb refuses root).
 set -euo pipefail
 umask 077
-: "${BACKUP_DATABASE_URL:?}" "${BACKUP_RECIPIENTS_FILE:?}" "${BACKUP_OUTPUT:?}"
+dump_file="${BACKUP_DUMP_FILE:-}"
+[ -n "$dump_file" ] || : "${BACKUP_DATABASE_URL:?}"
+: "${BACKUP_RECIPIENTS_FILE:?}" "${BACKUP_OUTPUT:?}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 schemas="${BACKUP_SCHEMAS:-}"
 before="${BACKUP_BEFORE_RESTORE_FILE:-}"
@@ -42,14 +47,15 @@ trap cleanup EXIT
 
 # The log may be public. libpq's errors can quote the host and the user, so those parts of the
 # connection string are replaced, as are IP addresses.
-login="${BACKUP_DATABASE_URL#*://}"
+url="${BACKUP_DATABASE_URL:-}"
+login="${url#*://}"
 address="${login##*@}"
 login="${login%@*}"
 host="${address%%[:/?]*}"
 show_errors() {
   local errors
   errors="$(<"$work/errors")"
-  errors="${errors//"$BACKUP_DATABASE_URL"/<database url>}"
+  [ -z "$url" ] || errors="${errors//"$url"/<database url>}"
   [ -z "$login" ] || errors="${errors//"$login"/<login>}"
   [ -z "${login#*:}" ] || errors="${errors//"${login#*:}"/<password>}"
   [ -z "${login%%:*}" ] || errors="${errors//"${login%%:*}"/<user>}"
@@ -66,16 +72,21 @@ fail() {
 age --encrypt --recipients-file "$BACKUP_RECIPIENTS_FILE" --output /dev/null </dev/null 2>"$work/errors" ||
   fail "there is no usable public key to encrypt to."
 
-echo "Dumping the database."
-arguments=(--format=custom --no-password --strict-names --file="$work/dump")
-for schema in $schemas; do arguments+=(--schema="$schema"); done
-if [ -n "${BACKUP_CA_FILE:-}" ]; then
-  export PGSSLMODE=verify-full PGSSLROOTCERT="$BACKUP_CA_FILE" PGGSSENCMODE=disable
+if [ -n "$dump_file" ]; then
+  echo "Reading the dump."
+  cat "$dump_file" >"$work/dump"
+else
+  echo "Dumping the database."
+  arguments=(--format=custom --no-password --strict-names --file="$work/dump")
+  for schema in $schemas; do arguments+=(--schema="$schema"); done
+  if [ -n "${BACKUP_CA_FILE:-}" ]; then
+    export PGSSLMODE=verify-full PGSSLROOTCERT="$BACKUP_CA_FILE" PGGSSENCMODE=disable
+  fi
+  PGCONNECT_TIMEOUT=30 PGAPPNAME=foreman-db-backup \
+    pg_dump "${arguments[@]}" --dbname="$url" 2>"$work/errors" ||
+    fail "pg_dump failed."
+  unset PGSSLMODE PGSSLROOTCERT PGGSSENCMODE
 fi
-PGCONNECT_TIMEOUT=30 PGAPPNAME=foreman-db-backup \
-  pg_dump "${arguments[@]}" --dbname="$BACKUP_DATABASE_URL" 2>"$work/errors" ||
-  fail "pg_dump failed."
-unset PGSSLMODE PGSSLROOTCERT PGGSSENCMODE
 
 echo "Restoring the dump into an empty PostgreSQL to prove that it works."
 {

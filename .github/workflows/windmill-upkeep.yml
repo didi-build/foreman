@@ -1,13 +1,19 @@
 name: Windmill upkeep
 
 # Every night, for Foreman's own Windmill on its server (ADR 0136, D-644): check that it works
-# (windmill-check.sh), then empty the script versions that newer ones replaced more than 14 days
+# (windmill-check.sh), back its database up, encrypted, to the private bucket of the state store's
+# backup (docs/runbooks/database-backup.md, D-647), then empty the script versions that newer ones replaced more than 14 days
 # ago (windmill-trim.sh).
 #
 # It runs in the environment `platform` (main only) for the DigitalOcean token, and fetches its own
 # short-lived cluster credential as the Platform workflow does (D-340). It deploys nothing, so a
 # nightly run needs no approval (D-604). It checks out `.github/` only. The repository is public,
 # so the log shows counts and sizes only.
+#
+# The backup: Postgres answers inside its own pod only, so pg_dump runs there and its output goes
+# straight into db-backup.sh, in the official postgres image with no network. That proves that the
+# dump restores and encrypts it. The next step uploads the encrypted file, with a key for that
+# bucket only. No file leaves this job unencrypted.
 #
 # Started by hand with `set_login`, the job `setup` runs instead (windmill-setup.sh, D-645): it
 # replaces the login a new Windmill comes with by the `platform` environment's secret
@@ -65,6 +71,42 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/windmill-check.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install age at a pinned version
+        run: |
+          set -euo pipefail
+          .github/scripts/install-age.sh "$RUNNER_TEMP/age"
+      - name: Dump the database, prove that the dump restores, and encrypt it
+        env:
+          # The image that Windmill's database runs (infra/kubernetes/windmill.ts).
+          POSTGRES_IMAGE: docker.io/library/postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        run: |
+          set -euo pipefail
+          # The container's own user writes the encrypted file here.
+          mkdir -m 0777 "$RUNNER_TEMP/backup"
+          docker pull --quiet "$POSTGRES_IMAGE" >/dev/null
+          kubectl exec deployment/windmill -n foreman-windmill --container postgres -- \
+            pg_dump --format=custom --username windmill windmill |
+            docker run --rm --interactive --network none --user postgres \
+              --env BACKUP_DUMP_FILE=/dev/stdin \
+              --env BACKUP_RECIPIENTS_FILE=/checkout/.github/db-backup/recipients.txt \
+              --env BACKUP_BEFORE_RESTORE_FILE=/checkout/.github/db-backup/windmill-roles.sql \
+              --env BACKUP_OUTPUT=/backup/windmill.dump.age \
+              --volume "$PWD:/checkout:ro" \
+              --volume "$RUNNER_TEMP/age/age:/usr/local/bin/age:ro" \
+              --volume "$RUNNER_TEMP/backup:/backup" \
+              "$POSTGRES_IMAGE" /checkout/.github/scripts/db-backup.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the encrypted file to the private bucket
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          BACKUP_S3_BUCKET: foreman-backups
+          BACKUP_NAME: windmill
+        run: |
+          set -euo pipefail
+          BACKUP_FILE="$RUNNER_TEMP/backup/windmill.dump.age" \
+            BACKUP_S3_ENDPOINT="https://${CLOUDFLARE_ACCOUNT_ID:?}.r2.cloudflarestorage.com" \
+            .github/scripts/db-backup-upload.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Empty the old script versions
         run: |
           set -euo pipefail
