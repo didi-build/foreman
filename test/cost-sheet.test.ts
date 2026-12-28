@@ -15,10 +15,7 @@ const perMonth = (item: string): number =>
 it("sends the fixed amounts of the cost sheet", () => {
   const { bills } = appUsage({ models: [] }, "2026-12-28");
   expect(bills.map(({ id, usdPerMonth }) => [id, usdPerMonth])).toEqual([
-    [
-      "digitalocean",
-      perMonth("DigitalOcean cluster") + perMonth("DigitalOcean Spaces backups"),
-    ],
+    ["digitalocean", perMonth("DigitalOcean cluster")],
     ["supabase", perMonth("Supabase Pro")],
   ]);
 });

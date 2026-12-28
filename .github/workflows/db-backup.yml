@@ -1,0 +1,85 @@
+name: Database backup
+
+# Every night, a dump of the state store goes to a private Cloudflare R2 bucket, encrypted (D-621,
+# ADR 0103, docs/runbooks/database-backup.md). It does not depend on Windmill or the cluster.
+#
+# - It runs in the environment `database` (main only), which holds the database owner's connection
+#   string for the migrations, and the key pair for the backup bucket alone. It deploys nothing
+#   and only reads the database, so a nightly run needs no approval (D-604).
+# - `dump` runs db-backup.sh in the official postgres image, pinned by digest: it dumps the schemas,
+#   restores the dump into an empty PostgreSQL to prove that it works, and encrypts it to the
+#   public key in .github/db-backup/recipients.txt. The private key is never here. The container
+#   and the plain dump inside it are gone when the step ends.
+# - `upload` sends the encrypted file. No step holds both the database's and the bucket's
+#   credential. The bucket deletes old backups by its own rule.
+# - Only protected code runs: the job checks out `.github/` and Supabase's CA certificate, and
+#   nothing else. The repository is public, so the log shows sizes and counts only, and the file
+#   is never kept as an artifact.
+#
+# When a run fails, GitHub emails whoever last changed the schedule. The time is 04:17 in Toronto
+# in summer and 03:17 in winter; GitHub may start it late.
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  backup:
+    name: db-backup
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: database
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/
+            /src/adapters/store-postgres/supabase-ca.crt
+          sparse-checkout-cone-mode: false
+      - name: Install age at a pinned version
+        run: |
+          set -euo pipefail
+          .github/scripts/install-age.sh "$RUNNER_TEMP/age"
+      - name: Dump the database, prove that the dump restores, and encrypt it
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          # postgres:17.12-bookworm. pg_dump 17 also reads an older server's database.
+          POSTGRES_IMAGE: docker.io/library/postgres@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        run: |
+          set -euo pipefail
+          # The container's own user writes the encrypted file here.
+          mkdir -m 0777 "$RUNNER_TEMP/backup"
+          docker run --rm --user postgres \
+            --env BACKUP_DATABASE_URL \
+            --env BACKUP_SCHEMAS="factory factory_meta" \
+            --env BACKUP_CA_FILE=/checkout/src/adapters/store-postgres/supabase-ca.crt \
+            --env BACKUP_RECIPIENTS_FILE=/checkout/.github/db-backup/recipients.txt \
+            --env BACKUP_BEFORE_RESTORE_FILE=/checkout/.github/db-backup/foreman-roles.sql \
+            --env BACKUP_OUTPUT=/backup/foreman.dump.age \
+            --volume "$PWD:/checkout:ro" \
+            --volume "$RUNNER_TEMP/age/age:/usr/local/bin/age:ro" \
+            --volume "$RUNNER_TEMP/backup:/backup" \
+            "$POSTGRES_IMAGE" /checkout/.github/scripts/db-backup.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the encrypted file to the private bucket
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          BACKUP_S3_BUCKET: foreman-backups
+          BACKUP_NAME: foreman
+        run: |
+          set -euo pipefail
+          BACKUP_FILE="$RUNNER_TEMP/backup/foreman.dump.age" \
+            BACKUP_S3_ENDPOINT="https://${CLOUDFLARE_ACCOUNT_ID:?}.r2.cloudflarestorage.com" \
+            .github/scripts/db-backup-upload.sh | tee -a "$GITHUB_STEP_SUMMARY"

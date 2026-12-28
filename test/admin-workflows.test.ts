@@ -1424,7 +1424,7 @@ describe("the database migrations workflow (unit: D-362, O-115)", () => {
     ]);
   });
 
-  it("gives the connection string only to the step that runs the script, in its env, and no other workflow names it", () => {
+  it("gives the connection string only to the step that runs the script, in its env, and no other workflow but the nightly backup names it", () => {
     expect(job.steps[1]?.env).toEqual({
       MIGRATION_DATABASE_URL: "${{ secrets.MIGRATION_DATABASE_URL }}",
     });
@@ -1434,6 +1434,8 @@ describe("the database migrations workflow (unit: D-362, O-115)", () => {
     ]);
     for (const name of readdirSync(".github/workflows")) {
       if (join(".github/workflows", name) === WORKFLOWS.database) continue;
+      // It reads the same database with the same login (D-621, test/db-backup-workflow.test.ts).
+      if (name === "db-backup.yml") continue;
       expect(text(join(".github/workflows", name)), name).not.toContain(
         "MIGRATION_DATABASE_URL",
       );

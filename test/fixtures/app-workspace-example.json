@@ -422,8 +422,8 @@
       {
         "id": "digitalocean",
         "name": "DigitalOcean",
-        "detail": "two servers and backup storage",
-        "usdPerMonth": 53
+        "detail": "two servers",
+        "usdPerMonth": 48
       },
       {
         "id": "supabase",

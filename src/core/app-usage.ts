@@ -44,8 +44,8 @@ const FIXED_BILLS: readonly AppFixedBill[] = [
   {
     id: "digitalocean",
     name: "DigitalOcean",
-    detail: "two servers and backup storage",
-    usdPerMonth: 53,
+    detail: "two servers",
+    usdPerMonth: 48,
   },
   { id: "supabase", name: "Supabase", detail: "the database", usdPerMonth: 25 },
 ];

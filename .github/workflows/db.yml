@@ -15,6 +15,11 @@ on:
       # The migrations job's script and its redaction, which test/db/db-migrate-script.test.ts runs.
       - ".github/scripts/db-migrate.sh"
       - ".github/scripts/redact.sh"
+      # The nightly backup's scripts and files, which test/db/db-backup.test.ts runs (D-621).
+      - ".github/scripts/db-backup.sh"
+      - ".github/scripts/db-restore.sh"
+      - ".github/scripts/install-age.sh"
+      - ".github/db-backup/**"
 
 concurrency:
   group: db-${{ github.event.pull_request.number }}
@@ -39,6 +44,11 @@ jobs:
           cache: npm
       - name: npm ci
         run: npm ci
+      - name: Install age as the nightly backup does
+        run: |
+          set -euo pipefail
+          .github/scripts/install-age.sh "$RUNNER_TEMP/age"
+          echo "$RUNNER_TEMP/age" >>"$GITHUB_PATH"
       - name: Start the runner's PostgreSQL, with no password (local socket only)
         run: |
           set -euo pipefail

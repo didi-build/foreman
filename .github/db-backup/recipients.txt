@@ -1,0 +1,2 @@
+# The age public key each database backup is encrypted to (D-621). A public key is safe to publish:
+# it only encrypts. The private key that decrypts is in Didi's Bitwarden and nowhere else.
