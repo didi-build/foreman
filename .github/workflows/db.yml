@@ -53,4 +53,8 @@ jobs:
           set -euo pipefail
           # The pg driver needs the user name in the URL; psql would infer it.
           export TEST_DATABASE_URL="postgresql://${USER}@localhost/postgres?host=/var/run/postgresql"
+          # The database roles belong to the whole server, not to one test's database. One file runs
+          # first and makes them, since files that make them at the same moment can fail with "role
+          # factory_app does not exist" (seen twice on 2026-12-28).
+          npx vitest run test/db/run-context.test.ts
           npx vitest run test/db
