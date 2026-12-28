@@ -217,7 +217,7 @@ describe.skipIf(!adminUrl)(
       // 0030 the product secret names (O-163), 0046 the app's sessions (D-582), 0047 the daily
       // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
-      // and 0053 the summaries of code (D-602) and 0057 the early starts (ADR 0133).
+      // and 0053 the summaries of code (D-602) and 0060 the early starts (ADR 0135).
       expect(Number(count.out)).toBe(33);
     });
 

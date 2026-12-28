@@ -1,4 +1,4 @@
--- 0057: Didi's "Start it anyway" on a build that waits for other plans (ADR 0133, D-621). Never edit
+-- 0060: Didi's "Start it anyway" on a build that waits for other plans (ADR 0135, D-633). Never edit
 -- an earlier migration; add a new one instead. A privileged change for Didi's review.
 --
 -- One table that the app's role adds to and never changes. The runner reads it and does the rest, so

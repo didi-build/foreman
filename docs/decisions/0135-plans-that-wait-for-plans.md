@@ -1,6 +1,6 @@
-# 0133. Plans that wait for other plans
+# 0135. Plans that wait for other plans
 
-- **Status:** proposed on 2026-12-28 (D-618 to D-624). Didi asked for it; merging its pull request accepts how it is done.
+- **Status:** proposed on 2026-12-28 (D-630 to D-636). Didi asked for it; merging its pull request accepts how it is done.
 - **Date:** 2026-12-28
 - **Related:** D-164, D-329, D-576, D-598, D-600, D-603, [ADR 0125](./0125-chat-first-app.md), [ADR 0128](./0128-live-planning.md), [ADR 0129](./0129-build-it-and-settings.md)
 
@@ -21,16 +21,16 @@ The app cannot show what Foreman does not know, so this comes first.
 
 ## Decision
 
-1. **A plan names the work it waits for (D-618).** The draft in a thread may carry `waitsOn`, up to five ids of other work, in the same project or another one. It is part of the plan that "Build it" approves by its hash (ADR 0129). A plan that waits for nothing leaves the field out, so the hash of every earlier plan stays the same.
+1. **A plan names the work it waits for (D-630).** The draft in a thread may carry `waitsOn`, up to five ids of other work, in the same project or another one. It is part of the plan that "Build it" approves by its hash (ADR 0129). A plan that waits for nothing leaves the field out, so the hash of every earlier plan stays the same.
    - Product writes it, from lists that the service gives the thread. The service refuses an id that is not in them, the plan itself, and any work that waits for this plan, so two plans cannot wait for each other.
    - Rejected: `blocks` edges between the items of two plans. The items do not exist until Triage has split both plans, and an edge has no place in what Didi approves.
-2. **The runner keeps the tap until that work is done (D-619).** `takeThreadBuilds` leaves out a tapped plan whose named work is not done. No idea is made and no model is called while it waits. The deploy and run-end flows look again after they move work, and the reconcile pass is the safety net.
+2. **The runner keeps the tap until that work is done (D-631).** `takeThreadBuilds` leaves out a tapped plan whose named work is not done. No idea is made and no model is called while it waits. The deploy and run-end flows look again after they move work, and the reconcile pass is the safety net.
    - Rejected: accepting the plan and holding its items. Triage would split it against code that is about to change.
-3. **One place says how work stands (D-620).** `src/core/plan-waits.ts` answers `open`, `done` or `ended`, for the runner and the app alike. Done means that every item that was not cancelled is Done. Ended means that the idea was rejected or parked, or that every item was cancelled.
-4. **Ended work does not start the plan (D-621).** Nothing was built, so the plan's reason to wait still stands. Didi says how to go on. "Start it anyway" is a row in the new table `factory.chat_early_starts`, sent to `POST /works/start-anyway`. It is taken only for a plan that Didi has already approved, and it also works while the other work is still open.
-5. **The app is sent what still holds a plan up (D-622).** Each piece of work carries `waitsOn`: the id, the title, and whether that work ended. Done work is left out, and the list is empty once the plan has started. The app works out "Holds up" from the same list.
-6. **The personas see the ids (D-623).** A thread is given the ids of the project's other work, and the titles and stages of unfinished work in other projects. The main chat already sees all of it (ADR 0128).
-7. **"Start it anyway" asks for no passkey (D-624).** It starts only what Didi approved, so D-599 applies.
+3. **One place says how work stands (D-632).** `src/core/plan-waits.ts` answers `open`, `done` or `ended`, for the runner and the app alike. Done means that every item that was not cancelled is Done. Ended means that the idea was rejected or parked, or that every item was cancelled.
+4. **Ended work does not start the plan (D-633).** Nothing was built, so the plan's reason to wait still stands. Didi says how to go on. "Start it anyway" is a row in the new table `factory.chat_early_starts`, sent to `POST /works/start-anyway`. It is taken only for a plan that Didi has already approved, and it also works while the other work is still open.
+5. **The app is sent what still holds a plan up (D-634).** Each piece of work carries `waitsOn`: the id, the title, and whether that work ended. Done work is left out, and the list is empty once the plan has started. The app works out "Holds up" from the same list.
+6. **The personas see the ids (D-635).** A thread is given the ids of the project's other work, and the titles and stages of unfinished work in other projects. The main chat already sees all of it (ADR 0128).
+7. **"Start it anyway" asks for no passkey (D-636).** It starts only what Didi approved, so D-599 applies.
 
 ## Constraints
 

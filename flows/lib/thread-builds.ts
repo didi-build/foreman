@@ -54,7 +54,7 @@ export interface FreedPlans {
 }
 
 /**
- * After work that may have reached Done: starts the plans that waited for it (ADR 0133).
+ * After work that may have reached Done: starts the plans that waited for it (ADR 0135).
  */
 export async function startFreedPlans(deps: FlowDeps): Promise<FreedPlans> {
   const { builds } = await takeThreadBuilds(deps);
@@ -70,7 +70,7 @@ export async function takeThreadBuilds(deps: FlowDeps): Promise<ThreadBuildsResu
     // The tap is kept, and lifting the pause starts this again.
     if (await isProjectPaused(deps.store, thread.projectId ?? "")) continue;
     try {
-      // The tap is kept until the work the plan names is done (ADR 0133).
+      // The tap is kept until the work the plan names is done (ADR 0135).
       if (await mustWait(deps.store, thread)) continue;
       builds.push({ threadId: thread.id, ...(await build(deps, thread)) });
     } catch {

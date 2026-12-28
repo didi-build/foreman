@@ -31,7 +31,7 @@ export interface ChatRecord {
   build: {
     planVersion: number;
     hash: string;
-    /** Didi said not to wait for the work the plan names (ADR 0133). */
+    /** Didi said not to wait for the work the plan names (ADR 0135). */
     startedAnyway: boolean;
   } | null;
 }

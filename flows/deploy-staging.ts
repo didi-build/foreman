@@ -5,7 +5,7 @@
 // file set and upload exactly those files to the project's staging Worker, records the deploy on
 // each item in Verifying on staging whose merge commit it covers, and runs their staging check
 // (src/core/staging-deploy.ts). A fail move then starts the builder's fix round (O-41); a Done
-// starts the first run of each item it frees (D-329) and the plans that waited (ADR 0133). The kill
+// starts the first run of each item it frees (D-329) and the plans that waited (ADR 0135). The kill
 // switch refuses; dry run deploys nothing. The cluster target (D-441) fetches no build (D-449).
 import { REPOSITORY } from "../src/core/github.ts";
 import type { StagingDeployResult } from "../src/core/staging-deploy.ts";

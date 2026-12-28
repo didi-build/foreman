@@ -1,4 +1,4 @@
-// Plans that wait for other plans (ADR 0133). A plan written in a thread can name the work it waits
+// Plans that wait for other plans (ADR 0135). A plan written in a thread can name the work it waits
 // for. After "Build it" the runner keeps the build until every named piece of work is done. Whether
 // a piece of work is done, still open or over is decided here only, for the runner and the app alike.
 import type { AppWork } from "./app-workspace.ts";

@@ -476,7 +476,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     else sendNothing(response);
   };
 
-  /** "Start it anyway": the build no longer waits for other work (ADR 0133). */
+  /** "Start it anyway": the build no longer waits for other work (ADR 0135). */
   const startAnyway: Route = async (request, response) => {
     const { workId } = await readFields(request);
     if (typeof workId !== "string")

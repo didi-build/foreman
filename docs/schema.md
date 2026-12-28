@@ -391,7 +391,7 @@ The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. 
 
 `chat_builds` (migration 0051, ADR 0129): Didi's tap on "Build it", at most one for each thread: `chat_id`, `plan_version`, `hash` and `at`. The runner submits and approves that plan. The idea it makes has the thread's id.
 
-`chat_early_starts` (migration 0057, ADR 0133): Didi's tap on "Start it anyway" for a tapped plan that waits for other work, at most one for each: `chat_id` and `at`. The runner then stops waiting.
+`chat_early_starts` (migration 0060, ADR 0135): Didi's tap on "Start it anyway" for a tapped plan that waits for other work, at most one for each: `chat_id` and `at`. The runner then stops waiting.
 
 Roles: `factory_app` inserts and reads. The runner reads.
 

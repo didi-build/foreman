@@ -209,7 +209,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
        select n.id from factory.nodes n join factory.chat_builds b on b.chat_id = n.id::text
        where b.chat_id in (select id from factory.chats order by created_at desc, id limit $3)
        union
-       -- What a plan waits for, however old it is or how it ended (ADR 0133).
+       -- What a plan waits for, however old it is or how it ended (ADR 0135).
        select id from factory.nodes where id::text = any($4)
      ), related as (
        select id from ideas

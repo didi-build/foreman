@@ -8,7 +8,7 @@
 // run that did not end well (D-413), then starts the builder's next run
 // (O-41). Dry run writes nothing; the kill switch refuses (cancel-runs ends those runs). Counters
 // follow the P-03 rules (O-43, D-413). A Council run's answer is recorded first (D-228). Then
-// QA's next run in review (N-80), the freed slot's first runs (N-81) and freed plans (ADR 0133).
+// QA's next run in review (N-80), the freed slot's first runs (N-81) and freed plans (ADR 0135).
 import { createRuns, type RunReport } from "../src/core/runs.ts";
 import { runEndSteps, type AfterRunEnd } from "./lib/council-runs.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";

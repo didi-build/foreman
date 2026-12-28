@@ -466,7 +466,7 @@ describe("Build it", () => {
     expect(logs.join("\n")).toContain("a tap waits for the next pass");
   });
 
-  describe("on a plan that waits for other work (ADR 0133)", () => {
+  describe("on a plan that waits for other work (ADR 0135)", () => {
     const start = (workId: unknown) => post("/works/start-anyway", { workId });
     const waiting = { ...PLAN, draft: { ...PLAN.draft, waitsOn: ["t2"] } };
 

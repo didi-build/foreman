@@ -131,7 +131,7 @@ export interface AppWork {
   } | null;
   /** What its thread cost so far. Null for work with no thread. */
   chatCostUsd: number | null;
-  /** The work its plan waits for (ADR 0133). Empty once it has started. */
+  /** The work its plan waits for (ADR 0135). Empty once it has started. */
   waitsOn: AppWait[];
 }
 

@@ -153,7 +153,7 @@ describe("a tap on Build it", () => {
     expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
   });
 
-  describe("on a plan that waits for other work (ADR 0133)", () => {
+  describe("on a plan that waits for other work (ADR 0135)", () => {
     /** The tapped plan waits for an idea whose items are in `states`. */
     async function waitsFor(states: string[], startedAnyway = false) {
       const first = randomUUID();

@@ -59,7 +59,7 @@ export interface ChatPlanDraft {
   plan: string;
   productDirection: string;
   changesUi: boolean;
-  /** The work that has to be done first (ADR 0133). Left out when there is none. */
+  /** The work that has to be done first (ADR 0135). Left out when there is none. */
   waitsOn?: string[];
 }
 

@@ -217,7 +217,7 @@ describe.skipIf(!adminUrl)(
         });
       });
 
-      it("keeps one early start, for a plan Didi approved (migration 0057, ADR 0133)", async () => {
+      it("keeps one early start, for a plan Didi approved (migration 0060, ADR 0135)", async () => {
         await planned();
         expect(await store.addEarlyStart(thread, AT)).toBe("unknown");
         await store.addBuild(thread, tap, AT);

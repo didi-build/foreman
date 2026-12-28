@@ -3,7 +3,7 @@ import { outcomeOfAll, workOutcome } from "./plan-waits.ts";
 
 const states = (...all: string[]) => all.map((state) => ({ state }));
 
-describe("how work stands (ADR 0133, D-620)", () => {
+describe("how work stands (ADR 0135, D-632)", () => {
   it.each([
     ["an idea that is not split yet", "plan_accepted", [], "open"],
     ["one with an item to go", "handed_off", ["done", "in_review"], "open"],
