@@ -1,5 +1,5 @@
--- 0057: an answer from Foreman's app can stop the work a request is about, and the app reads what a
--- request is about (ADR 0133, D-618, D-619). Never edit an earlier migration; add a new one instead.
+-- 0058: an answer from Foreman's app can stop the work a request is about, and the app reads what a
+-- request is about (ADR 0133, D-619, D-620). Never edit an earlier migration; add a new one instead.
 -- A privileged change for Didi's review. No new table.
 --
 -- `stop` is not an answer to the request: the runner records it as Didi's cancel of the work.

@@ -14,7 +14,7 @@ import { scannerGoneTopic } from "./scan-ideas.ts";
 import type { GateRequest, Json } from "./store.ts";
 import { needsDidiTopic } from "./triage.ts";
 
-/** An answer from the app: one of the approval form's, or `stop`, which ends the work (D-619). */
+/** An answer from the app: one of the approval form's, or `stop`, which ends the work (D-620). */
 export type AppChoice = ApprovalChoice | "stop";
 
 /** One button of the card. */
@@ -45,7 +45,7 @@ export interface AppRequestCard {
 
 export type AskedRequest = Pick<GateRequest, "kind" | "payload" | "topicKey">;
 
-/** The team as a group is called the Council in the records. Didi reads "the team" (D-618). */
+/** The team as a group is called the Council in the records. Didi reads "the team" (D-619). */
 export function inTeamWords(text: string): string {
   return text
     .replace(/\bThe Council\b/g, "The team")

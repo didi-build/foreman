@@ -1,4 +1,4 @@
-// Didi stops a piece of work from its request in the app (ADR 0133, D-619): Didi's cancel
+// Didi stops a piece of work from its request in the app (ADR 0133, D-620): Didi's cancel
 // (./cancel.ts) of the item the request is about and of every item that waits for it, since an item
 // starts only once all that blocks it is done. For an idea it is every item of the idea, or, with
 // none, the withdrawal of its plan. Plain logic over the injected store (D-162).
