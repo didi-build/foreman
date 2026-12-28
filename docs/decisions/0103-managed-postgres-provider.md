@@ -44,9 +44,19 @@ Supabase serves a REST API (PostgREST) over the database, and by default it expo
 
 ### Backups until the paid plan
 
-The runner owns them: a Windmill job runs `pg_dump` once a night (one execution a day, small against N-19), encrypts the dump before it leaves the job, and writes it to a private R2 bucket used only for backups, keeping 14 days. A restore is rehearsed once in M1. The dump's encryption key lives in Windmill's secret store at `platform/backups/dump-key` and as a copy in Didi's password manager; the restore rehearsal uses that copy (D-166). A second backup location in Canada (AWS S3 or DigitalOcean Spaces) is chosen at cutover (O-13), and R2 is retired after the move to Kubernetes (D-165). This lasts until the plan with point-in-time recovery (step 2) replaces it.
+Changed by D-629 on 2026-12-28, before any backup was built. The first plan was a Windmill job with its key in Windmill's secret store (D-166), and later DigitalOcean Spaces (D-337, D-363).
 
-PlanetScale at about $5 a month is the cheapest paid option, but whether it allows the roles and triggers we need is not confirmed. It is worth a check if cost matters more than simplicity.
+- **Where it runs.** A scheduled GitHub Actions workflow in the environment `database`, which already holds the connection string for the migrations. Windmill is about to move to its own server, and a backup must not depend on what it protects against losing.
+- **What it does.** `pg_dump` of Foreman's two schemas, a restore of that dump into an empty PostgreSQL in the same job, encryption, then the upload. So every backup kept has been restored once.
+- **Encryption.** age, to a public key in the repository. The private key is in Didi's Bitwarden only, so neither the job, Windmill nor Cloudflare can open a backup. This replaces the shared key of D-166. If Bitwarden is lost, the backups cannot be opened, but the live database is still there and a new key pair starts new ones. Both would have to be lost together.
+- **Where it goes.** The private R2 bucket `foreman-backups` (Didi, 2026-12-28: "yes cloudflare r2 for both supabase and windmill backups"). Its key reaches that bucket only. Backups are deleted after 30 days, and locked against deletion and overwriting for their first 14, so a leaked upload key cannot destroy them.
+- **Cost.** 0 expected. Supabase Free caps the database at 500 MB and a dump is compressed, so 30 of them should stay well inside R2's free 10 GB (developers.cloudflare.com/r2/pricing, read 2026-12-28). The first run shows the real size.
+- **Limits.** Up to a day of work can be lost. R2 has no Canadian location to choose, and the job reads the dump on GitHub's runners, outside Canada. A second location in Canada stays open (O-13), as does leaving R2 (D-165). An account-wide R2 token, such as the one of ADR 0122, could still remove the lock and the backups.
+- **Another database.** `db-backup.sh`, `db-restore.sh` and `db-backup-upload.sh` take every setting from the environment and use nothing of GitHub's, so a self-hosted Windmill's database can use them from its own server with its own key and folder.
+
+Rejected: Cloudflare D1, which is SQLite, so a backup would need translating both ways and could not be restored directly; and a CronJob on the cluster, which needs a new image and a copy of the database owner's credential in the cluster.
+
+How to set it up and restore: [the runbook](../runbooks/database-backup.md). This lasts until the plan with point-in-time recovery (step 2) replaces it, and can stay after that as the copy outside Supabase.
 
 ## Constraints
 

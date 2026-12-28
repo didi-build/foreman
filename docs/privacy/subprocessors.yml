@@ -5,6 +5,11 @@ subprocessors:
     data: Project Factory state, including the operator's decisions word for word (docs/privacy/data-map.yml)
     location: Canada (ca-central-1)
     verified: false
+  - name: Cloudflare
+    purpose: Keeps the state store's nightly backups (R2, D-629)
+    data: The whole state store, encrypted with a key Cloudflare does not have (docs/privacy/data-map.yml)
+    location: North America
+    verified: false
   - name: Windmill
     purpose: Runs the factory's flows (Windmill Cloud)
     data: Flow inputs and results, including the operator's own words where a result quotes them (docs/privacy/data-map.yml)
@@ -16,7 +21,7 @@ subprocessors:
     location: United States, to confirm
     verified: false
   - name: GitHub
-    purpose: Hosts Foreman's and each project's repositories, their pull requests and their CI (GitHub Actions), with the artifacts CI keeps, such as the qa-site build QA's browser reads (ADR 0119 slice 5, D-493)
+    purpose: Hosts Foreman's and each project's repositories, their pull requests and their CI (GitHub Actions), makes the state store's nightly backup (D-629), with the artifacts CI keeps, such as the qa-site build QA's browser reads (ADR 0119 slice 5, D-493)
     data: Each project's code, pull requests, review comments and CI logs, written by Didi and by Foreman's agents, and CI's artifacts, the qa-site build kept 3 days (docs/privacy/data-map.yml)
     location: United States, to confirm
     verified: false
