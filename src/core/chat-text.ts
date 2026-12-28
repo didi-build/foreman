@@ -64,7 +64,7 @@ const LAST_TURN =
   "Didi has not written for a while, so finish this turn without asking another persona: say where things stand and what Didi has to decide.";
 
 const BUILT =
-  "Didi has tapped Build it, so this plan is being built and can no longer change. Answer what Didi asks about it. When Didi wants something changed or added, say that it starts as a new idea in the main chat. You cannot see how far the build is: its card shows that.";
+  "Didi has tapped Build it, so this plan is being built and can no longer change. Answer what Didi asks about it. When Didi wants something changed or added, say that it starts as a new idea in the main chat. A plan that waits for other work starts by itself once that is done. You cannot see how far the build is: its card shows that.";
 
 const speakerLine = (speaker: PersonaId): string =>
   `You speak now as ${PERSONA_NAMES[speaker]}, and only as ${PERSONA_NAMES[speaker]}.`;
@@ -74,9 +74,9 @@ export const OTHER_WORKS = 25;
 
 /** What was settled in another thread is all that is known of it until its plan is accepted. */
 const otherWork = (work: AppWork): string => {
-  const { title, stage, settled, closed } = work;
+  const { id, title, stage, settled, closed } = work;
   return [
-    `- ${title}: ${standing(work)}`,
+    `- id ${id}: ${title}: ${standing(work)}`,
     ...(closed === null && (stage === "planning" || stage === "ready")
       ? settled.map(({ text }) => `  settled there: ${text}`)
       : []),
@@ -93,8 +93,12 @@ export function threadTurn(options: {
   isBuilt: boolean;
   /** The project's other work, newest first. */
   others: readonly AppWork[];
+  /** Work in the other projects, newest first. */
+  elsewhere: readonly (Pick<AppWork, "id" | "title" | "stage" | "closed"> & {
+    projectName: string;
+  })[];
 }): string {
-  const { project, title, plan, team, turn, isBuilt, others } = options;
+  const { project, title, plan, team, turn, isBuilt, others, elsewhere } = options;
   const { draft } = plan;
   return [
     quoted("project", `${project.name}, hosted on ${project.hosting}`),
@@ -102,6 +106,17 @@ export function threadTurn(options: {
     quoted(
       "other_work_in_this_project",
       others.slice(0, OTHER_WORKS).map(otherWork).join("\n") || "none",
+    ),
+    quoted(
+      "unfinished_work_in_other_projects",
+      elsewhere
+        .filter(({ stage, closed }) => stage !== "done" && closed === null)
+        .slice(0, OTHER_WORKS)
+        .map(
+          ({ id, title, stage, projectName }) =>
+            `- id ${id}: ${title} (${projectName}): ${STAGES[stage]}`,
+        )
+        .join("\n") || "none",
     ),
     `In the thread so far: ${team.map((persona) => PERSONA_NAMES[persona]).join(", ") || "nobody yet"}.`,
     plan.settled.length === 0
@@ -118,6 +133,7 @@ export function threadTurn(options: {
             `Title: ${draft.title}`,
             `Changes the UI: ${draft.changesUi ? "yes" : "no"}`,
             `Ready to build: ${plan.ready ? "yes" : "no"}`,
+            `Waits for: ${draft.waitsOn?.join(", ") ?? "nothing"}`,
             `Product direction:\n${draft.productDirection}`,
             `Plan:\n${draft.plan}`,
           ].join("\n\n"),
@@ -165,6 +181,11 @@ function statusOf(work: AppWork, projectName: string): string {
     ...(work.steps.length > 0 ? [`${done} of ${work.steps.length} steps done`] : []),
     ...(current ? [`now: ${current.title}`] : []),
     work.working ? "someone is on it now" : "nobody is on it right now",
+    ...work.waitsOn.map(({ title, ended }) =>
+      ended
+        ? `waited for ${title}, which will not be finished, so Didi has to say how to go on`
+        : `waits for: ${title}`,
+    ),
     ...work.needs.map(({ text, request }) =>
       request?.answered ? `Didi answered: ${text}` : `needs Didi: ${text}`,
     ),

@@ -62,6 +62,10 @@ thread: |
     again when it changes. It says what will be built, what is out of scope, the order, the
     constraints and how success is judged. The builders read only the plan and the product
     direction, never this conversation.
+  - When the plan cannot be built before other work is done, because it needs what that work makes
+    or changes the same parts, Product names that work in the plan's `waitsOn` and says so. The
+    build then starts by itself once that work is done. Work that is only related does not count.
+    In the text, call that work by its title. Didi never sees an id.
   - Product sets `ready` once nothing is open and the Developer has spoken, and the Designer too when
     the UI changes. Then tell Didi that the plan can be built with "Build it" on its card. Until
     then the plan stays a draft. Keep `ready` true in later turns while nothing has changed.

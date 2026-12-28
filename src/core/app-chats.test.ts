@@ -99,7 +99,7 @@ describe("a thread as a piece of work", () => {
   });
 
   it("is being built from Didi's tap on, and needs nothing", () => {
-    const build = { planVersion: 1, hash: "h" };
+    const build = { planVersion: 1, hash: "h", startedAnyway: false };
     const tapped = thread([didi(), failed(1)], { build });
     expect(threadWork(tapped)).toMatchObject({ stage: "building", needs: [] });
     const work = { ...threadWork(thread([])), title: "Its idea", team: ["quality"] };
@@ -171,11 +171,24 @@ describe("what a chat's model reads", () => {
         ...work,
         settled: [{ persona: "product", text: "Only on the web" }],
       })) as AppWork[],
+      elsewhere: [
+        {
+          id: "w8",
+          title: "Send it",
+          stage: "building",
+          closed: null,
+          projectName: "Clock",
+        },
+        { id: "w9", title: "Old", stage: "done", closed: null, projectName: "Clock" },
+      ],
     });
     expect(text).toContain("1. On the phone");
     // What was settled counts until the plan is accepted, which then says it.
     expect(text).toContain(
-      "- Tags: being planned\n  settled there: Only on the web\n- Export: done\n</other_work_in_this_project>",
+      "- id t1: Tags: being planned\n  settled there: Only on the web\n- id t1: Export: done\n</other_work_in_this_project>",
+    );
+    expect(text).toContain(
+      "<unfinished_work_in_other_projects>\n- id w8: Send it (Clock): being built\n</unfinished",
     );
     expect(text).toContain("There is no plan yet.");
     expect(text).toContain("You speak now as the Developer");

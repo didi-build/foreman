@@ -4,18 +4,17 @@
 // token in the same transaction, then lets the runtime clean up. Once the end is recorded, the
 // move a successful run's report triggers is asked for through the library, so the contract's
 // guards decide (src/core/run-reports.ts); a retried trigger asks again and writes one move. The
-// store records an end once, so a repeated trigger records one end. A move that sends the item
-// back to be fixed (QA's fail), or a builder run that ended `fail`, `timeout` or `cancelled`
-// (D-413), then starts the builder's next run (O-41). Dry run reports and writes nothing; the kill
-// switch refuses (the cancel-runs flow ends those runs). Counters are the reported move's and the
-// builder runs step's, by the P-03 rules (O-43, D-413). A Council run's answer is checked and
-// recorded first (./lib/council-runs.ts, D-228).
-// Then QA's next run in review (N-80) and the freed slot's first runs (N-81, O-104).
+// store records an end once. A move that sends the item back to be fixed (QA's fail), or a builder
+// run that did not end well (D-413), then starts the builder's next run
+// (O-41). Dry run writes nothing; the kill switch refuses (cancel-runs ends those runs). Counters
+// follow the P-03 rules (O-43, D-413). A Council run's answer is recorded first (D-228). Then
+// QA's next run in review (N-80), the freed slot's first runs (N-81) and freed plans (ADR 0135).
 import { createRuns, type RunReport } from "../src/core/runs.ts";
 import { runEndSteps, type AfterRunEnd } from "./lib/council-runs.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";
 import { failureOf, runReport, type RunEndFailure } from "./lib/runs.ts";
 import { dryRunOn, killSwitchOn } from "./lib/switches.ts";
+import { startFreedPlans, type FreedPlans } from "./lib/thread-builds.ts";
 import { windmillEnvironment } from "./lib/windmill.ts";
 
 export interface RecordRunEndInput {
@@ -25,9 +24,10 @@ export interface RecordRunEndInput {
 export type RecordRunEndResult =
   | { outcome: "refused"; reason: "kill_switch" }
   | { outcome: "no_run" | "no_handle" | "running" }
-  | ({ outcome: "already_recorded" } & AfterRunEnd)
+  | ({ outcome: "already_recorded" } & AfterRunEnd & FreedPlans)
   | { outcome: "would_record"; report: RunReport }
-  | ({ outcome: "recorded"; report: RunReport; failure?: RunEndFailure } & AfterRunEnd);
+  | ({ outcome: "recorded"; report: RunReport; failure?: RunEndFailure } & AfterRunEnd &
+      FreedPlans);
 
 export async function run(
   deps: FlowDeps,
@@ -49,7 +49,7 @@ export async function run(
   const report = await steps.record(status.result, measured);
   const recorded = await createRuns(deps).recordEnd(input.runId, report);
   await deps.runtime.cleanup?.(handle);
-  const after = await steps.after();
+  const after = { ...(await steps.after()), ...(await startFreedPlans(deps)) };
   return recorded
     ? { outcome: "recorded", report, ...failure, ...after }
     : { outcome: "already_recorded", ...after };

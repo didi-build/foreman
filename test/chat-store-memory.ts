@@ -84,7 +84,14 @@ export function createMemoryChatStore(
         chatPlanHash(chat.plan) !== hash
       )
         return "stale";
-      chat.build = { planVersion, hash };
+      chat.build = { planVersion, hash, startedAnyway: false };
+      return "added";
+    },
+    async addEarlyStart(chatId) {
+      const build = chats.get(chatId)?.build;
+      if (!build) return "unknown";
+      if (build.startedAnyway) return "repeated";
+      build.startedAnyway = true;
       return "added";
     },
     readRoutingSettings: async () => routing,

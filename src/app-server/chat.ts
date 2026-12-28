@@ -37,6 +37,7 @@ import {
   type ChatFailure,
   type NextTurn,
 } from "../core/chat.ts";
+import { canWaitFor } from "../core/plan-waits.ts";
 import { projectRecords } from "../core/project-records.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import type { AskModel, ChatQuestion } from "./chat-model.ts";
@@ -63,6 +64,8 @@ export interface Chat {
   tryAgain(chatId: string, id: string): Promise<boolean>;
   /** Keeps Didi's tap on "Build it", then tells the runner. */
   build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
+  /** Starts a kept build without what it waits for, then tells the runner. False for no such build. */
+  startAnyway(chatId: string): Promise<boolean>;
   /** Shows what Didi changed outside the chat at once, and tells the runner to take what waits. */
   startWaiting(): Promise<void>;
   /** Ends when a conversation changed, after `ms`, or when `signal` is given up. */
@@ -144,9 +147,21 @@ export function createChat(options: ChatOptions): Chat {
         turn,
         isBuilt,
         others: works.filter((work) => work.projectId === projectId && work.id !== id),
+        elsewhere: works.flatMap((work) => {
+          const other = projects.find(({ id }) => id === work.projectId);
+          return other === undefined || other.id === projectId
+            ? []
+            : [{ ...work, projectName: other.name }];
+        }),
       }),
       form: isBuilt ? BUILT_FORM : THREAD_FORM,
-      read: (answer) => read(answer, { events, plan, turn }),
+      read: (answer) =>
+        read(answer, {
+          events,
+          plan,
+          turn,
+          canWaitFor: new Set(canWaitFor(works, id).map((work) => work.id)),
+        }),
     };
   }
 
@@ -264,6 +279,13 @@ export function createChat(options: ChatOptions): Chat {
       // Also after a repeat, since Didi may tap again because nothing started.
       if (tap === "added" || tap === "repeated") await startWaiting({ chatId });
       return tap;
+    },
+    async startAnyway(chatId) {
+      const start = await store.addEarlyStart(chatId, now());
+      if (start === "unknown") return false;
+      if (start === "added") announce();
+      await startWaiting({ chatId });
+      return true;
     },
     startWaiting() {
       announce();

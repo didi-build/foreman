@@ -28,7 +28,12 @@ export interface ChatRecord {
   /** What its model calls cost so far. */
   costUsd: number;
   /** Didi's tap on "Build it" (ADR 0129). After it the plan stays as it is. */
-  build: { planVersion: number; hash: string } | null;
+  build: {
+    planVersion: number;
+    hash: string;
+    /** Didi said not to wait for the work the plan names (ADR 0135). */
+    startedAnyway: boolean;
+  } | null;
 }
 
 /** The newest messages the app gets of each conversation. It asks for older ones when needed. */
@@ -149,6 +154,8 @@ export function threadWork(chat: ChatRecord & { projectId: string }): AppWork {
             productDirection: plan.draft.productDirection,
           },
     chatCostUsd: costUsd,
+    // What it waits for is known only next to the other work (./app-workspace.ts).
+    waitsOn: [],
     closed: null,
     canClose: true,
   };
