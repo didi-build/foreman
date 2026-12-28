@@ -10,7 +10,7 @@ import {
   type ServedUse,
 } from "./served-use.ts";
 
-// Unit: the use line's format and its parser (D-619), written by the proxy's own logger.
+// Unit: the use line's format and its parser (D-622), written by the proxy's own logger.
 
 const RUN_ID = "run-use-test";
 const TOKENS = {
@@ -32,7 +32,7 @@ function useLine(use: ServedUse, runId = RUN_ID): string {
 const once = addUse(emptyUse(), TOKENS);
 const twice = addUse(once, TOKENS);
 
-describe("the use line (unit: D-619)", () => {
+describe("the use line (unit: D-622)", () => {
   it("adds up each request, one whose use is not known included", () => {
     expect(addUse(twice, null)).toEqual({
       requests: 3,

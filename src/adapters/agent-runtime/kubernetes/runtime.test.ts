@@ -832,7 +832,7 @@ describe("the served tier from the proxy's tally (adapter contract: D-423, O-151
     ["past its deadline", "DeadlineExceeded", undefined, "timeout"],
     ["that left no result line", "BackoffLimitExceeded", "Killed", "fail"],
   ])(
-    "takes the use of a run %s from the proxy, with its tier (D-619)",
+    "takes the use of a run %s from the proxy, with its tier (D-622)",
     async (_label, reason, log, outcome) => {
       fake.finishJob(NS, n.agentJob, {
         condition: "Failed",
@@ -852,7 +852,7 @@ describe("the served tier from the proxy's tally (adapter contract: D-423, O-151
     },
   );
 
-  it("never replaces the use the agent reported itself (D-619)", async () => {
+  it("never replaces the use the agent reported itself (D-622)", async () => {
     agentEnds();
     fake.startPod(NS, n.proxyJob, {
       log: proxyLog(tallyLine({ flex: 62 }), useLine(USE)),

@@ -1,4 +1,4 @@
-// What a run's served model requests used, as its egress proxy counts it (D-619). The agent image
+// What a run's served model requests used, as its egress proxy counts it (D-622). The agent image
 // reports its own use in its result line, but a run that is cut off, by its deadline or for lack
 // of memory, prints none, and its use was lost. Every model request passes the proxy, so the
 // proxy adds up the `usage` of each served answer (./tier-reader.ts) and logs the run's total as

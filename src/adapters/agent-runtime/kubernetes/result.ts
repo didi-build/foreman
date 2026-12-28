@@ -351,7 +351,7 @@ export function withProxyServedTier(
 }
 
 /**
- * The run's end with the use its egress proxy counted (D-619), only when the agent reported no
+ * The run's end with the use its egress proxy counted (D-622), only when the agent reported no
  * tokens: a run cut off at its deadline or for lack of memory prints no result line. A served
  * request counts as a turn. The agent's own dollar figure stays absent; the core prices the tokens.
  */

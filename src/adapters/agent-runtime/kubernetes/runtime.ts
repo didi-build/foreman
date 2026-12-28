@@ -208,7 +208,7 @@ export function createKubernetesRuntime(options: {
 
   /**
    * What the run's egress proxy counted of its served model requests: the tier they were served
-   * at (D-423, O-151) and the tokens they used (D-619), from the newest tally lines in the tail of
+   * at (D-423, O-151) and the tokens they used (D-622), from the newest tally lines in the tail of
    * its log. It logs them after each served request, so the newest cover every request once the
    * agent has ended. Null when there is not exactly one proxy pod (its Job never retries, so a
    * second one means the counts may be split), when its log is gone or reached the byte limit (it
@@ -407,7 +407,7 @@ export function createKubernetesRuntime(options: {
         read?.pod ?? null,
       );
       // The proxy's counts are read only for an end that names no tier or no tokens, and before
-      // `finish` deletes the proxy, which outlives the agent's deadline by a margin (D-423, D-619).
+      // `finish` deletes the proxy, which outlives the agent's deadline by a margin (D-423, D-622).
       const counts =
         end.serviceTierServed !== undefined && end.tokens !== null
           ? null

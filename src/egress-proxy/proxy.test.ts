@@ -1161,7 +1161,7 @@ describe("egress proxy served tier (integration: localhost fakes, D-423)", () =>
     await vi.waitFor(() => expect(tallies(logs)).toHaveLength(6));
     const tally = parseServedTiersLog(logs.join("\n"), RUN_ID);
     expect(tally).toEqual({ ...emptyTally(), flex: 4, standard: 1, unknown: 1 });
-    // Beside it, the run's use: these answers name none (D-619).
+    // Beside it, the run's use: these answers name none (D-622).
     expect(parseServedUseLog(logs.join("\n"), RUN_ID)).toEqual({
       ...emptyUse(),
       requests: 6,

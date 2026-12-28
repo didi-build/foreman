@@ -3,13 +3,14 @@
 // reads its run's result, as Windmill's `render_all`: a page for a phone (`html`), whose links are
 // the staging addresses and each held item's release request page (D-295), then the check as data
 // and as plain text (`json`). It answers no request (D-272), sends no alert (D-319) and runs
-// whatever the switches say. It writes one row, the check's numbers for the app (ADR 0126).
+// whatever the switches say. It writes what the app shows: one row of
+// the check's numbers (ADR 0126) and the finished days of DeepInfra's bill (ADR 0132, D-623).
 import { type DailyCheck, generateDailyCheck } from "../src/core/daily-check.ts";
-import { saveDailyReport } from "../src/core/daily-report.ts";
 import {
   renderDailyCheck,
   renderDailyCheckHtml,
 } from "../src/core/daily-check-render.ts";
+import { saveAppNumbers, type AppNumbersSaved } from "./lib/app-numbers.ts";
 import { withFlowDeps, type FlowDeps } from "./lib/compose.ts";
 import {
   HOLD_RELEASE_REQUEST_FLOW_PATH,
@@ -18,12 +19,10 @@ import {
 import { windmillEnvironment } from "./lib/windmill.ts";
 
 /** The check as data: what the page shows, for reading in Windmill's JSON view or by code. */
-export interface DailyCheckData {
+export interface DailyCheckData extends AppNumbersSaved {
   check: DailyCheck;
   /** The same check as short plain text. */
   text: string;
-  /** Why its numbers could not be saved for the app, or null when they were. */
-  saveError: string | null;
 }
 
 /**
@@ -48,7 +47,7 @@ export async function run(deps: FlowDeps): Promise<DailyCheckFlowResult> {
         json: {
           check,
           text: renderDailyCheck(check),
-          saveError: await saveDailyReport(deps, check),
+          ...(await saveAppNumbers(deps, check)),
         },
       },
     ],

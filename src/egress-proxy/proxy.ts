@@ -22,7 +22,7 @@
 // reads `service_tier` from a copy of each served model response, after each chunk is passed on
 // (./tier-reader.ts), and logs the run's tally as one fixed line (./served-tiers.ts) that the
 // runtime adapter reads at the run's end. From the same copy it adds up the tokens each answer
-// says it used (D-619, ./served-use.ts), for a run that is cut off before it reports its own. GitHub, state API and lookup traffic is never read.
+// says it used (D-622, ./served-use.ts), for a run that is cut off before it reports its own. GitHub, state API and lookup traffic is never read.
 // Logs carry the run id, host names, durations, outcomes, byte counts, and served tier and token counts.
 // Never a payload, path, query, header value or credential.
 import { lookup } from "node:dns/promises";
@@ -168,7 +168,7 @@ export function createEgressProxy(options: EgressProxyOptions): EgressProxy {
   let lookupRequests = 0;
   // Served model requests by the tier the provider named (D-423), and the reads under way.
   const servedTiers = emptyTally();
-  // What they used, for a run that is cut off before it reports its own (D-619).
+  // What they used, for a run that is cut off before it reports its own (D-622).
   let servedUse = emptyUse();
   let tierReads = 0;
 

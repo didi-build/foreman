@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks` and `model_bill_days`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -432,6 +432,19 @@ One row per daily check, for the app's daily report (ADR 0126, slice 3b). Counts
 | scan_new_ideas       | integer      | The ideas they filed                                                          |
 
 Roles: the runner inserts and reads. `factory_app` reads.
+
+## model_bill_days (migration 0059)
+
+One row per model provider and Toronto day: what it billed, for the app's Insights (ADR 0132, D-623). The daily check writes the finished days and reads the latest ones again, since a bill can still grow.
+
+| Column   | Type        | Notes                                                                                      |
+| -------- | ----------- | ------------------------------------------------------------------------------------------ |
+| provider | text        | `deepinfra`. Primary key with `day`                                                        |
+| day      | date        | The Toronto day                                                                            |
+| models   | jsonb       | Per model: name, dollars, requests, tokens read, cached and written. Empty without any use |
+| read_at  | timestamptz | When this reading was made                                                                 |
+
+Roles: the runner inserts, updates and reads. `factory_app` reads.
 
 ## scans (append-only, migration 0017)
 

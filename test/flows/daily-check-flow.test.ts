@@ -181,4 +181,21 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     expect(html).toContain("Dry run: on");
     expect(json.saveError).toBe("no such table");
   });
+
+  it("stores the finished days of DeepInfra's bill for the app (ADR 0132, D-623)", async () => {
+    const f = await createFlowFixture();
+    const [, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(json.billError).toBeNull();
+    const days = await f.store.listModelBillDays("deepinfra", "2000-01-01");
+    expect(days).toHaveLength(29);
+    expect(days[0]?.models).toMatchObject([{ model: "maker/one", usd: 0.5 }]);
+  });
+
+  it("still gives Didi the page when the bill cannot be read", async () => {
+    const f = await createFlowFixture();
+    f.billControl.fail = true;
+    const [{ html }, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(html).toContain("Dry run: on");
+    expect(json.billError).toBe("DeepInfra answered 503");
+  });
 });

@@ -11,6 +11,8 @@
 // short-lived secret variable, read and deleted with the job's own token (O-163). Flows take these
 // as `FlowDeps` and hold no rule of their own (architecture section 2.4); tests build `FlowDeps`
 // from fakes.
+import { createDeepInfraBill } from "../../src/adapters/model-bill/deepinfra.ts";
+import type { ModelBill } from "../../src/core/model-bills.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 
@@ -356,6 +358,8 @@ export interface FlowDeps extends ReconcileDeps {
    * keys from their own Windmill paths, and the case list from the bundled `eval/cases/`.
    */
   modelEval: ModelEvalPorts;
+  /** What DeepInfra billed, read with the weekly model test's key (ADR 0132, D-623). */
+  modelBill: ModelBill;
   /**
    * Didi's push alerts (ADR 0124, D-570): ntfy, with the topic read from its secret path on each
    * send, and the Answer a request form's page the alert links to (null when unknown).
@@ -784,6 +788,9 @@ export function evalKeyReader(
   };
 }
 
+/** The path of the `foreman-agents` key at DeepInfra, whose scopes include billing (D-623). */
+const DEEPINFRA_BILL_KEY_PATH = `${EVAL_KEY_PATH_PREFIX}deepinfra`;
+
 /** Built on first use, so a flow that never starts an agent never reads the cluster token. */
 function lazyRuntime(build: () => Promise<FlowRuntime>): FlowRuntime {
   let made: Promise<FlowRuntime> | undefined;
@@ -926,6 +933,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
       key: evalKeyReader(env),
       cases: () => readEvalCaseList(),
     },
+    modelBill: createDeepInfraBill({ key: () => env.secret(DEEPINFRA_BILL_KEY_PATH) }),
     tasks: createTaskSource({
       bots: botFiles,
       images: () =>

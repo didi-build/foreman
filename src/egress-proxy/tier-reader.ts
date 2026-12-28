@@ -1,5 +1,5 @@
 // Reading the tier a model provider served and the tokens it counted from its response body
-// (D-423, D-619, ADR 0114 section 8, O-151), for the proxy's tallies (./served-tiers.ts,
+// (D-423, D-622, ADR 0114 section 8, O-151), for the proxy's tallies (./served-tiers.ts,
 // ./served-use.ts). The proxy passes each response through
 // unchanged (./proxy.ts) and hands this reader each chunk only after the chunk was passed on to
 // the agent. The reader keeps its own copy of what it needs, never writes to the response, never

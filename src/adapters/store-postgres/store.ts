@@ -8,6 +8,7 @@ import {
   type CounterKind,
   type Evidence,
   type Json,
+  type ModelBillDay,
   type Store,
   type StoreOps,
 } from "../../core/store.ts";
@@ -778,6 +779,24 @@ function ops(db: Queryable): StoreOps {
           report.scanNewIdeas,
         ],
       );
+    },
+    async saveModelBillDay(bill) {
+      await exec(
+        `insert into factory.model_bill_days (provider, day, models, read_at)
+         values ($1, $2, $3, $4)
+         on conflict (provider, day)
+           do update set models = excluded.models, read_at = excluded.read_at`,
+        [bill.provider, bill.day, JSON.stringify(bill.models), bill.readAt],
+      );
+    },
+    async listModelBillDays(provider, since) {
+      return (
+        await rows(
+          `select provider, to_char(day, 'YYYY-MM-DD') as day, models, read_at as "readAt"
+         from factory.model_bill_days where provider = $1 and day >= $2 order by day`,
+          [provider, since],
+        )
+      ).map((r) => r as unknown as ModelBillDay);
     },
 
     async insertModelEvalJob(job) {

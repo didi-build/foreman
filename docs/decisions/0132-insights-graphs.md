@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-618). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-624). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -52,6 +52,17 @@ Didi wants to know whether the team is set up correctly and as efficiently as it
 2. **The page says what the numbers cannot tell.** Models had different work in real runs, so only the weekly test compares them fairly, and it has no Developer or Designer cases yet. The holdout is left out of the test's numbers (D-554).
 3. **The daily report shows how long work waits for Didi:** how many requests hold work up, and the longest wait. The daily check saves both with its other numbers, in two new columns that older rows leave empty.
 4. **"Team costs" goes away.** By day, it repeated the models' spending. By project, it moves next to the overview of costs.
+
+**Corrected on 2026-12-28 (D-624).** The first amounts were planned ones. Supabase is on its free plan and the backup storage was never made, so both count as 0, and Cloudflare's $5 a month was missing. Didi: "im on supabase free plan. i also pay 5$ a month for cloudflare too". The overview now shows DigitalOcean at $48 and Cloudflare at $5.
+
+## Added on 2026-12-28: DeepInfra's own bill (D-623)
+
+Didi saw that the app counted about 10,000 requests where DeepInfra showed 12,000. Foreman's records miss model tryouts outside Foreman, and runs that were cut off. Didi gave the `foreman-agents` key the scope `billing:read`.
+
+1. **The models' numbers come from DeepInfra's bill for each finished day.** For its models the bill replaces Foreman's count on that day. Today keeps Foreman's count until tomorrow's reading. The few runs on Claude are not on that bill and keep Foreman's count.
+2. **The daily check reads the bill** (`src/core/model-bills.ts`) and stores a row per day in `model_bill_days`, about a month back the first time. DeepInfra gives a day's detail for only about a month, so the stored days are the lasting copy. A bill that cannot be read never costs Didi the check; its result says why.
+3. **Costs by project and persona stay Foreman's count.** The bill does not say which project a call was for. A run that is cut off now records its use (D-622).
+4. **The key stays with the runner.** The app's service gets no new credential, only the stored numbers.
 
 ## How success is judged
 
