@@ -10,6 +10,7 @@ import {
   type Evidence,
   type Json,
   type ModelBillDay,
+  type ServerUseDay,
   type Store,
   type StoreOps,
 } from "../../core/store.ts";
@@ -798,6 +799,42 @@ function ops(db: Queryable): StoreOps {
           [provider, since],
         )
       ).map((r) => r as unknown as ModelBillDay);
+    },
+    async saveHostingBill(bill) {
+      await exec(
+        `insert into factory.hosting_bills
+           (provider, month, usd, tax_usd, billed_through, read_at)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (provider, month)
+           do update set usd = excluded.usd, tax_usd = excluded.tax_usd,
+             billed_through = excluded.billed_through, read_at = excluded.read_at`,
+        [
+          bill.provider,
+          bill.month,
+          bill.usd,
+          bill.taxUsd,
+          bill.billedThrough,
+          bill.readAt,
+        ],
+      );
+    },
+    async saveServerUseDay(use) {
+      await exec(
+        `insert into factory.server_use_days (server, day, steps, read_at)
+         values ($1, $2, $3, $4)
+         on conflict (server, day)
+           do update set steps = excluded.steps, read_at = excluded.read_at`,
+        [use.server, use.day, JSON.stringify(use.steps), use.readAt],
+      );
+    },
+    async listServerUseDays(since) {
+      return (
+        await rows(
+          `select server, to_char(day, 'YYYY-MM-DD') as day, steps, read_at as "readAt"
+         from factory.server_use_days where day >= $1 order by factory.server_use_days.day, server`,
+          [since],
+        )
+      ).map((r) => r as unknown as ServerUseDay);
     },
 
     async insertModelEvalJob(job) {

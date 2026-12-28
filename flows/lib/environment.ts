@@ -78,6 +78,11 @@ export const SECRET_PATHS = {
   evalDeepinfraKey: "eval/models/deepinfra",
   evalAnthropicKey: "eval/models/anthropic",
   /**
+   * DigitalOcean's token for the daily check (D-648), which can only read the bill, the servers and
+   * their use. It expires on 2027-03-28.
+   */
+  digitalOceanReadToken: "digitalocean/read",
+  /**
    * The ntfy topic Didi's push alerts are sent to (ADR 0124, D-570): a long random name, secret
    * because anyone who knows it can read the alerts. Read only when an alert is sent.
    */

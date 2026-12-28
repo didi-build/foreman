@@ -218,9 +218,9 @@ describe.skipIf(!adminUrl)(
       // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
       // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131), 0059 the closures
-      // (ADR 0134), 0060 the early starts (ADR 0135) and 0061 the days of DeepInfra's bill
-      // (D-623).
-      expect(Number(count.out)).toBe(35);
+      // (ADR 0134), 0060 the early starts (ADR 0135), 0061 the days of DeepInfra's bill
+      // (D-623) and 0062 DigitalOcean's bill and the servers' use (D-648).
+      expect(Number(count.out)).toBe(37);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */

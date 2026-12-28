@@ -2,7 +2,7 @@
 // test/db/app-store.test.ts. Made-up data only.
 import { describe, expect, it } from "vitest";
 
-import { appUsage, type AppCountedUse } from "./app-usage.ts";
+import { appUsage, type AppCountedUse, type AppUsageRecords } from "./app-usage.ts";
 
 const use = (
   day: string,
@@ -21,11 +21,18 @@ const use = (
   ...over,
 });
 
+const NONE: AppUsageRecords = {
+  counted: [],
+  deepInfraDays: [],
+  hostingBills: [],
+  serverUse: [],
+};
+
 describe("the models' use", () => {
   it("keeps the last thirty days, today included", () => {
     const days = ["2026-11-28", "2026-11-29", "2026-12-28", "2026-12-29"];
     const { models, billedThrough } = appUsage(
-      { counted: days.map((day) => use(day)), deepInfraDays: [] },
+      { ...NONE, counted: days.map((day) => use(day)) },
       "2026-12-28",
     );
     expect(models.map(({ day }) => day)).toEqual(["2026-11-29", "2026-12-28"]);
@@ -43,6 +50,7 @@ describe("the models' use", () => {
     };
     const { models, billedThrough } = appUsage(
       {
+        ...NONE,
         counted: [
           use("2026-12-26"),
           use("2026-12-26", "claude-model"),
@@ -70,6 +78,7 @@ describe("the models' use", () => {
     const day = "2026-12-26";
     const { models, byProject } = appUsage(
       {
+        ...NONE,
         counted: [
           use(day),
           use(day, "maker/model-1", { projectId: "p2", usd: 3 }),
@@ -104,5 +113,49 @@ describe("the models' use", () => {
         outputTokens: 8,
       },
     ]);
+  });
+});
+
+describe("what hosting costs", () => {
+  const costOn = (today: string, hostingBills: AppUsageRecords["hostingBills"]) =>
+    appUsage({ ...NONE, hostingBills }, today).bills.find(
+      ({ id }) => id === "digitalocean",
+    )?.usdPerMonth;
+  const listed = costOn("2026-12-28", []) ?? NaN;
+  const november = {
+    month: "2026-11",
+    usd: 30,
+    taxUsd: 3,
+    billedThrough: new Date("2026-12-01T00:00:00Z"),
+  };
+  const december = {
+    month: "2026-12",
+    usd: 54,
+    taxUsd: 6,
+    billedThrough: new Date("2026-12-28T00:00:00Z"),
+  };
+
+  it("spreads each month's own bill over the days it covers (D-648)", () => {
+    // Two days of November at a dollar and 28 of December at two.
+    expect(costOn("2026-12-28", [december, november])).toBe(58);
+  });
+
+  it("takes the list price for the days no bill covers", () => {
+    expect(costOn("2026-12-28", [december])).toBeCloseTo(56 + (2 * listed) / 30, 1);
+    // A bill of the month's first hours says little about a day.
+    const january = {
+      ...december,
+      month: "2027-01",
+      usd: 0.5,
+      billedThrough: new Date("2027-01-01T06:00:00Z"),
+    };
+    expect(costOn("2027-01-01", [january, december])).toBeCloseTo(58 + listed / 30, 1);
+  });
+
+  it("shows the newest bill, and none when none was read", () => {
+    const shown = (bills: AppUsageRecords["hostingBills"]) =>
+      appUsage({ ...NONE, hostingBills: bills }, "2026-12-28").hostingBill;
+    expect(shown([december, november])).toEqual(december);
+    expect(shown([])).toBeNull();
   });
 });

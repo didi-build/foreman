@@ -33,6 +33,8 @@ import {
 import {
   firstUsageDay,
   type AppBillDay,
+  type AppHostingBill,
+  type AppServerUse,
   type AppCountedUse,
 } from "../../core/app-usage.ts";
 import {
@@ -46,6 +48,7 @@ import {
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
 import type { AskedRequest } from "../../core/app-request-card.ts";
+import { firstServerDay, HOSTING_PROVIDER } from "../../core/hosting.ts";
 import { BILLED_PROVIDER } from "../../core/model-bills.ts";
 import type { Json } from "../../core/store.ts";
 import { readClosures } from "./closures.ts";
@@ -183,6 +186,18 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
         `select to_char(day, 'YYYY-MM-DD') as day, models from factory.model_bill_days
          where provider = $1 and day >= $2 order by day`,
         [BILLED_PROVIDER, firstUsageDay(torontoDay(now))],
+      ),
+      hostingBills: await rows<AppHostingBill>(
+        `select month, usd::float8 as usd, tax_usd::float8 as "taxUsd",
+                billed_through as "billedThrough"
+         from factory.hosting_bills where provider = $1 order by month desc limit 2`,
+        [HOSTING_PROVIDER],
+      ),
+      serverUse: await rows<AppServerUse>(
+        `select server, jsonb_agg(step order by step ->> 'at') as steps
+         from factory.server_use_days, jsonb_array_elements(steps) as step
+         where day >= $1 group by server order by server`,
+        [firstServerDay(torontoDay(now))],
       ),
     },
     team: {

@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks` and `model_bill_days`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `model_bill_days`, `hosting_bills` and `server_use_days`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -460,6 +460,34 @@ One row per model provider and Toronto day: what it billed, for the app's Insigh
 | day      | date        | The Toronto day                                                                            |
 | models   | jsonb       | Per model: name, dollars, requests, tokens read, cached and written. Empty without any use |
 | read_at  | timestamptz | When this reading was made                                                                 |
+
+Roles: the runner inserts, updates and reads. `factory_app` reads.
+
+## hosting_bills (migration 0062)
+
+One row per hosting provider and month: what it billed, for the app's Insights (ADR 0132, D-648). The daily check replaces the running month's row, and the last month's.
+
+| Column         | Type        | Notes                                                         |
+| -------------- | ----------- | ------------------------------------------------------------- |
+| provider       | text        | `digitalocean`. Primary key with `month`                      |
+| month          | text        | As YYYY-MM                                                    |
+| usd            | numeric     | The bill so far, tax included                                 |
+| tax_usd        | numeric     | The tax in it                                                 |
+| billed_through | timestamptz | What the amount covers: up to this moment, or the month's end |
+| read_at        | timestamptz | When this reading was made                                    |
+
+Roles: the runner inserts, updates and reads. `factory_app` reads.
+
+## server_use_days (migration 0062)
+
+One row per server and Toronto day: how busy it was (D-648). DigitalOcean forgets a server's numbers when the server is replaced.
+
+| Column  | Type        | Notes                                                                                    |
+| ------- | ----------- | ---------------------------------------------------------------------------------------- |
+| server  | text        | The server's `id` in `src/core/app-servers.ts`. Primary key with `day`                   |
+| day     | date        | The Toronto day                                                                          |
+| steps   | jsonb       | Per three hours: the start, the most memory in use in GB, and the processor's idle share |
+| read_at | timestamptz | When this reading was made. Today's row is replaced the next day                         |
 
 Roles: the runner inserts, updates and reads. `factory_app` reads.
 

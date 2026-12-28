@@ -198,4 +198,27 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     expect(html).toContain("Dry run: on");
     expect(json.billError).toBe("DeepInfra answered 503");
   });
+
+  it("stores DigitalOcean's bill and its servers' use for the app (ADR 0132, D-648)", async () => {
+    const f = await createFlowFixture();
+    const [, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(json.hostingError).toBeNull();
+    const days = await f.store.listServerUseDays("2000-01-01");
+    expect(days).toHaveLength(7);
+    expect(days[0]).toMatchObject({
+      server: "platform",
+      steps: [{ memoryGb: 1.5, idle: 0.75 }],
+    });
+  });
+
+  it("still gives Didi the page when DigitalOcean cannot be read", async () => {
+    const f = await createFlowFixture();
+    f.hostingControl.fail = true;
+    const [{ html }, { json }] = (await dailyCheck(f.deps)).render_all;
+    expect(html).toContain("Dry run: on");
+    expect(json).toMatchObject({
+      billError: null,
+      hostingError: "DigitalOcean answered 503",
+    });
+  });
 });

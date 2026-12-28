@@ -17,6 +17,7 @@ import {
   type Evidence,
   type GateRequest,
   type GithubDelivery,
+  type HostingBill,
   type Json,
   type ModelBillDay,
   type ModelEvalJob,
@@ -28,6 +29,7 @@ import {
   type RunToken,
   type DailyReportRecord,
   type ScanRecord,
+  type ServerUseDay,
   type Setting,
   type SettingChange,
   type SpecVersion,
@@ -64,6 +66,10 @@ interface State {
   dailyReports: Map<string, DailyReportRecord>;
   /** By provider and day. */
   modelBillDays: Map<string, ModelBillDay>;
+  /** By provider and month. */
+  hostingBills: Map<string, HostingBill>;
+  /** By server and day. */
+  serverUseDays: Map<string, ServerUseDay>;
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
@@ -94,6 +100,8 @@ const emptyState = (closures: readonly Closure[]): State => ({
   scans: new Map(),
   dailyReports: new Map(),
   modelBillDays: new Map(),
+  hostingBills: new Map(),
+  serverUseDays: new Map(),
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
@@ -571,6 +579,18 @@ function ops(state: State): StoreOps {
         .sort((a, b) => a.day.localeCompare(b.day))
         .map((bill) => copy(bill));
     },
+    async saveHostingBill(bill) {
+      state.hostingBills.set(`${bill.provider} ${bill.month}`, copy(bill));
+    },
+    async saveServerUseDay(use) {
+      state.serverUseDays.set(`${use.server} ${use.day}`, copy(use));
+    },
+    async listServerUseDays(since) {
+      return [...state.serverUseDays.values()]
+        .filter(({ day }) => day >= since)
+        .sort((a, b) => a.day.localeCompare(b.day) || a.server.localeCompare(b.server))
+        .map((use) => copy(use));
+    },
 
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
@@ -683,6 +703,8 @@ function cloneState(state: State): State {
     scans: new Map(state.scans),
     dailyReports: new Map(state.dailyReports),
     modelBillDays: new Map(state.modelBillDays),
+    hostingBills: new Map(state.hostingBills),
+    serverUseDays: new Map(state.serverUseDays),
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),
