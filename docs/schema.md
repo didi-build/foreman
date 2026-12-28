@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, the counts and cost in `model_eval_results` (migration 0056), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 

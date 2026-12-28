@@ -352,6 +352,19 @@
       "scan": "No scan ran"
     }
   ],
+  "usage": {
+    "models": [
+      {
+        "day": "2026-12-22",
+        "model": "maker/model-1",
+        "usd": 0.42,
+        "requests": 12,
+        "inputTokens": 900,
+        "cachedTokens": 800,
+        "outputTokens": 40
+      }
+    ]
+  },
   "log": [
     {
       "id": "run-run-2",
