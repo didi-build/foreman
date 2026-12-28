@@ -3186,6 +3186,7 @@ describe.skipIf(process.platform === "win32")(
           pods: {
             "foreman-platform/state-api-1": { nodeName: "node-platform" },
             "foreman-platform/github-receiver-1": { nodeName: "node-agents" },
+            "foreman-windmill/windmill-1": { nodeName: "node-platform" },
           },
         });
         const result = run(box, "platform-checks.sh", [manifestsFile(box), "pools"]);
@@ -3198,6 +3199,9 @@ describe.skipIf(process.platform === "win32")(
         );
         expect(result.stdout).toContain(
           "| pod `foreman-platform/github-receiver-1` runs on the platform pool | platform | agents | **FAILED** |",
+        );
+        expect(result.stdout).toContain(
+          "| pod `foreman-windmill/windmill-1` runs on the windmill pool | windmill | platform | **FAILED** |",
         );
       });
     });

@@ -52,6 +52,7 @@ module "cluster" {
   node_size                 = var.node_size
   platform_node_count       = 1
   agents_node_count         = 1
+  windmill_node_count       = 1
   auto_upgrade              = var.auto_upgrade
   maintenance_day           = var.maintenance_day
   maintenance_start_time    = var.maintenance_start_time

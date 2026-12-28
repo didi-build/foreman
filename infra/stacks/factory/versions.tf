@@ -1,5 +1,5 @@
 # The factory's own platform (ADR 0110 layout: stacks/factory, state at factory/<env>.tfstate): the
-# DOKS cluster with its two node pools and firewall (ADR 0106, D-193, D-194), the receiver's
+# DOKS cluster with its three node pools and firewall (ADR 0106, D-193, D-194, D-639), the receiver's
 # Cloudflare Tunnel (D-195), and each project's staging name and Workers route (D-357). Never
 # applied by the runner or an agent. Didi approves each apply (docs/runbooks/first-hosting.md).
 terraform {

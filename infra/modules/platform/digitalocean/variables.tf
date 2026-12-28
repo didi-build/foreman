@@ -32,6 +32,12 @@ variable "agents_node_count" {
   default     = 1
 }
 
+variable "windmill_node_count" {
+  description = "Nodes in the Windmill pool (D-639: one)."
+  type        = number
+  default     = 1
+}
+
 variable "auto_upgrade" {
   description = "Let DigitalOcean apply patch upgrades in the maintenance window."
   type        = bool

@@ -32,10 +32,12 @@ import {
   type ProjectEntry,
 } from "../../src/core/project-entry.ts";
 import {
+  databasePortOf,
   platformObjects,
   type PlatformObject,
   type PlatformSettings,
 } from "./platform.ts";
+import { windmillObjects, type WindmillObject } from "./windmill.ts";
 
 /** The settings the objects are made from: the platform, one entry per project, the weekly test. */
 export interface ClusterSettings {
@@ -155,14 +157,14 @@ export function clusterSettingsOf(
 }
 
 /**
- * The platform namespace, the runner's namespace, one agent namespace per project, then the
+ * The platform namespace, Windmill's namespace (ADR 0136), the runner's namespace, one agent namespace per project, then the
  * weekly model test's namespace when the settings give one. The run watcher watches exactly the
  * agent namespaces, and each one binds its Role (D-330).
  */
 export function clusterObjects(settings: ClusterSettings): {
   apiVersion: "v1";
   kind: "List";
-  items: (PlatformObject | NamespaceObject)[];
+  items: (PlatformObject | WindmillObject | NamespaceObject)[];
 } {
   return {
     apiVersion: "v1",
@@ -172,6 +174,10 @@ export function clusterObjects(settings: ClusterSettings): {
         settings.platform,
         settings.projects.map((p) => p.slug),
       ),
+      ...windmillObjects({
+        databasePort: databasePortOf(settings.platform),
+        clusterDns: settings.platform.clusterDns,
+      }),
       ...runnerNamespaceObjects(),
       ...settings.projects.flatMap((p) => agentNamespaceObjects(p.slug, p.quota)),
       ...(settings.eval ? evalNamespaceObjects(settings.eval.quota) : []),
