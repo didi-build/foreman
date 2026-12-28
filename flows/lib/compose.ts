@@ -11,7 +11,9 @@
 // short-lived secret variable, read and deleted with the job's own token (O-163). Flows take these
 // as `FlowDeps` and hold no rule of their own (architecture section 2.4); tests build `FlowDeps`
 // from fakes.
+import { createDigitalOceanHosting } from "../../src/adapters/hosting/digitalocean.ts";
 import { createDeepInfraBill } from "../../src/adapters/model-bill/deepinfra.ts";
+import type { Hosting } from "../../src/core/hosting.ts";
 import type { ModelBill } from "../../src/core/model-bills.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
@@ -360,6 +362,8 @@ export interface FlowDeps extends ReconcileDeps {
   modelEval: ModelEvalPorts;
   /** What DeepInfra billed, read with the weekly model test's key (ADR 0132, D-623). */
   modelBill: ModelBill;
+  /** DigitalOcean's bill and how busy its servers are, with a read-only token (D-649). */
+  hosting: Hosting;
   /**
    * Didi's push alerts (ADR 0124, D-570): ntfy, with the topic read from its secret path on each
    * send, and the Answer a request form's page the alert links to (null when unknown).
@@ -934,6 +938,9 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
       cases: () => readEvalCaseList(),
     },
     modelBill: createDeepInfraBill({ key: () => env.secret(DEEPINFRA_BILL_KEY_PATH) }),
+    hosting: createDigitalOceanHosting({
+      token: () => env.secret(SECRET_PATHS.digitalOceanReadToken),
+    }),
     tasks: createTaskSource({
       bots: botFiles,
       images: () =>

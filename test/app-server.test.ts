@@ -40,7 +40,7 @@ let records: AppRecords;
 const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
-  usage: { counted: [], deepInfraDays: [] },
+  usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
   team: { reviews: [], runs: [], modelTest: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
@@ -669,6 +669,27 @@ describe("the workspace", () => {
               inputTokens: 900,
               cachedTokens: 800,
               outputTokens: 40,
+            },
+          ],
+          hostingBills: [
+            {
+              month: "2026-12",
+              usd: 42.5,
+              taxUsd: 4.89,
+              billedThrough: new Date("2026-12-22T06:42:11Z"),
+            },
+          ],
+          serverUse: [
+            {
+              server: "platform",
+              steps: [
+                { at: "2026-12-22T05:00:00.000Z", memoryGb: 1.61, idle: 0.9 },
+                { at: "2026-12-22T08:00:00.000Z", memoryGb: 1.93, idle: 0.92 },
+              ],
+            },
+            {
+              server: "agents",
+              steps: [{ at: "2026-12-22T05:00:00.000Z", memoryGb: 1.22, idle: 0.93 }],
             },
           ],
           deepInfraDays: [

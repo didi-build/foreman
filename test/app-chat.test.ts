@@ -127,7 +127,7 @@ async function start(): Promise<void> {
     insights: {
       costs: [],
       reports: [],
-      usage: { counted: [], deepInfraDays: [] },
+      usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },

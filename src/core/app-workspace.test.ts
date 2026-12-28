@@ -70,7 +70,7 @@ function show(over: Partial<AppRecords>) {
     insights: {
       costs: [],
       reports: [],
-      usage: { counted: [], deepInfraDays: [] },
+      usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },

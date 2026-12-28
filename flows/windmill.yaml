@@ -104,7 +104,7 @@ flows:
     # O-100): Windmill's `render_all` with the check as a page for a phone first, then the check
     # as JSON plus short plain text. Didi bookmarks this flow's run list, signed in, and opens the
     # latest run; it can also be started by hand from its page. It writes only what the app shows,
-    # its own numbers and DeepInfra's bill (D-623), opens or answers no request (D-272), and runs
+    # its own numbers and DeepInfra's bill (D-623) and DigitalOcean's (D-649), opens or answers no request (D-272), and runs
     # whatever the switches say, noting them. At 06:00 Toronto time, daylight saving included
     # (D-297). Nothing here sends anything: no push alert and no email (D-319).
     schedule:
@@ -588,6 +588,10 @@ resources:
       holds: The weekly model test's Anthropic key (D-433), a copy of the project key; read only in a week with Claude's baseline
       windmill_path: f/foreman/eval/models/anthropic
       written_by: Didi, by hand (first-hosting runbook step 17)
+    - path: digitalocean/read
+      holds: DigitalOcean's token that can only read the bill, the servers and their use (D-649); read only by the daily check. Expires on 2027-03-28
+      windmill_path: f/foreman/digitalocean/read
+      written_by: Didi, by hand (ADR 0132)
     - path: platform/notify/ntfy-topic
       holds: The ntfy topic Didi's push alerts go to, 32 to 64 random letters and digits (ADR 0124, D-570); read only when an alert is sent
       windmill_path: f/foreman/platform/notify/ntfy-topic

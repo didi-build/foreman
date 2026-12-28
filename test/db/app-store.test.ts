@@ -552,6 +552,70 @@ describe.skipIf(!adminUrl)(
       ]);
     });
 
+    it("reads DigitalOcean's newest bills and the servers' last week (D-649)", async () => {
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      const bill = (month: string, usd: number) => ({
+        month,
+        usd,
+        taxUsd: 1.5,
+        billedThrough: new Date(`${month}-15T00:00:00Z`),
+      });
+      const step = (at: string, idle: number) => ({ at, memoryGb: 1.61, idle });
+      const day = (server: string, date: string, idle: number) => ({
+        server,
+        day: date,
+        steps: [
+          step(`${date}T05:00:00.000Z`, idle),
+          step(`${date}T08:00:00.000Z`, idle),
+        ],
+        readAt: AT,
+      });
+      try {
+        const runnerStore = createPostgresStore(runner);
+        for (const one of [
+          bill("2026-10", 9),
+          bill("2026-11", 38.93),
+          bill("2026-12", 2),
+          // Read again the next day.
+          bill("2026-12", 52.81),
+        ]) {
+          await runnerStore.saveHostingBill({
+            ...one,
+            provider: "digitalocean",
+            readAt: AT,
+          });
+        }
+        const days = [
+          day("agents", "2026-12-19", 0.9),
+          day("platform", "2026-12-19", 0.8),
+          day("platform", "2026-12-20", 0.7),
+        ];
+        // Before the week the app shows.
+        await runnerStore.saveServerUseDay(day("platform", "2026-12-01", 0.1));
+        await runnerStore.saveServerUseDay(day("platform", "2026-12-20", 0.2));
+        for (const one of days) await runnerStore.saveServerUseDay(one);
+        expect(await runnerStore.listServerUseDays("2026-12-10")).toEqual(days);
+        const { usage } = (await store.readRecords(AT)).insights;
+        expect(usage.hostingBills).toEqual([
+          bill("2026-12", 52.81),
+          bill("2026-11", 38.93),
+        ]);
+        expect(usage.serverUse).toEqual([
+          { server: "agents", steps: days[0]?.steps },
+          {
+            server: "platform",
+            steps: [...(days[1]?.steps ?? []), ...(days[2]?.steps ?? [])],
+          },
+        ]);
+      } finally {
+        await runner.end();
+      }
+    });
+
     it("reads the latest runs, moves, deliveries and scans for the log", async () => {
       const { latest } = (await store.readRecords(AT)).insights;
       expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
@@ -801,6 +865,8 @@ describe.skipIf(!adminUrl)(
       ["read the model test's cases", "select case_id from factory.model_eval_results"],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
       ["change a bill", "update factory.model_bill_days set models = '[]'"],
+      ["change what hosting cost", "update factory.hosting_bills set usd = 0"],
+      ["change a server's use", "update factory.server_use_days set steps = '[]'"],
       [
         "add a daily report",
         "insert into factory.daily_checks (id) values (gen_random_uuid())",

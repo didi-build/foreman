@@ -4,7 +4,8 @@
 // the staging addresses and each held item's release request page (D-295), then the check as data
 // and as plain text (`json`). It answers no request (D-272), sends no alert (D-319) and runs
 // whatever the switches say. It writes what the app shows: one row of
-// the check's numbers (ADR 0126) and the finished days of DeepInfra's bill (ADR 0132, D-623).
+// the check's numbers (ADR 0126) and the finished days of DeepInfra's bill (ADR 0132, D-623), and
+// DigitalOcean's bill with its servers' use (D-649).
 import { type DailyCheck, generateDailyCheck } from "../src/core/daily-check.ts";
 import {
   renderDailyCheck,

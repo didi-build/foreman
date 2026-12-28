@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646, D-649). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -80,6 +80,15 @@ Didi: "id like all these cards to expand in place", with a carousel of graphs un
 2. **The service also sends each project's use** as `usage.byProject`: a row per day, model and project, for the last 30 days, without a project for the main chat. The app's project filters add it up.
 3. **It is always Foreman's own count,** also on days that DeepInfra has billed, because the bill names no project. So a filtered graph can show less than the whole. The weekly model test belongs to no project and is left out.
 4. **The service sends 45 daily reports instead of 20,** so that the lines over time can cover a month.
+
+## Added on 2026-12-28: DigitalOcean's real bill, memory and idle time (D-649)
+
+Didi created a token for DigitalOcean that can only read the bill, the servers and their use.
+
+1. **DigitalOcean's cost comes from its own bill,** tax included. Each day costs its month's bill, spread over the days the bill covers. A day no bill covers costs its share of the list price.
+2. **The daily check reads it** (`src/core/hosting.ts`, `src/adapters/hosting/digitalocean.ts`) and stores a row per month in `hosting_bills`. It also stores how much memory each server used, and the share of the time its processor was idle, for every three hours, in `server_use_days`. DigitalOcean forgets those once a server is replaced.
+3. **The numbers are from the last morning,** not live. Reading them more often would cost Windmill runs and tells Didi little more.
+4. **The token stays with the runner,** at `f/foreman/digitalocean/read` in Windmill. The app's service gets only the stored numbers. When it cannot be read, the daily check still comes, and its result says why in `hostingError`. It expires on 2027-03-28.
 
 ## How success is judged
 

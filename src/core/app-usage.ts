@@ -5,8 +5,11 @@
 // of those pays for. Pure.
 
 import { APP_SERVERS, WINDMILL_DISK_USD, type AppServer } from "./app-servers.ts";
-import type { BilledModel } from "./store.ts";
+import { HOSTING_PROVIDER } from "./hosting.ts";
+import type { BilledModel, HostingBill, ServerUseStep } from "./store.ts";
 import { addDays } from "./toronto-day.ts";
+
+const DAY_MS = 24 * 60 * 60_000;
 
 /** The days of use the app shows, today included. */
 export const USAGE_DAYS = 30;
@@ -43,20 +46,40 @@ export interface AppFixedBill {
   usdPerMonth: number;
 }
 
+/** One month of DigitalOcean's own bill. */
+export type AppHostingBill = Pick<
+  HostingBill,
+  "month" | "usd" | "taxUsd" | "billedThrough"
+>;
+
+/** How busy one of the servers was over the last days, oldest first. */
+export interface AppServerUse {
+  /** The `id` of the server. */
+  server: string;
+  steps: ServerUseStep[];
+}
+
 /** The records of use, as the store returns them. */
 export interface AppUsageRecords {
   /** Foreman's own count: the agents' runs, the chat and the weekly model test. */
   counted: AppCountedUse[];
   deepInfraDays: AppBillDay[];
+  /** The newest first. */
+  hostingBills: AppHostingBill[];
+  serverUse: AppServerUse[];
 }
 
 export interface AppUsage {
   models: AppModelUse[];
   /** The last day whose DeepInfra numbers are its bill's, or null while none is. */
   billedThrough: string | null;
+  /** Each for thirty days: from the provider's own bill where it is read, else its list price. */
   bills: AppFixedBill[];
   /** What the DigitalOcean bill pays for. */
   servers: AppServer[];
+  /** DigitalOcean's own bill of the newest month it was read for, or null while there is none. */
+  hostingBill: AppHostingBill | null;
+  serverUse: AppServerUse[];
   /**
    * The agents' and the chat's use by project (D-640). Always Foreman's own count, because the bill
    * names no project.
@@ -86,6 +109,30 @@ export const firstUsageDay = (today: string): string => addDays(today, 1 - USAGE
 
 /** DeepInfra names every model with its maker, as `maker/model`; Anthropic's have no maker. */
 const onDeepInfra = (model: string): boolean => model.includes("/");
+
+/**
+ * What the last thirty days of hosting cost. A day costs its month's bill, spread evenly over the
+ * days that bill covers. A day without a bill costs its share of the list price.
+ */
+function hostingUsd(
+  bills: AppHostingBill[],
+  listed: AppFixedBill,
+  today: string,
+): number {
+  const perDay = new Map(
+    bills.flatMap(({ month, usd, billedThrough }) => {
+      const days =
+        (billedThrough.getTime() - Date.parse(`${month}-01T00:00:00Z`)) / DAY_MS;
+      // The first hours of a month say little about a day.
+      return days < 1 ? [] : [[month, usd / days] as const];
+    }),
+  );
+  let usd = 0;
+  for (let day = firstUsageDay(today); day <= today; day = addDays(day, 1)) {
+    usd += perDay.get(day.slice(0, 7)) ?? listed.usdPerMonth / USAGE_DAYS;
+  }
+  return Math.round(usd * 100) / 100;
+}
 
 function withoutTestMark(use: AppCountedUse): AppProjectUse {
   const {
@@ -151,8 +198,14 @@ export function appUsage(records: AppUsageRecords, today: string): AppUsage {
       (a, b) => a.day.localeCompare(b.day) || a.model.localeCompare(b.model),
     ),
     billedThrough: [...billedDays].sort().at(-1) ?? null,
-    bills: [...FIXED_BILLS],
+    bills: FIXED_BILLS.map((bill) =>
+      bill.id === HOSTING_PROVIDER
+        ? { ...bill, usdPerMonth: hostingUsd(records.hostingBills, bill, today) }
+        : bill,
+    ),
     servers: [...APP_SERVERS],
+    hostingBill: records.hostingBills[0] ?? null,
+    serverUse: records.serverUse,
     byProject: own.filter(({ isModelTest }) => !isModelTest).map(withoutTestMark),
   };
 }

@@ -243,6 +243,8 @@ describe("flows/windmill.yaml (unit: repo guard, build plan M3.1)", () => {
           SECRET_PATHS.evalDeepinfraKey,
           SECRET_PATHS.evalAnthropicKey,
           SECRET_PATHS.ntfyTopic,
+          // Didi made it on 2026-12-28; it can only read (D-649).
+          SECRET_PATHS.digitalOceanReadToken,
         ].map((path) => [path, `f/foreman/${path}`]),
       ),
     });
