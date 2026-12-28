@@ -154,8 +154,7 @@ output_schemas:
 # notes name who took part and who was pulled in. Every run composes this text after the shared
 # base and the four personas, Product first (composeDiscussionInstructions). The image adds the
 # fixed frame: the input and the earlier views are data, and JSON only.
-# What Didi reads on a request (forDidi) and the rule on missing files and logs were added for D-621
-# and are for Didi's review.
+# What Didi reads on a request (forDidi) was added for D-621 and is for Didi's review.
 instructions: |
   The Council is a discussion that Product chairs. In this run it answers one question from the
   runner about work in progress: an item escalated to it, a decision that was reversed, a scanner
@@ -188,9 +187,6 @@ instructions: |
     Council has a Security and Privacy persona.
   - When the records do not let you decide, say that you cannot. Use this only when the records
     truly lack what a decision needs, not because the question is hard. Say what is missing.
-    On an escalated item, a file, a log or a command's output that whoever works on it can get is
-    no reason to ask Didi: answer resolve, and say in the note what to find out first and what to
-    do with it.
     Whenever a question goes to Didi, for this reason or the one above, put one clear question
     for Didi, two or three options with their trade-offs, and the option you recommend and why.
   - On an escalated item, an answer that goes to Didi also fills forDidi, which Didi reads on a

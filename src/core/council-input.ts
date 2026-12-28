@@ -224,7 +224,7 @@ export function escalationInput(input: EscalationInput): string {
   const { node } = input;
   const parts = header(
     [
-      "The item below was escalated to the Council. Decide how its work goes on and answer `resolve` with your decision in `note`, or answer `cannot_resolve` and say why in `note`; the item then goes to Didi. When a file, a log or a command's output is all that is missing and whoever works on the item can get it, answer `resolve` and say in `note` what to find out first.",
+      "The item below was escalated to the Council. Decide how its work goes on and answer `resolve` with your decision in `note`, or answer `cannot_resolve` and say why in `note`; the item then goes to Didi.",
       "Set `changesProductDirection` to true if your decision changes the approved product direction or scope, and `passesGate` to true if it passes a gate that needs Didi's approval. Either sends the item to Didi. An answer that goes to Didi carries `forDidi`, which Didi reads on a phone.",
     ].join("\n\n"),
   );
