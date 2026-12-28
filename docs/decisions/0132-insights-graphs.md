@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614, D-615). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -35,9 +35,14 @@ What is known:
 
 - Until the later slice, spending outside Foreman's records, such as trying a model by hand, is not shown.
 
-## Next
+## Added on 2026-12-28: an overview of all costs (D-616)
 
-Didi wants an overview of costs across everything, with a deeper page for each part, such as DigitalOcean and DeepInfra. It gets its own decision.
+Didi wants to see costs across everything first, with a deeper page behind each part. Didi approved a drawing of it.
+
+1. **Insights opens with the overview.** It shows thirty days of cost by day, in total and for each part: DigitalOcean, the models, and Supabase. The model graphs move to a page of their own behind "Models".
+2. **Hosting starts from list prices.** The service sends the fixed amounts of [the cost sheet](../costs.md) as `usage.bills`, and the app spreads them evenly over the days and says that they are estimates. A test keeps them equal to the sheet.
+3. **DigitalOcean's page is the next slice.** It shows the real bill, memory and idle time. It needs a read-only token, which is a new credential for Didi to approve.
+4. **Windmill's bill is not counted**, for the reason in decision 4, and the page says so.
 
 ## How success is judged
 

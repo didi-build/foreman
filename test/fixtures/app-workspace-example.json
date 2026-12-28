@@ -363,6 +363,20 @@
         "cachedTokens": 800,
         "outputTokens": 40
       }
+    ],
+    "bills": [
+      {
+        "id": "digitalocean",
+        "name": "DigitalOcean",
+        "detail": "two servers and backup storage",
+        "usdPerMonth": 53
+      },
+      {
+        "id": "supabase",
+        "name": "Supabase",
+        "detail": "the database",
+        "usdPerMonth": 25
+      }
     ]
   },
   "log": [
