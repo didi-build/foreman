@@ -392,6 +392,13 @@ Every Council run, of either task type, is a discussion: its text, its task, the
 1. Unit (`src/core/storable-text.test.ts`): text within the rules is kept exactly, emoji, accents, tabs and newlines included; NUL and each lone surrogate half become U+FFFD; a cut at a length never splits a surrogate pair; every string in a JSON value, keys included, is made storable and other values are kept.
 2. Database integration (`test/db/store.test.ts`, as `factory_runner`): a node's title (text) and body (jsonb) and an evidence payload holding NUL and a lone surrogate half are stored with U+FFFD in their place; a node with emoji and accents round-trips unchanged. Without the fix the same writes fail with Postgres's own errors (O-182's mutation checks).
 
+### The nightly database backup (D-629)
+
+1. Database integration (`test/db/db-backup.test.ts`): the real backup script on a database with every migration makes a file that only the private key opens, and the real restore script gives back every row, policy, trigger and grant. A dump that does not restore, a missing public key and an unreachable database each keep nothing, and the log shows no part of the connection string. The roles and schemas listed are the ones the migrations create.
+2. Script integration (`test/db-backup-upload.test.ts`): the real curl against a local storage server. The file arrives whole and signed; a refusal, or an answer that does not match the file, fails; a file that is not encrypted is never sent.
+3. Unit, repo guard (`test/db-backup-workflow.test.ts`): main only, protected and pinned code only, and no step with both credentials.
+4. Every night, on real data: the job restores each dump before it keeps it.
+
 ### Windmill flows (build plan M3.1)
 
 Tests are in `test/flows/`, with fake adapters on the memory store (`flow-fixture.ts`): the real machine-2 contracts and guards, a fake agent runtime that can be made to fail a start or a cancel, a fake task source, generated state API tokens and a Windmill execution count the test sets. Nothing reaches Windmill, a cluster, a model or GitHub.
