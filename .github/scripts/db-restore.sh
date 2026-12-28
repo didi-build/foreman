@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore a decrypted backup into an empty database (D-621, docs/runbooks/database-backup.md). The
+# Restore a decrypted backup into an empty database (D-629, docs/runbooks/database-backup.md). The
 # nightly backup runs this same script on every dump, so the way back is tried every night.
 #
 # Usage: db-restore.sh <dump file>. Settings, from the environment:

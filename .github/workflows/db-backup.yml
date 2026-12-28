@@ -1,6 +1,6 @@
 name: Database backup
 
-# Every night, a dump of the state store goes to a private Cloudflare R2 bucket, encrypted (D-621,
+# Every night, a dump of the state store goes to a private Cloudflare R2 bucket, encrypted (D-629,
 # ADR 0103, docs/runbooks/database-backup.md). It does not depend on Windmill or the cluster.
 #
 # - It runs in the environment `database` (main only), which holds the database owner's connection

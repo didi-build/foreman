@@ -13,6 +13,7 @@
 // next pass tries again. The kill switch sends nothing (the caller does not call it). Plain logic
 // over an injected store, clock and notifier port (D-162); the port's adapter is in
 // src/adapters/notify/.
+import { readSetAsides } from "./closures.ts";
 import type { Clock } from "./library.ts";
 import type { GateRequest, Store } from "./store.ts";
 
@@ -82,10 +83,14 @@ export function createQuestionAlerts(options: QuestionAlertsOptions) {
     /** One pass: alert once for every blocking question for Didi not alerted yet. */
     async pass(): Promise<QuestionAlertStep> {
       const open: GateRequest[] = [];
+      const setAsides = await readSetAsides(store);
       for (const project of await store.listProjects()) {
-        open.push(
-          ...(await store.listOpenGateRequests(project.id)).filter(isDidiBlocking),
-        );
+        if (setAsides.hasProject(project.id)) continue;
+        for (const gate of await store.listOpenGateRequests(project.id)) {
+          if (!isDidiBlocking(gate)) continue;
+          const node = gate.nodeId === null ? null : await store.getNode(gate.nodeId);
+          if (node === null || (await setAsides.of(node)) === null) open.push(gate);
+        }
       }
       const fresh = open.filter((g) => g.lastNotifiedAt === null);
       if (fresh.length === 0) return { outcome: "nothing_new", open: open.length };

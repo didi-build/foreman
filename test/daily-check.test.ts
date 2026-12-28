@@ -16,7 +16,9 @@ import { createCancels } from "../src/core/cancel.ts";
 import { createPullRequestCloses } from "../src/core/pr-close.ts";
 import { holdReleaseRequest } from "../src/core/hold-release.ts";
 import { createLibrary } from "../src/core/library.ts";
+import { createMemoryStore } from "../src/core/memory-store.ts";
 import type {
+  Closure,
   GateRequest,
   Json,
   Node,
@@ -31,7 +33,8 @@ const FLOW = "f/foreman/hold_release_request";
 const HOUR = 60;
 
 async function fixture() {
-  const f = await createReconcileFixture();
+  const closures: Closure[] = [];
+  const f = await createReconcileFixture({ store: createMemoryStore(closures) });
   const library = createLibrary(f.deps);
   const generate = (store: Store = f.store) =>
     generateDailyCheck({ ...f.deps, store }, { holdReleaseRequestFlow: FLOW });
@@ -121,7 +124,7 @@ async function fixture() {
     return node;
   }
 
-  return { ...f, library, generate, project, moved, endedRun, heldItem };
+  return { ...f, closures, library, generate, project, moved, endedRun, heldItem };
 }
 
 /** The store with every write refused: anything but a read throws. */
@@ -505,6 +508,29 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
     // An unanswered gate shows again in the next check, whatever its age (spec section 5).
     f.advanceMinutes(3 * 24 * HOUR);
     expect((await f.generate()).projects[0]?.questions).toHaveLength(2);
+  });
+
+  it("asks nothing about a closed plan or an archived project, and still shows its moves (ADR 0134)", async () => {
+    const f = await fixture();
+    const node = await f.node("escalated_to_didi", { blockedReason: "No answer" });
+    await f.moved(node, "in_progress", "escalated_to_didi", -30);
+    await f.openGate(node.id, `escalation:${node.id}`, { owner: "didi" });
+    const shown = async () => {
+      const [project] = (await f.generate()).projects;
+      return [project?.questions, project?.blocked, project?.moved].map(
+        (list) => list?.length,
+      );
+    };
+    expect(await shown()).toEqual([1, 1, 1]);
+    const mark = { workId: null, projectId: null, reason: "", at: f.clock.now() };
+    for (const closure of [
+      { ...mark, workId: node.id, mark: "wont_do" },
+      { ...mark, projectId: node.projectId, mark: "archived" },
+    ] as const) {
+      f.closures.push(closure);
+      expect(await shown()).toEqual([0, 0, 1]);
+      f.closures.pop();
+    }
   });
 
   it("includes held items with Didi's last note verbatim and the flow that asks again", async () => {

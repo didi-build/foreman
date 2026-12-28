@@ -1,4 +1,4 @@
-// Unit: repo guard on the nightly database backup (D-621): what the workflow runs, where each
+// Unit: repo guard on the nightly database backup (D-629): what the workflow runs, where each
 // credential goes, and the files it trusts. Read as text and YAML; nothing runs. The dump and the
 // restore are tested in test/db/db-backup.test.ts, the upload in test/db-backup-upload.test.ts.
 import { readFileSync } from "node:fs";

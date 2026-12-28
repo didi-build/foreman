@@ -115,7 +115,11 @@ export function createChat(options: ChatOptions): Chat {
         read: (answer) =>
           readMainForm(answer, {
             events,
-            projectIds: new Set(workspace.projects.map(({ id }) => id)),
+            projectIds: new Set(
+              workspace.projects
+                .filter(({ archivedAt }) => archivedAt === null)
+                .map(({ id }) => id),
+            ),
             workIds: new Set(workspace.works.map(({ id }) => id)),
           }),
       };

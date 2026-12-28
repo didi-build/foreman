@@ -14,6 +14,7 @@ import { createAppHandler, MAX_MESSAGE_CHARS } from "../src/app-server/handler.t
 import type { Passkeys } from "../src/app-server/passkeys.ts";
 import type { Sessions } from "../src/app-server/sessions.ts";
 import type { AppAnswer } from "../src/core/app-answers.ts";
+import type { ClosureChange } from "../src/core/closures.ts";
 import type { SettingChange } from "../src/core/app-settings.ts";
 import type { AppMessage } from "../src/core/app-chats.ts";
 import {
@@ -74,6 +75,7 @@ let changes: SettingChange[];
 let isWindmillDown: boolean;
 let answers: AppAnswer[];
 let answerKept: AnswerKept;
+let closures: ClosureChange[];
 let service: RunningService;
 let requests: Request[];
 let logs: string[];
@@ -130,6 +132,7 @@ async function start(): Promise<void> {
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
     chats: structuredClone([...store.chats.values()]),
+    closures: [],
   });
   chat = createChat({
     store,
@@ -166,6 +169,10 @@ async function start(): Promise<void> {
           answers.push(given);
           return answerKept;
         },
+        addClosure: async (change) => {
+          closures.push(change);
+          return change.workId !== "gone";
+        },
       },
       sessions: {
         find: async (token: string | undefined) => (token === "good" ? {} : null),
@@ -192,6 +199,7 @@ beforeEach(async () => {
   isWindmillDown = false;
   answers = [];
   answerKept = { kept: "added" };
+  closures = [];
   answer = () => ({ text: "Hello." });
   store = createMemoryChatStore(ROUTING, now);
   await start();
@@ -729,5 +737,38 @@ describe("an answer to a request (ADR 0131)", () => {
     const headers = { authorization: "Bearer bad" };
     expect((await give({}, { headers })).status).toBe(401);
     expect(answers).toEqual([]);
+  });
+});
+
+describe("closing and archiving (ADR 0134)", () => {
+  const CLOSED = { workId: "t1", mark: "wont_do", reason: "Not needed" };
+  const mark = (fields: object, init: RequestInit = {}) =>
+    post("/closures", fields, init);
+
+  it("keeps the mark without starting a run, and logs no words", async () => {
+    expect((await mark(CLOSED)).status).toBe(204);
+    expect(closures).toEqual([{ ...CLOSED, projectId: null }]);
+    expect(buildStarts).toBe(0);
+    expect(logs.join("\n")).not.toContain(CLOSED.reason);
+  });
+
+  it.each([{ workId: "t1" }, { projectId: "p1" }])(
+    "tells the runner once %j is open again, since a build may wait",
+    async (subject) => {
+      expect((await mark({ ...subject, mark: "reopened" })).status).toBe(204);
+      expect(buildStarts).toBe(1);
+    },
+  );
+
+  it("says when there is no such plan, and refuses what is no mark", async () => {
+    expect((await mark({ ...CLOSED, workId: "gone" })).status).toBe(404);
+    expect((await mark({ ...CLOSED, mark: "archived" })).status).toBe(400);
+    expect(closures).toHaveLength(1);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    expect((await mark(CLOSED, { headers })).status).toBe(401);
+    expect(closures).toEqual([]);
   });
 });

@@ -124,6 +124,7 @@ import {
   type ClusterRelease,
   type ClusterReleases,
 } from "./cluster-release.ts";
+import { readSetAsides } from "./closures.ts";
 import { isTerminalState, type Contracts } from "./contracts.ts";
 import {
   CANCEL_TRIGGER_PREFIX,
@@ -212,6 +213,7 @@ export type DailyCheckStore = Pick<
   | "listEvidence"
   | "listModelEvalJobs"
   | "listModelEvalResults"
+  | "listClosures"
 >;
 
 /**
@@ -716,6 +718,12 @@ export async function generateDailyCheck(
 
   const nodes = await store.listNodes({});
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  // What Didi closed or archived waits for nobody (ADR 0134). Its moves and its costs still show.
+  const setAsides = await readSetAsides(store);
+  const setAsideIds = new Set<string>();
+  for (const node of nodes) {
+    if ((await setAsides.of(node)) !== null) setAsideIds.add(node.id);
+  }
   const projectIds = [...new Set(nodes.map((n) => n.projectId))];
   const held = withFreshRequest(
     await listHeldItems({ store, clock, contracts }),
@@ -756,7 +764,12 @@ export async function generateDailyCheck(
     const project: Project | null = await store.getProject(projectId);
     if (!project) continue;
     const projectNodes = nodes.filter((n) => n.projectId === projectId);
-    const openGates: GateRequest[] = await store.listOpenGateRequests(projectId);
+    const openNodes = projectNodes.filter((n) => !setAsideIds.has(n.id));
+    const openGates: GateRequest[] = setAsides.hasProject(projectId)
+      ? []
+      : (await store.listOpenGateRequests(projectId)).filter(
+          (g) => g.nodeId === null || !setAsideIds.has(g.nodeId),
+        );
 
     const moved: MovedItem[] = [];
     const plannedInDryRun: MovedItem[] = [];
@@ -790,7 +803,7 @@ export async function generateDailyCheck(
     plannedInDryRun.sort(byTime);
 
     const blocked: BlockedItem[] = [];
-    for (const node of projectNodes) {
+    for (const node of openNodes) {
       if (node.blockedReason === null || terminal(node.state)) continue;
       const waitingOn: CheckItem[] = [];
       for (const edge of await store.listEdges({ toNode: node.id, type: "blocks" })) {
@@ -899,7 +912,7 @@ export async function generateDailyCheck(
     );
 
     const sideNotesWaiting: WaitingSideNote[] = [];
-    for (const node of [...projectNodes].sort(
+    for (const node of [...openNodes].sort(
       (a, b) =>
         a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
     )) {
@@ -924,7 +937,7 @@ export async function generateDailyCheck(
     const blockingGateNodes = new Set(
       openGates.filter((g) => g.blocking && g.nodeId !== null).map((g) => g.nodeId),
     );
-    const waitingItems = projectNodes.filter(
+    const waitingItems = openNodes.filter(
       (n) =>
         !terminal(n.state) &&
         (n.blockedReason !== null || n.hold || blockingGateNodes.has(n.id)),
@@ -940,7 +953,9 @@ export async function generateDailyCheck(
       blocked,
       staging: { url: project.stagingUrl, onStaging, passedInWindow },
       questions,
-      heldItems: held.filter((h) => h.projectId === projectId),
+      heldItems: held.filter(
+        (h) => h.projectId === projectId && !setAsideIds.has(h.nodeId),
+      ),
       spend,
       scan: await scanSection(store, projectId),
       stalled: {

@@ -10,7 +10,7 @@ import {
   type Alert,
 } from "../src/core/alerts.ts";
 import { createMemoryStore } from "../src/core/memory-store.ts";
-import type { GateRequest, Store } from "../src/core/store.ts";
+import type { Closure, GateRequest, Node, Store } from "../src/core/store.ts";
 
 const AT = new Date("2026-12-16T12:00:00Z");
 const CLICK =
@@ -38,7 +38,8 @@ function request(store: Store, id: string, change: Partial<GateRequest> = {}) {
 }
 
 async function setup() {
-  const store = createMemoryStore();
+  const closures: Closure[] = [];
+  const store = createMemoryStore(closures);
   await store.insertProject({
     id: "p1",
     slug: "app",
@@ -58,7 +59,7 @@ async function setup() {
     },
     answerFormUrl: CLICK,
   });
-  return { store, sent, control, alerts };
+  return { store, closures, sent, control, alerts };
 }
 
 describe("push alerts for Didi's questions (unit, ADR 0124)", () => {
@@ -85,6 +86,22 @@ describe("push alerts for Didi's questions (unit, ADR 0124)", () => {
     expect(t.sent[1]?.message).toBe(
       "1 new question blocks work. 2 wait for you in all.\n- scope b",
     );
+  });
+
+  it("sends nothing about a closed plan or an archived project (ADR 0134)", async () => {
+    const t = await setup();
+    await t.store.insertNode({ id: "n1", projectId: "p1" } as Node);
+    await request(t.store, "a", { nodeId: "n1" });
+    const mark = { workId: null, projectId: null, reason: "", at: AT };
+    for (const closure of [
+      { ...mark, workId: "n1", mark: "wont_do" },
+      { ...mark, projectId: "p1", mark: "archived" },
+    ] as const) {
+      t.closures.push(closure);
+      expect(await t.alerts.pass()).toEqual({ outcome: "nothing_new", open: 0 });
+      t.closures.pop();
+    }
+    expect(await t.alerts.pass()).toMatchObject({ alerted: ["a"] });
   });
 
   it("marks nothing when the send fails, so the next pass sends again", async () => {

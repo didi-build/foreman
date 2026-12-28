@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AppStore } from "../adapters/store-postgres/app-store.ts";
 import { appMessages, NEWEST_MESSAGES, type ChatRecord } from "../core/app-chats.ts";
 import { readAppAnswer } from "../core/app-answers.ts";
+import { readClosureChange } from "../core/closures.ts";
 import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
@@ -57,6 +58,7 @@ export const APP_ROUTES = [
   "POST /api/app/messages/try-again",
   "POST /api/app/works/build",
   "POST /api/app/requests/answer",
+  "POST /api/app/closures",
   "POST /api/app/settings",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
@@ -104,7 +106,7 @@ export const WAIT_MS = 25_000;
 const LOOK_AGAIN_MS = 3_000;
 
 export interface AppHandlerOptions {
-  store: Pick<AppStore, "readRecords" | "changeSetting" | "addAnswer">;
+  store: Pick<AppStore, "readRecords" | "changeSetting" | "addAnswer" | "addClosure">;
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
@@ -494,6 +496,24 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     await chat.startWaiting();
   };
 
+  /** Closes or reopens a plan, or archives or restores a project (ADR 0134). */
+  const changeClosure: Route = async (request, response) => {
+    const change = readClosureChange(await readFields(request));
+    if (change === null) {
+      sendJson(response, 400, { error: "not a mark" });
+      return;
+    }
+    if (!(await store.addClosure(change, now()))) {
+      sendJson(response, 404, { error: "no such plan or project" });
+      return;
+    }
+    const { workId, projectId, mark } = change;
+    logger.info("closure changed", { workId, projectId, mark });
+    sendNothing(response);
+    // A tap on "Build it" may wait in what is open again.
+    if (mark === "reopened") await chat.startWaiting();
+  };
+
   /** Changes one setting (D-601). It works while Windmill is down, so a pause always takes. */
   const changeSetting: Route = async (request, response) => {
     const fields = await readFields(request);
@@ -552,6 +572,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/messages/try-again": signedIn(tryAgain),
     "POST /api/app/works/build": signedIn(buildWork),
     "POST /api/app/requests/answer": signedIn(answerRequest),
+    "POST /api/app/closures": signedIn(changeClosure),
     "POST /api/app/settings": signedIn(changeSetting),
   };
 

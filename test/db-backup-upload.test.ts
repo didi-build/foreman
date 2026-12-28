@@ -1,5 +1,5 @@
 // Integration: .github/scripts/db-backup-upload.sh with the real curl against a storage server
-// started here that keeps what it gets, as S3 does (D-621). No real bucket or key is used.
+// started here that keeps what it gets, as S3 does (D-629). No real bucket or key is used.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install age, which encrypts the database backups, at an exact version (D-621). The sha256 was
+# Install age, which encrypts the database backups, at an exact version (D-629). The sha256 was
 # read on 2026-12-28 from the file downloaded from the release. A new version changes the version
 # and the hash together, in a pull request Didi reviews (`.github/` is a privileged path).
 #

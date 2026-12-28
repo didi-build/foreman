@@ -7,7 +7,8 @@
       "hosting": "Cloudflare",
       "hasFileStorage": true,
       "packageRegistries": [],
-      "paused": false
+      "paused": false,
+      "archivedAt": null
     },
     {
       "id": "p2",
@@ -15,7 +16,8 @@
       "hosting": "Cloudflare",
       "hasFileStorage": false,
       "packageRegistries": [],
-      "paused": false
+      "paused": false,
+      "archivedAt": null
     }
   ],
   "works": [
@@ -48,7 +50,9 @@
         "plan": "Keep a copy of the notes on the phone.",
         "productDirection": "Notes are there when Didi needs them."
       },
-      "chatCostUsd": 0.12
+      "chatCostUsd": 0.12,
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "r2",
@@ -100,7 +104,9 @@
       ],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "closed": null,
+      "canClose": false
     },
     {
       "id": "summary",
@@ -213,7 +219,9 @@
       ],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "search",
@@ -246,7 +254,9 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "closed": null,
+      "canClose": true
     },
     {
       "id": "login",
@@ -279,7 +289,9 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "closed": null,
+      "canClose": false
     },
     {
       "id": "export",
@@ -292,7 +304,9 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "closed": null,
+      "canClose": true
     }
   ],
   "conversations": {

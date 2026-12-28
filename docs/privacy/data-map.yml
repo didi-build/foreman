@@ -29,7 +29,7 @@ other_items:
       its decision's scope, so no run is shown it (D-468).
     source: db/migrations/0001_factory_schema.sql
     verified: false
-  # The state store's nightly backup (D-621).
+  # The state store's nightly backup (D-629).
   - id: r2.database_backups
     whose: operator
     data: >-
@@ -121,11 +121,12 @@ other_items:
     data: >-
       What the operator writes in the app's main chat and threads, word for word, what the personas
       answer, each version of a thread's plan, the operator's tap that approves one, the operator's
-      answers to open requests, and for each model call its persona, model, tokens and cost. The app asks for no personal data. It holds whatever the operator writes.
+      answers to open requests, the operator's reason for closing a plan, and for each model call its persona, model, tokens and cost. The app asks for no personal data. It holds whatever the operator writes.
     purpose: Planning work with the operator and answering questions about it.
     storage: >-
       Supabase Postgres, ca-central-1, tables factory.chats, factory.chat_messages,
-      factory.chat_plans, factory.chat_calls, factory.chat_builds and factory.app_answers. What the
+      factory.chat_plans, factory.chat_calls, factory.chat_builds, factory.app_answers and
+      factory.app_closures. What the
       operator says in a thread also goes with its plan when it is built, as the answers of any
       planned idea do. An answer to a request also becomes a decision, as one from Windmill does. The
       app's service logs no message.

@@ -1,6 +1,6 @@
 # Database backup and restore runbook
 
-**Purpose:** what the nightly backup of the state store does, how to set it up once, and how to restore from it (D-621, [ADR 0103](../decisions/0103-managed-postgres-provider.md)).
+**Purpose:** what the nightly backup of the state store does, how to set it up once, and how to restore from it (D-629, [ADR 0103](../decisions/0103-managed-postgres-provider.md)).
 
 ## What runs
 

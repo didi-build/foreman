@@ -44,7 +44,7 @@ Supabase serves a REST API (PostgREST) over the database, and by default it expo
 
 ### Backups until the paid plan
 
-Changed by D-621 on 2026-12-28, before any backup was built. The first plan was a Windmill job with its key in Windmill's secret store (D-166), and later DigitalOcean Spaces (D-337, D-363).
+Changed by D-629 on 2026-12-28, before any backup was built. The first plan was a Windmill job with its key in Windmill's secret store (D-166), and later DigitalOcean Spaces (D-337, D-363).
 
 - **Where it runs.** A scheduled GitHub Actions workflow in the environment `database`, which already holds the connection string for the migrations. Windmill is about to move to its own server, and a backup must not depend on what it protects against losing.
 - **What it does.** `pg_dump` of Foreman's two schemas, a restore of that dump into an empty PostgreSQL in the same job, encryption, then the upload. So every backup kept has been restored once.

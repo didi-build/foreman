@@ -15,7 +15,7 @@ on:
       # The migrations job's script and its redaction, which test/db/db-migrate-script.test.ts runs.
       - ".github/scripts/db-migrate.sh"
       - ".github/scripts/redact.sh"
-      # The nightly backup's scripts and files, which test/db/db-backup.test.ts runs (D-621).
+      # The nightly backup's scripts and files, which test/db/db-backup.test.ts runs (D-629).
       - ".github/scripts/db-backup.sh"
       - ".github/scripts/db-restore.sh"
       - ".github/scripts/install-age.sh"

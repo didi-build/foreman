@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Upload one encrypted backup to S3-compatible storage, such as Cloudflare R2 (D-621). It runs
+# Upload one encrypted backup to S3-compatible storage, such as Cloudflare R2 (D-629). It runs
 # apart from db-backup.sh, so nothing holds both the database's and the storage's credential.
 #
 # Settings, all from the environment:

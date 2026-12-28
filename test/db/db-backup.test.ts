@@ -1,4 +1,4 @@
-// Seam: database integration (docs/test-plan.md, D-621). The nightly backup's script and the restore
+// Seam: database integration (docs/test-plan.md, D-629). The nightly backup's script and the restore
 // script, run with bash, the real PostgreSQL programs and the real age on a database that holds
 // Foreman's migrations, with a key pair made here. It ends as a real restore does: decrypt the
 // file with the private key, restore it into an empty database and compare every table.
@@ -42,7 +42,7 @@ const serverPrograms = () =>
 if (dbRequired && !adminUrl)
   throw new Error("FOREMAN_REQUIRE_DB=1 needs TEST_DATABASE_URL.");
 
-describe.skipIf(!adminUrl)("the nightly backup and its restore (D-621)", () => {
+describe.skipIf(!adminUrl)("the nightly backup and its restore (D-629)", () => {
   let root: string;
   let source: string;
   let env: Record<string, string>;

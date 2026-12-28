@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Back up one Postgres database into one encrypted file, and prove first that it restores (D-621,
+# Back up one Postgres database into one encrypted file, and prove first that it restores (D-629,
 # docs/runbooks/database-backup.md). Foreman's nightly job (.github/workflows/db-backup.yml) runs
 # it in the official postgres image. It is not tied to GitHub or to Foreman's schema: another
 # database, such as a self-hosted Windmill's, uses it with its own settings.
