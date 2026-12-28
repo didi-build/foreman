@@ -67,7 +67,7 @@ const ROLE_NAMES: Readonly<Record<AgentRole, string>> = {
   designer: "Designer",
   qa: "QA",
   triage: "Triage",
-  council: "Council",
+  council: "team",
 };
 
 const isAgentRole = (bot: string): bot is AgentRole => Object.hasOwn(ROLE_NAMES, bot);

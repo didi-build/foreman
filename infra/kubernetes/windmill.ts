@@ -1,13 +1,13 @@
-// Foreman's own Windmill (ADR 0136, D-638 to D-641): the free edition, on its own node pool and in
+// Foreman's own Windmill (ADR 0136, D-638 to D-642): the free edition, on its own node pool and in
 // its own namespace, as data. `render.ts` prints these objects with the platform's.
 //
 // One pod holds all of it: Postgres, Windmill's server and its workers. They talk to the database
 // over a Unix socket in a folder only that pod has, and Postgres listens on no network address, so
-// the database needs no password and nothing outside the pod can reach it (D-640). Kubernetes
+// the database needs no password and nothing outside the pod can reach it (D-641). Kubernetes
 // starts the containers in order: Postgres first, then Windmill once Postgres answers, and it
 // stops Postgres last.
 //
-// Everything worth keeping is on one disk, the `windmill-database` claim (D-641). Its class keeps
+// Everything worth keeping is on one disk, the `windmill-database` claim (D-642). Its class keeps
 // the disk when the claim is deleted, and Kubernetes attaches the same disk again when the server
 // or the pod is replaced. One pod at a time may use it, so an update stops the old pod first and
 // Windmill is away for about a minute.
@@ -38,7 +38,7 @@ const MANAGED_BY_INFRA = "foreman-infra";
 
 export const WINDMILL_NAMESPACE = "foreman-windmill";
 
-/** Windmill's own node pool (D-639). The DigitalOcean module sets the same label and taint. */
+/** Windmill's own node pool (D-640). The DigitalOcean module sets the same label and taint. */
 export const WINDMILL_POOL = { key: AGENTS_POOL.key, value: "windmill" } as const;
 
 export const WINDMILL = {

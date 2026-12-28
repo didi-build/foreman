@@ -344,7 +344,7 @@ describe("one cap on Council returns (flow: fake adapters, D-414, O-143)", () =>
     const after = await f.store.getNode(node.id);
     expect(after?.state).toBe("escalated_to_didi");
     expect(after?.blockedReason).toBe(
-      "Waiting on Didi: the Council could not resolve it, or it needs Didi",
+      "Waiting on Didi: the team could not resolve it, or it needs Didi",
     );
     const gates = await f.store.listGateRequests(
       node.projectId,
@@ -357,7 +357,7 @@ describe("one cap on Council returns (flow: fake adapters, D-414, O-143)", () =>
       status: "open",
       payload: {
         question:
-          "The Council has returned this item twice with no step forward in between.",
+          "The team has returned this item twice with no step forward in between.",
         returnState: "in_development",
       },
     });

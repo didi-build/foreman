@@ -143,7 +143,7 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     });
   });
 
-  it("labels and taints the Windmill pool exactly as Windmill's pod expects (D-639)", () => {
+  it("labels and taints the Windmill pool exactly as Windmill's pod expects (D-640)", () => {
     const windmill = only(
       doCode,
       /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,

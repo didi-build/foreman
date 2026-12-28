@@ -512,6 +512,46 @@ describe.skipIf(!adminUrl)(
       ]);
     });
 
+    it("reads the days of DeepInfra's bill, the newest reading of each (D-623)", async () => {
+      const used = (usd: number) => ({
+        model: "maker/one",
+        usd,
+        requests: 3,
+        inputTokens: 10,
+        cachedTokens: 5,
+        outputTokens: 2,
+      });
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      const bill = { provider: "deepinfra", readAt: AT };
+      const days = [
+        // Before the days the app shows.
+        { ...bill, day: "2026-11-01", models: [used(9)] },
+        { ...bill, day: "2026-12-18", models: [] },
+        { ...bill, day: "2026-12-19", models: [used(0.25)] },
+      ];
+      try {
+        const runnerStore = createPostgresStore(runner);
+        for (const day of days) await runnerStore.saveModelBillDay(day);
+        const again = { ...bill, day: "2026-12-19", models: [used(0.75)] };
+        await runnerStore.saveModelBillDay(again);
+        expect(await runnerStore.listModelBillDays("deepinfra", "2026-12-18")).toEqual([
+          days[1],
+          again,
+        ]);
+      } finally {
+        await runner.end();
+      }
+      const { insights } = await store.readRecords(AT);
+      expect(insights.usage.deepInfraDays).toEqual([
+        { day: "2026-12-18", models: [] },
+        { day: "2026-12-19", models: [used(0.75)] },
+      ]);
+    });
+
     it("reads the latest runs, moves, deliveries and scans for the log", async () => {
       const { latest } = (await store.readRecords(AT)).insights;
       expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
@@ -752,6 +792,7 @@ describe.skipIf(!adminUrl)(
       ["read why an item moved", "select reason from factory.transitions"],
       ["read the model test's cases", "select case_id from factory.model_eval_results"],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
+      ["change a bill", "update factory.model_bill_days set models = '[]'"],
       [
         "add a daily report",
         "insert into factory.daily_checks (id) values (gen_random_uuid())",

@@ -73,7 +73,7 @@ resource "digitalocean_kubernetes_node_pool" "agents" {
   }
 }
 
-# The Windmill pool: Foreman's own Windmill and its database only (ADR 0136, D-639). Tainted the same
+# The Windmill pool: Foreman's own Windmill and its database only (ADR 0136, D-640). Tainted the same
 # way. Windmill's data is on a disk of its own, not on this server, so the server can be replaced.
 resource "digitalocean_kubernetes_node_pool" "windmill" {
   cluster_id = digitalocean_kubernetes_cluster.this.id

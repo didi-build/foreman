@@ -14,9 +14,7 @@ import { appTeam, type AppTeam, type AppTeamRecords } from "./app-team.ts";
 import { appUsage, type AppUsage, type AppUsageRecords } from "./app-usage.ts";
 import type { PersonaId } from "./personas.ts";
 import type { DailyReportRecord, Run } from "./store.ts";
-
-/** The days in the app are Didi's days, as in the daily check. */
-export const TIME_ZONE = "America/Toronto";
+import { addDays, torontoDay } from "./toronto-day.ts";
 
 /** The days of costs the app shows, today included. */
 export const COST_DAYS = 7;
@@ -119,22 +117,8 @@ export interface AppInsights {
   log: AppLogEvent[];
 }
 
-/** The Toronto day of a moment, as YYYY-MM-DD, which is how Canadian English writes a date. */
-export function torontoDay(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
-}
-
 /** The first of the days of costs that end on `today`. */
-export function firstCostDay(today: string): string {
-  const first = new Date(`${today}T00:00:00Z`);
-  first.setUTCDate(first.getUTCDate() - (COST_DAYS - 1));
-  return first.toISOString().slice(0, 10);
-}
+export const firstCostDay = (today: string): string => addDays(today, 1 - COST_DAYS);
 
 function costsOf(rows: AppCostRow[], today: string): AppCost[] {
   const first = firstCostDay(today);

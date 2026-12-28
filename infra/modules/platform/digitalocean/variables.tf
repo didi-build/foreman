@@ -33,7 +33,7 @@ variable "agents_node_count" {
 }
 
 variable "windmill_node_count" {
-  description = "Nodes in the Windmill pool (D-639: one)."
+  description = "Nodes in the Windmill pool (D-640: one)."
   type        = number
   default     = 1
 }

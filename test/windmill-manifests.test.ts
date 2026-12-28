@@ -1,4 +1,4 @@
-// Seam: Foreman's own Windmill as Kubernetes objects (unit: ADR 0136, D-639 to D-641). Nothing here
+// Seam: Foreman's own Windmill as Kubernetes objects (unit: ADR 0136, D-640 to D-642). Nothing here
 // talks to a cluster. What these hold: the data outlives the pod, the server and the claim; the
 // database is reachable from its own pod only; and nothing reaches Windmill from outside yet.
 import { describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ const pod = deployment.spec.template.spec;
 const postgres = only(pod.initContainers);
 const containers = [...pod.initContainers, ...pod.containers];
 
-describe("Windmill's data (unit: D-641)", () => {
+describe("Windmill's data (unit: D-642)", () => {
   it("is on a disk of its own, whose class keeps it when the claim is deleted", () => {
     const claim = only(ofKind("PersistentVolumeClaim"));
     expect(claim.metadata.name).toBe("windmill-database");
@@ -73,7 +73,7 @@ describe("Windmill's data (unit: D-641)", () => {
   });
 });
 
-describe("Windmill's database (unit: D-640)", () => {
+describe("Windmill's database (unit: D-641)", () => {
   it("listens on no network address, only on a socket in a folder of this pod", () => {
     expect(postgres.args).toEqual(["-c", "listen_addresses="]);
     expect(postgres.ports).toBeUndefined();
@@ -107,7 +107,7 @@ describe("Windmill's database (unit: D-640)", () => {
   });
 });
 
-describe("Windmill's pod (unit: D-639, ADR 0106 section 4)", () => {
+describe("Windmill's pod (unit: D-640, ADR 0106 section 4)", () => {
   it("is one server and three workers, each running one job at a time", () => {
     const mode = (name: string) =>
       pod.containers.find((c) => c.name === name)?.env.find((e) => e.name === "MODE");

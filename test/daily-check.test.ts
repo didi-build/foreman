@@ -717,7 +717,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
         "Staging: no staging address recorded",
         "Questions waiting for Didi (1):",
         `- [blocking] escalation on "Pick the date library" (item ${escalated.id}), waiting 1 h 30 min (request ${gate.id}): "Which date library should we use?"`,
-        "Accepted by the Council (0):",
+        "Accepted by the team (0):",
         "Side notes waiting on their item (0):",
         "Held with no open release request (1):",
         `- "Remove the old page" (item ${held.id}), held 1 h 30 min. Didi's last note (rejected, 2026-10-31 08:00 UTC): "Not this week.". To ask for a fresh release request, start ${FLOW} with {"nodeId":"${held.id}"}`,
@@ -919,7 +919,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
       `- no longer found, not withdrawn yet: "Still submitted" (item ${stuck.id}), still in Submitted`,
     );
     expect(text).toContain(
-      `- no longer found, asked the Council: "Further along" (item ${asked.id}), in triage`,
+      `- no longer found, asked the team: "Further along" (item ${asked.id}), in triage`,
     );
   });
 
@@ -1104,8 +1104,8 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
     ]);
     let text = renderDailyCheck(check);
     expect(text).toContain("Stopped (1):");
-    expect(text).toContain("the Council cancelled it, on a plan the Council accepted.");
-    expect(text).toContain(`The Council's note: ${JSON.stringify(note)}.`);
+    expect(text).toContain("the team cancelled it, on a plan the team accepted.");
+    expect(text).toContain(`The team's note: ${JSON.stringify(note)}.`);
     expect(text).toContain(
       `"Fix the link" (item ${done.id}) Cancelled, its pull request #12 waits for its bot's close run, which starts once admitted`,
     );
@@ -1168,7 +1168,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
       kind: "escalation",
       owner: "didi",
       blocking: false,
-      payload: { question: "The Council gave no usable answer for this item." },
+      payload: { question: "The team gave no usable answer for this item." },
     });
     expect((await f.generate()).projects[0]?.questions.map((q) => q.nodeId)).toContain(
       idea.id,
@@ -1373,9 +1373,7 @@ describe("the daily check's generator (unit: memory store, M4.4)", () => {
     expect(check.projects[0]?.cancels).toEqual([]);
     expect(check.projects[0]?.questions).toMatchObject([
       {
-        question: expect.stringContaining(
-          "The Council recommends cancelling this work",
-        ),
+        question: expect.stringContaining("The team recommends cancelling this work"),
       },
     ]);
   });

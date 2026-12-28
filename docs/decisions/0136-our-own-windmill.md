@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-639 to D-641).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-642).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -21,14 +21,14 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
 
 ## Decision
 
-1. **A node pool of its own in the cluster we have (D-639).** One server of 2 processors and 4 GB, labelled and tainted `foreman/pool=windmill`, in Toronto. Deploys, checks, firewall and updates are the ones the cluster already has.
+1. **A node pool of its own in the cluster we have (D-640).** One server of 2 processors and 4 GB, labelled and tainted `foreman/pool=windmill`, in Toronto. Deploys, checks, firewall and updates are the ones the cluster already has.
    - Rejected: the platform's server. It has too little free memory, and a busy flow would slow the services down.
    - Rejected: a separate server outside the cluster. It would need its own updates, access and deploys.
-2. **One pod with Postgres, the server and three workers (D-640).** Postgres listens on a socket in a folder that only this pod has, and on no network address. So there is no database password. Kubernetes starts Postgres first and stops it last.
+2. **One pod with Postgres, the server and three workers (D-641).** Postgres listens on a socket in a folder that only this pod has, and on no network address. So there is no database password. Kubernetes starts Postgres first and stops it last.
    - Rejected: Postgres in its own pod. It would need a password and a network opening, and with one server it would not be any safer.
    - Rejected: Windmill's all-in-one mode. It runs one job at a time.
    - A flow's code could reach Windmill's database through the socket. That is so in every layout where workers read the database themselves. All flows come from this repository through a reviewed pull request.
-3. **The data on a retained disk (D-641).** The claim uses DigitalOcean's class that keeps the disk when its claim is deleted. The pod is replaced by stopping the old one first, since the disk takes one pod at a time. Windmill is away for about a minute then. The services already live with that: the reconcile pass picks up a start that failed.
+3. **The data on a retained disk (D-642).** The claim uses DigitalOcean's class that keeps the disk when its claim is deleted. The pod is replaced by stopping the old one first, since the disk takes one pod at a time. Windmill is away for about a minute then. The services already live with that: the reconcile pass picks up a start that failed.
 4. **No way in yet.** The namespace accepts no traffic. Its first login is replaced before it gets an address.
 
 ## Constraints
