@@ -761,14 +761,17 @@ function ops(db: Queryable): StoreOps {
 
     async insertDailyReport(report) {
       await exec(
-        `insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi, spent_usd,
-           scans, scans_failed, scan_findings, scan_new_ideas)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `insert into factory.daily_checks (id, made_at, moved_forward, waiting_for_didi,
+           blocking_for_didi, longest_wait_minutes, spent_usd, scans, scans_failed, scan_findings,
+           scan_new_ideas)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           report.id,
           report.madeAt,
           report.movedForward,
           report.waitingForDidi,
+          report.blockingForDidi,
+          report.longestWaitMinutes,
           report.spentUsd,
           report.scans,
           report.scansFailed,

@@ -7,6 +7,7 @@
 // - Every open request of Didi's shows. One that belongs to no loaded piece of work (the question
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
+import { personaOfBot } from "./app-personas.ts";
 import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
 import {
   appConversation,
@@ -18,7 +19,6 @@ import {
 } from "./app-chats.ts";
 import {
   appInsights,
-  personaOfBot,
   torontoDay,
   type AppInsightRecords,
   type AppInsights,

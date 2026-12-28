@@ -22,6 +22,15 @@ import {
   type AppRunRow,
   type AppScanRow,
 } from "../../core/app-insights.ts";
+import {
+  MODEL_TEST_DAYS,
+  PASSED_TO,
+  SENT_BACK_TO,
+  firstTeamDay,
+  type AppModelTest,
+  type AppReviewRow,
+  type AppTeamRunRow,
+} from "../../core/app-team.ts";
 import { firstUsageDay, type AppModelUse } from "../../core/app-usage.ts";
 import {
   APP_SETTING_KEYS,
@@ -127,7 +136,9 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
     ),
     reports: await rows<AppReportRow>(
       `select made_at as "madeAt", moved_forward as "movedForward",
-              waiting_for_didi as "waitingForDidi", spent_usd::float8 as "spentUsd", scans,
+              waiting_for_didi as "waitingForDidi",
+              blocking_for_didi as "blockingForDidi",
+              longest_wait_minutes as "longestWaitMinutes", spent_usd::float8 as "spentUsd", scans,
               scans_failed as "scansFailed", scan_findings as "scanFindings",
               scan_new_ideas as "scanNewIdeas"
        from factory.daily_checks order by made_at desc limit $1`,
@@ -158,6 +169,38 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
          ) used
          group by 1, 2 having sum(usd) > 0 or sum(requests) > 0 order by 1, 2`,
         [TIME_ZONE, firstUsageDay(torontoDay(now))],
+      ),
+    },
+    team: {
+      reviews: await rows<AppReviewRow>(
+        `select to_char(at at time zone $1, 'YYYY-MM-DD') as day,
+                (count(*) filter (where to_state = $3))::int as passed,
+                (count(*) filter (where to_state <> $3))::int as "sentBack"
+         from factory.transitions
+         where from_state = 'in_qa_review' and mode = 'applied'
+           and (to_state = $3 or to_state = any($4))
+           and at >= ($2::date)::timestamp at time zone $1
+         group by 1 order by 1`,
+        [TIME_ZONE, firstTeamDay(torontoDay(now)), PASSED_TO, SENT_BACK_TO],
+      ),
+      runs: await rows<AppTeamRunRow>(
+        `select bot, model, (count(*) filter (where outcome = 'success'))::int as finished,
+                count(*)::int as ended, coalesce(sum(cost_usd), 0)::float8 as usd
+         from factory.runs
+         where ended_at is not null and outcome <> 'cancelled'
+           and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
+         group by 1, 2 order by 1, 2`,
+        [TIME_ZONE, firstTeamDay(torontoDay(now))],
+      ),
+      modelTest: await rows<AppModelTest>(
+        `select model, (count(*) filter (where outcome = 'correct'))::int as correct,
+                count(*)::int as total, sum(cost_usd)::float8 as usd
+         from factory.model_eval_results
+         where case_set = 'open' and not baseline and outcome <> 'skipped'
+           and recorded_at > $1::timestamptz - make_interval(days => $2)
+         group by model
+         order by (count(*) filter (where outcome = 'correct'))::numeric / count(*) desc, usd, model`,
+        [now, MODEL_TEST_DAYS],
       ),
     },
     latest: {
