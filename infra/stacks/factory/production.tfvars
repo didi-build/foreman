@@ -17,6 +17,6 @@ publish_receiver_dns = true
 # paths on the receiver's tunnel. Turned on with the DNS gate (D-367).
 expose_planning_route = true
 
-# Foreman's own Windmill at windmill.didi.build (ADR 0136, D-645). Didi approved the address on
+# Foreman's own Windmill on its public address (ADR 0136, D-645). Didi approved the address on
 # 2026-12-28, and the job `windmill-setup` had replaced its first login before this was turned on.
 publish_windmill = true
