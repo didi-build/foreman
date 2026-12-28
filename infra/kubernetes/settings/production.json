@@ -5,7 +5,7 @@
       "receiver": "ghcr.io/didi-build/foreman-github-receiver@sha256:1c426dd4cac13949d5cb4394c717527b920c24a1fa29c8e7a3c66086c58cfd99",
       "egressProxy": "ghcr.io/didi-build/foreman-egress-proxy@sha256:29b96ec14d439ce346b0f0b6020b04b7f1f4a1dd8acc82f85abcde22a7d2af5c",
       "runWatcher": "ghcr.io/didi-build/foreman-run-watcher@sha256:6a5992802a25118ddeefc837145201a06303671efe0e98b33c6d8f3ac34ab06a",
-      "appServer": "ghcr.io/didi-build/foreman-app-server@sha256:16ffa2c92383014c6e82b5d499935ac9511b4ade0cf65f75eb51d84d63c5bd3f"
+      "appServer": "ghcr.io/didi-build/foreman-app-server@sha256:b7df91ad7f518948bc2b76cd5ccb9f53eb5f5f6ef705290fc1d9013638250f05"
     },
     "serviceUser": 1000,
     "resources": {
