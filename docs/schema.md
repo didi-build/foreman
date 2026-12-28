@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, the counts and cost in `model_eval_results` (migration 0056), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -417,17 +417,19 @@ Roles: `factory_app` inserts and reads. The runner reads an answer whose request
 
 One row per daily check, for the app's daily report (ADR 0126, slice 3b). Counts and one amount, and none of the check's words. Append-only.
 
-| Column           | Type        | Notes                                                                 |
-| ---------------- | ----------- | --------------------------------------------------------------------- |
-| id               | uuid pk     |                                                                       |
-| made_at          | timestamptz | The app shows the newest of each Toronto day                          |
-| moved_forward    | integer     | Ideas and items that took a step towards done in the check's 24 hours |
-| waiting_for_didi | integer     | Open requests Didi owns                                               |
-| spent_usd        | numeric     | The recorded cost of the runs that ended in the 24 hours              |
-| scans            | integer     | Projects whose last scan ran in the 24 hours                          |
-| scans_failed     | integer     | Of those, how many failed                                             |
-| scan_findings    | integer     | What those scans found                                                |
-| scan_new_ideas   | integer     | The ideas they filed                                                  |
+| Column               | Type         | Notes                                                                         |
+| -------------------- | ------------ | ----------------------------------------------------------------------------- |
+| id                   | uuid pk      |                                                                               |
+| made_at              | timestamptz  | The app shows the newest of each Toronto day                                  |
+| moved_forward        | integer      | Ideas and items that took a step towards done in the check's 24 hours         |
+| waiting_for_didi     | integer      | Open requests Didi owns                                                       |
+| blocking_for_didi    | integer null | How many of those hold work up. Null before migration 0057                    |
+| longest_wait_minutes | integer null | How long the oldest has waited, 0 when none waits. Null before migration 0057 |
+| spent_usd            | numeric      | The recorded cost of the runs that ended in the 24 hours                      |
+| scans                | integer      | Projects whose last scan ran in the 24 hours                                  |
+| scans_failed         | integer      | Of those, how many failed                                                     |
+| scan_findings        | integer      | What those scans found                                                        |
+| scan_new_ideas       | integer      | The ideas they filed                                                          |
 
 Roles: the runner inserts and reads. `factory_app` reads.
 

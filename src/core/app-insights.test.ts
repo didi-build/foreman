@@ -23,15 +23,22 @@ const NONE: AppInsightRecords["latest"] = {
   scans: [],
 };
 const NO_USE: AppInsightRecords["usage"] = { models: [] };
+const NO_TEAM: AppInsightRecords["team"] = { reviews: [], runs: [], modelTest: [] };
 function show(over: Partial<Omit<AppInsightRecords, "latest">>) {
   return appInsights(
-    { costs: [], reports: [], usage: NO_USE, latest: NONE, ...over },
+    { costs: [], reports: [], usage: NO_USE, team: NO_TEAM, latest: NONE, ...over },
     NOW,
   );
 }
 const logOf = (latest: Partial<AppInsightRecords["latest"]>) =>
   appInsights(
-    { costs: [], reports: [], usage: NO_USE, latest: { ...NONE, ...latest } },
+    {
+      costs: [],
+      reports: [],
+      usage: NO_USE,
+      team: NO_TEAM,
+      latest: { ...NONE, ...latest },
+    },
     NOW,
   ).log;
 
@@ -101,6 +108,8 @@ describe("daily reports", () => {
     madeAt: at(madeAt),
     movedForward: 1,
     waitingForDidi: 0,
+    blockingForDidi: 0,
+    longestWaitMinutes: 0,
     spentUsd: 0.5,
     scans: 1,
     scansFailed: 0,

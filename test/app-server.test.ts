@@ -41,6 +41,7 @@ const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
   usage: { models: [] },
+  team: { reviews: [], runs: [], modelTest: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
 let logs: string[];
@@ -628,6 +629,8 @@ describe("the workspace", () => {
             madeAt: new Date("2026-12-22T11:00:00Z"),
             movedForward: 2,
             waitingForDidi: 1,
+            blockingForDidi: 1,
+            longestWaitMinutes: 2940,
             spentUsd: 0.42,
             scans: 2,
             scansFailed: 0,
@@ -638,6 +641,8 @@ describe("the workspace", () => {
             madeAt: new Date("2026-12-21T11:00:00Z"),
             movedForward: 0,
             waitingForDidi: 1,
+            blockingForDidi: null,
+            longestWaitMinutes: null,
             spentUsd: 0,
             scans: 0,
             scansFailed: 0,
@@ -657,6 +662,23 @@ describe("the workspace", () => {
               outputTokens: 40,
             },
           ],
+        },
+        team: {
+          reviews: [
+            { day: "2026-12-15", passed: 1, sentBack: 2 },
+            { day: "2026-12-21", passed: 3, sentBack: 1 },
+          ],
+          runs: [
+            {
+              bot: "developer",
+              model: "maker/model-1",
+              finished: 5,
+              ended: 8,
+              usd: 0.6,
+            },
+            { bot: "qa", model: "maker/model-2", finished: 7, ended: 7, usd: 0.3 },
+          ],
+          modelTest: [{ model: "maker/model-2", correct: 11, total: 12, usd: 0.02 }],
         },
         latest: {
           runs: [
