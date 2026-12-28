@@ -1716,9 +1716,11 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     expect([...read].sort()).toEqual([
       "REPORT",
       "RUNNER_TEMP",
+      "SCHEDULES",
       "SETTINGS_FILE",
       "WINDMILL_DEPLOY_TOKEN",
       "WINDMILL_FORM_USERNAME",
+      "WINDMILL_HOST",
     ]);
   });
 

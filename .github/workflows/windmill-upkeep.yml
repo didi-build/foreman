@@ -20,6 +20,10 @@ name: Windmill upkeep
 # WINDMILL_ADMIN_PASSWORD, before Windmill gets its address, and makes the workspace. Only a run
 # Didi started may do that.
 #
+# Started by hand with `copy_from_cloud`, the job `copy` runs instead (windmill-copy.sh, D-648): it
+# copies the values the flows read from Windmill Cloud, so nobody copies keys by hand. Only a run
+# Didi started may do that. It goes away with Windmill Cloud.
+#
 # When a run fails, GitHub emails whoever last changed the schedule.
 
 on:
@@ -29,6 +33,10 @@ on:
     inputs:
       set_login:
         description: "Set Windmill's login, address and workspace, instead of the nightly upkeep"
+        type: boolean
+        default: false
+      copy_from_cloud:
+        description: "Copy the flows' values from Windmill Cloud, instead of the nightly upkeep"
         type: boolean
         default: false
 
@@ -44,7 +52,7 @@ env:
 jobs:
   upkeep:
     name: windmill-upkeep
-    if: github.ref == 'refs/heads/main' && !inputs.set_login
+    if: github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: platform
@@ -150,6 +158,49 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/windmill-setup.sh
+      - name: Remove the credential
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig"
+
+  copy:
+    name: windmill-copy
+    if: github.ref == 'refs/heads/main' && inputs.copy_from_cloud && github.actor == 'DiademShoukralla'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: platform
+    permissions:
+      contents: read
+    env:
+      CREDENTIAL_SECONDS: "900"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/
+            /flows/windmill.yaml
+          sparse-checkout-cone-mode: false
+      - name: Install kubectl and doctl at pinned versions
+        run: |
+          set -euo pipefail
+          .github/scripts/install-cluster-tools.sh
+      - name: Fetch a short-lived cluster credential
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/scripts/cluster-credential.sh
+      - name: Copy the values
+        env:
+          WINDMILL_ADMIN_PASSWORD: ${{ secrets.WINDMILL_ADMIN_PASSWORD }}
+          WINDMILL_CLOUD_READ_TOKEN: ${{ secrets.WINDMILL_CLOUD_READ_TOKEN }}
+          WINDMILL_CLOUD_HOST: app.windmill.dev
+          WINDMILL_WORKSPACE: foreman
+        run: |
+          set -euo pipefail
+          .github/scripts/windmill-copy.sh
       - name: Remove the credential
         if: always()
         run: |
