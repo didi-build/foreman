@@ -194,6 +194,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
   const rows: ReadRows = async <T>(sql: string, values: unknown[] = []) =>
     (await client.query(sql, values)).rows as T[];
 
+  const chats = await readChats(client);
   const projects = await rows<AppProject>(
     `select id, name, slug, deploy_target as "deployTarget", object_storage as "objectStorage"
      from factory.projects order by name, id`,
@@ -207,6 +208,9 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
        -- What became of each thread shown, even when its idea is old or was cancelled.
        select n.id from factory.nodes n join factory.chat_builds b on b.chat_id = n.id::text
        where b.chat_id in (select id from factory.chats order by created_at desc, id limit $3)
+       union
+       -- What a plan waits for, however old it is or how it ended (ADR 0133).
+       select id from factory.nodes where id::text = any($4)
      ), related as (
        select id from ideas
        union
@@ -223,7 +227,12 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
      select id, project_id as "projectId", type, track, state, title, created_at as "createdAt"
      from factory.nodes where id in (select id from wanted)
      order by created_at desc, id limit $2`,
-    [MAX_IDEAS, MAX_ITEMS, MAX_THREADS + 1],
+    [
+      MAX_IDEAS,
+      MAX_ITEMS,
+      MAX_THREADS + 1,
+      chats.flatMap(({ plan }) => plan.draft?.waitsOn ?? []),
+    ],
   );
   const ids = nodes.map(({ id }) => id);
   const edges = await rows<AppEdge>(
@@ -275,7 +284,7 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     runs,
     settings: Object.fromEntries(settings.map(({ key, value }) => [key, value])),
     insights: await readInsights(rows, now),
-    chats: await readChats(client),
+    chats,
   };
 }
 

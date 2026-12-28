@@ -44,11 +44,18 @@
       ],
       "plan": {
         "version": 2,
-        "hash": "d773172f17f8c448941853e7e1ccabc0182d459072c8333bac58023527e8625b",
+        "hash": "ca48f4d27471d094799dc6d6903a6d93842ae191687c9a1fe8028e1a60e5e805",
         "plan": "Keep a copy of the notes on the phone.",
         "productDirection": "Notes are there when Didi needs them."
       },
-      "chatCostUsd": 0.12
+      "chatCostUsd": 0.12,
+      "waitsOn": [
+        {
+          "workId": "search",
+          "title": "Search in the notes",
+          "ended": false
+        }
+      ]
     },
     {
       "id": "r2",
@@ -83,7 +90,8 @@
       ],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "waitsOn": []
     },
     {
       "id": "summary",
@@ -163,7 +171,8 @@
       ],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "waitsOn": []
     },
     {
       "id": "search",
@@ -196,7 +205,8 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "waitsOn": []
     },
     {
       "id": "login",
@@ -229,7 +239,8 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "waitsOn": []
     },
     {
       "id": "export",
@@ -242,7 +253,8 @@
       "needs": [],
       "settled": [],
       "plan": null,
-      "chatCostUsd": null
+      "chatCostUsd": null,
+      "waitsOn": []
     }
   ],
   "conversations": {

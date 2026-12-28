@@ -76,6 +76,8 @@ export interface ChatStore {
     tap: { planVersion: number; hash: string },
     at: Date,
   ): Promise<BuildTap>;
+  /** Keeps Didi's "Start it anyway". `unknown` when Didi has not tapped "Build it" there. */
+  addEarlyStart(chatId: string, at: Date): Promise<"added" | "repeated" | "unknown">;
   readRoutingSettings(): Promise<RoutingSettingValues>;
   /** What a thread reads of its project (D-602). */
   readProjectRecords(projectId: string): Promise<ProjectRecords>;
@@ -127,9 +129,12 @@ export async function readChats(
     chatId: string;
     planVersion: number;
     hash: string;
+    startedAnyway: boolean;
   }>(
-    `select chat_id as "chatId", plan_version as "planVersion", hash
-     from factory.chat_builds where chat_id = any($1)`,
+    `select b.chat_id as "chatId", b.plan_version as "planVersion", b.hash,
+            s.chat_id is not null as "startedAnyway"
+     from factory.chat_builds b left join factory.chat_early_starts s on s.chat_id = b.chat_id
+     where b.chat_id = any($1)`,
     [ids],
   );
   const buildOf = new Map(builds.map(({ chatId, ...build }) => [chatId, build]));
@@ -273,6 +278,21 @@ export function createChatStore(pool: pg.Pool): ChatStore {
           [chatId, planVersion, hash, at],
         );
         return "added";
+      }),
+
+    addEarlyStart: (chatId, at) =>
+      inTransaction(chatId, async (client) => {
+        const build = await client.query(
+          "select from factory.chat_builds where chat_id = $1",
+          [chatId],
+        );
+        if (build.rowCount === 0) return "unknown";
+        const { rowCount } = await client.query(
+          `insert into factory.chat_early_starts (chat_id, at) values ($1, $2)
+           on conflict (chat_id) do nothing`,
+          [chatId, at],
+        );
+        return rowCount === 1 ? "added" : "repeated";
       }),
 
     async readRoutingSettings() {

@@ -90,6 +90,7 @@ beforeAll(async () => {
         say: noChat,
         tryAgain: noChat,
         build: noChat,
+        startAnyway: noChat,
         startWaiting: noChat,
         changed: noChat,
       },

@@ -17,7 +17,12 @@ import {
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { asked, said } from "../../src/core/chat-testing.ts";
 import { createProjectSummaries } from "../../src/adapters/store-postgres/project-summaries.ts";
-import { chatPlanHash, MAIN_CHAT, NO_PLAN } from "../../src/core/chat.ts";
+import {
+  chatPlanHash,
+  MAIN_CHAT,
+  NO_PLAN,
+  type ChatPlan,
+} from "../../src/core/chat.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
 const DB = `foreman_chat_test_${process.pid}`;
@@ -190,7 +195,7 @@ describe.skipIf(!adminUrl)(
       };
       const READY = { settled: [], draft, ready: true };
       const tap = { planVersion: 1, hash: chatPlanHash(READY) };
-      const planned = (content = READY, version = 1) =>
+      const planned = (content: ChatPlan = READY, version = 1) =>
         store.addTurn(
           thread,
           { entries: [], plan: { version, content }, call: null },
@@ -206,7 +211,32 @@ describe.skipIf(!adminUrl)(
         const now = { ...tap, planVersion: 2 };
         expect(await store.addBuild(thread, now, AT)).toBe("added");
         expect(await store.addBuild(thread, now, AT)).toBe("repeated");
-        expect((await store.readChat(thread))?.build).toEqual(now);
+        expect((await store.readChat(thread))?.build).toEqual({
+          ...now,
+          startedAnyway: false,
+        });
+      });
+
+      it("keeps one early start, for a plan Didi approved (migration 0057, ADR 0133)", async () => {
+        await planned();
+        expect(await store.addEarlyStart(thread, AT)).toBe("unknown");
+        await store.addBuild(thread, tap, AT);
+        expect(await store.addEarlyStart(thread, AT)).toBe("added");
+        expect(await store.addEarlyStart(thread, AT)).toBe("repeated");
+        expect((await store.readChat(thread))?.build?.startedAnyway).toBe(true);
+      });
+
+      it("reads what a plan waits for even when that ended long ago", async () => {
+        const ended = randomUUID();
+        await owner.query(
+          `insert into factory.nodes (id, project_id, type, state, owner_role, title,
+             state_since, created_at, updated_at)
+           values ($1, $2, 'idea', 'rejected', 'runner', 'Before', $3, $3, $3)`,
+          [ended, PROJECT, AT],
+        );
+        await planned({ ...READY, draft: { ...READY.draft, waitsOn: [ended] } });
+        const { nodes } = await createAppStore(app).readRecords(AT);
+        expect(nodes.map(({ id }) => id)).toContain(ended);
       });
 
       it("leaves out a plan that a persona was still writing", async () => {
@@ -390,6 +420,7 @@ describe.skipIf(!adminUrl)(
       ["rename a thread", "update factory.chats set title = 'x'"],
       ["remove a message", "delete from factory.chat_messages"],
       ["take back a tap on Build it", "delete from factory.chat_builds"],
+      ["take back an early start", "delete from factory.chat_early_starts"],
       ["forget a cost", "delete from factory.chat_calls"],
     ])("may not %s", async (_what, sql) => {
       await expect(app.query(sql)).rejects.toThrow(/permission denied/);

@@ -24,6 +24,7 @@ import {
   type AppInsights,
 } from "./app-insights.ts";
 import type { PersonaId } from "./personas.ts";
+import { workOutcome, type WorkOutcome } from "./plan-waits.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
 import type { GateKind, Json, Node, Project } from "./store.ts";
 
@@ -130,6 +131,15 @@ export interface AppWork {
   } | null;
   /** What its thread cost so far. Null for work with no thread. */
   chatCostUsd: number | null;
+  /** The work its plan waits for (ADR 0133). Empty once it has started. */
+  waitsOn: AppWait[];
+}
+
+export interface AppWait {
+  workId: string;
+  title: string;
+  /** It is over and was not finished, so Didi has to say how to go on. */
+  ended: boolean;
 }
 
 export interface AppWorkspace extends AppInsights {
@@ -176,11 +186,10 @@ const PLANNING_STATES = new Set([
   "council_planning",
   "needs_didi",
 ]);
-const HIDDEN_IDEA_STATES = new Set(["rejected", "parked"]);
 const ESCALATED_STATES = new Set(["escalated_to_council", "escalated_to_didi"]);
 
 /** Work that was not planned in a thread. */
-const NO_THREAD = { settled: [], plan: null, chatCostUsd: null };
+const NO_THREAD = { settled: [], plan: null, chatCostUsd: null, waitsOn: [] };
 
 interface TaskOfTrack {
   text: string;
@@ -332,12 +341,31 @@ function rootFinder(nodes: Map<string, AppNode>, edges: AppEdge[]) {
   };
 }
 
-function stageOf(root: AppNode, items: AppNode[]): AppWork["stage"] {
+function stageOf(root: AppNode, outcome: WorkOutcome): AppWork["stage"] {
   if (root.type === "idea" && PLANNING_STATES.has(effectiveState(root)))
     return "planning";
-  return items.length > 0 && items.every(({ state }) => state === "done")
-    ? "done"
-    : "building";
+  return outcome === "done" ? "done" : "building";
+}
+
+/** What each thread that has not started waits for. Work that is done holds nothing up. */
+function waitsOf(
+  chat: ChatRecord,
+  outcomes: ReadonlyMap<string, WorkOutcome>,
+  titles: ReadonlyMap<string, string>,
+): AppWait[] {
+  if (chat.build?.startedAnyway) return [];
+  return (chat.plan.draft?.waitsOn ?? []).flatMap((workId) => {
+    const outcome = outcomes.get(workId) ?? "open";
+    return outcome === "done"
+      ? []
+      : [
+          {
+            workId,
+            title: titles.get(workId) ?? "An older plan",
+            ended: outcome === "ended",
+          },
+        ];
+  });
 }
 
 const numberOf = (value: Json | undefined): number | null =>
@@ -378,19 +406,17 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
   }
 
   const dated: { createdAt: Date; id: string; work: AppWork }[] = [];
+  const outcomes = new Map<string, WorkOutcome>();
   for (const [rootId, all] of members) {
     const root = nodes.get(rootId)!;
     const asked = requests.get(rootId) ?? [];
-    const items = all.filter(
-      ({ type, state }) => type === "work_item" && state !== "cancelled",
-    );
-    const over =
-      HIDDEN_IDEA_STATES.has(root.state) ||
-      // Every item was cancelled, so nothing is left of it.
-      (items.length === 0 && all.some(({ type }) => type === "work_item"));
-    if (over && asked.length === 0) continue;
+    const items = all.filter(({ type }) => type === "work_item");
+    const outcome = workOutcome(root, items);
+    outcomes.set(rootId, outcome);
+    if (outcome === "ended" && asked.length === 0) continue;
 
-    const steps = inBuildOrder(items, edges).flatMap((item) => {
+    const kept = items.filter(({ state }) => state !== "cancelled");
+    const steps = inBuildOrder(kept, edges).flatMap((item) => {
       const step = stepOf(item);
       if (step === null) leftOut.push({ nodeId: item.id, state: item.state });
       return step ?? [];
@@ -404,7 +430,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         id: rootId,
         projectId: root.projectId,
         title: root.title,
-        stage: stageOf(root, items),
+        stage: stageOf(root, outcome),
         working: runs.some(({ active }) => active),
         team: teamOf(runs),
         steps,
@@ -435,12 +461,21 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
     });
   }
 
-  for (const chat of records.chats.filter(isThread)) {
+  const threads = records.chats.filter(isThread);
+  const titles = new Map([
+    ...threads.map(({ id, title, plan }) => [id, plan.draft?.title ?? title] as const),
+    ...records.nodes.map(({ id, title }) => [id, title] as const),
+  ]);
+  for (const chat of threads) {
     const built = dated.find(({ id }) => id === chat.id);
     if (built !== undefined) built.work = withThread(built.work, chat);
     // An idea that is known and not shown was cancelled, and its thread goes with it.
     else if (!members.has(chat.id))
-      dated.push({ createdAt: chat.createdAt, id: chat.id, work: threadWork(chat) });
+      dated.push({
+        createdAt: chat.createdAt,
+        id: chat.id,
+        work: { ...threadWork(chat), waitsOn: waitsOf(chat, outcomes, titles) },
+      });
   }
 
   const docsHosts = settings.trusted_docs_hosts;

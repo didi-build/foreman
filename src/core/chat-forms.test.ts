@@ -134,6 +134,7 @@ describe("a persona's turn in a thread", () => {
       events: HEARD,
       plan: NO_PLAN,
       turn: { speaker: "product", last: false },
+      canWaitFor: new Set(["w1", "w2"]),
       ...over,
     });
   const developer = {
@@ -167,6 +168,20 @@ describe("a persona's turn in a thread", () => {
           },
         ],
       },
+    });
+  });
+
+  it("names the work a plan waits for, each once, and leaves none out", () => {
+    const planned = (waitsOn?: string[]) =>
+      read({ text: "Here.", plan: { ...DRAFT, waitsOn } });
+    expect(planned(["w1", "w2", "w1"])).toMatchObject({
+      result: { plan: { draft: { waitsOn: ["w1", "w2"] } } },
+    });
+    // So the hash of a plan that waits for nothing is what it was before.
+    expect(planned([])).toMatchObject({ result: { plan: { draft: DRAFT } } });
+    expect(JSON.stringify(planned([]))).not.toContain("waitsOn");
+    expect(planned(["w1", "w3"])).toEqual({
+      problem: expect.stringContaining("plan.waitsOn names an id") as string,
     });
   });
 

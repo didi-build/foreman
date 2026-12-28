@@ -56,6 +56,7 @@ export const APP_ROUTES = [
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
   "POST /api/app/works/build",
+  "POST /api/app/works/start-anyway",
   "POST /api/app/requests/answer",
   "POST /api/app/settings",
 ] as const;
@@ -108,7 +109,10 @@ export interface AppHandlerOptions {
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
-  chat: Pick<Chat, "say" | "tryAgain" | "build" | "startWaiting" | "changed">;
+  chat: Pick<
+    Chat,
+    "say" | "tryAgain" | "build" | "startAnyway" | "startWaiting" | "changed"
+  >;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
   /** The one Google account that may sign in. */
@@ -472,6 +476,15 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     else sendNothing(response);
   };
 
+  /** "Start it anyway": the build no longer waits for other work (ADR 0133). */
+  const startAnyway: Route = async (request, response) => {
+    const { workId } = await readFields(request);
+    if (typeof workId !== "string")
+      sendJson(response, 400, { error: "not a piece of work" });
+    else if (await chat.startAnyway(workId)) sendNothing(response);
+    else sendJson(response, 404, { error: "no such build" });
+  };
+
   /** Didi's answer to an open request (ADR 0131). The runner takes it from the store. */
   const answerRequest: Route = async (request, response) => {
     const answer = readAppAnswer(await readFields(request));
@@ -551,6 +564,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),
     "POST /api/app/works/build": signedIn(buildWork),
+    "POST /api/app/works/start-anyway": signedIn(startAnyway),
     "POST /api/app/requests/answer": signedIn(answerRequest),
     "POST /api/app/settings": signedIn(changeSetting),
   };

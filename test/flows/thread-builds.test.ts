@@ -12,6 +12,7 @@ import { chatEvents, didi, said } from "../../src/core/chat-testing.ts";
 import { chatPlanHash } from "../../src/core/chat.ts";
 import { latestSubmission, planApprovalTopic } from "../../src/core/plans.ts";
 import { repoMapBrief } from "../../src/core/repo-map.ts";
+import type { Node } from "../../src/core/store.ts";
 import { REPO } from "../reconcile-fixture.ts";
 import { REPO_MAP } from "../triage-fixture.ts";
 import { createFlowFixture, type FlowFixture } from "./flow-fixture.ts";
@@ -50,7 +51,7 @@ async function tapped(over: Partial<ChatRecord> = {}) {
     plan: PLAN,
     planVersion: 1,
     costUsd: 0,
-    build: { planVersion: 1, hash: chatPlanHash(PLAN) },
+    build: { planVersion: 1, hash: chatPlanHash(PLAN), startedAnyway: false },
     ...over,
   });
   return { f, id };
@@ -152,6 +153,75 @@ describe("a tap on Build it", () => {
     expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
   });
 
+  describe("on a plan that waits for other work (ADR 0133)", () => {
+    /** The tapped plan waits for an idea whose items are in `states`. */
+    async function waitsFor(states: string[], startedAnyway = false) {
+      const first = randomUUID();
+      const plan = { ...PLAN, draft: { ...PLAN.draft, waitsOn: [first] } };
+      const build = { planVersion: 1, hash: chatPlanHash(plan), startedAnyway };
+      const { f, id } = await tapped({ plan, build });
+      const put = async (over: Pick<Node, "id" | "type" | "state">) => {
+        const at = f.clock.now();
+        await f.store.insertNode({
+          projectId: f.projectId,
+          track: over.type === "idea" ? null : "code",
+          substate: null,
+          ownerRole: "runner",
+          title: "The work before",
+          body: {},
+          hold: false,
+          agentReady: true,
+          stale: false,
+          blockedReason: null,
+          stateSince: at,
+          linearIssueId: null,
+          linearStatusSynced: null,
+          version: 1,
+          createdAt: at,
+          updatedAt: at,
+          ...over,
+        });
+      };
+      await put({ id: first, type: "idea", state: "handed_off" });
+      for (const state of states) {
+        const item = randomUUID();
+        await put({ id: item, type: "work_item", state });
+        await f.store.insertEdge({
+          id: randomUUID(),
+          fromNode: first,
+          toNode: item,
+          type: "split_into",
+          createdAt: f.clock.now(),
+        });
+      }
+      return { f, id };
+    }
+
+    it.each([
+      ["is not split yet", []],
+      ["has an item to go", ["done", "in_development"]],
+      ["was cancelled", ["cancelled"]],
+    ])("keeps the tap while that work %s", async (_what, states) => {
+      const { f } = await waitsFor(states);
+      expect((await buildFlow(f.deps)).builds).toEqual([]);
+      expect((await reconcileFlow(f.deps)).threadBuilds).toEqual([]);
+    });
+
+    it("starts it once that work is done", async () => {
+      const { f, id } = await waitsFor(["done", "cancelled"]);
+      expect((await buildFlow(f.deps)).builds).toEqual([
+        { threadId: id, outcome: "accepted" },
+      ]);
+    });
+
+    it("starts it when Didi says so, whatever became of that work", async () => {
+      const { f, id } = await waitsFor(["cancelled"], true);
+      expect((await buildFlow(f.deps)).builds).toEqual([
+        { threadId: id, outcome: "accepted" },
+      ]);
+    });
+  });
+
   it("goes on after a run that was cut short once the idea was there", async () => {
     const { f, id } = await tapped();
     const { transaction } = f.store;
@@ -171,13 +241,15 @@ describe("a tap on Build it", () => {
   });
 
   it("is refused when the stored plan is not the one Didi saw, and stops no other", async () => {
-    const { f } = await tapped({ build: { planVersion: 1, hash: "0".repeat(64) } });
+    const { f } = await tapped({
+      build: { planVersion: 1, hash: "0".repeat(64), startedAnyway: false },
+    });
     const [first] = f.threads;
     const other = randomUUID();
     f.threads.push({
       ...first!,
       id: other,
-      build: { planVersion: 1, hash: chatPlanHash(PLAN) },
+      build: { planVersion: 1, hash: chatPlanHash(PLAN), startedAnyway: false },
     });
     expect((await buildFlow(f.deps)).builds).toEqual([
       {

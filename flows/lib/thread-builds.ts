@@ -3,6 +3,7 @@
 // code as an approval page. So every guard on the way into Plan accepted holds, and Triage starts as
 // after any approval. The build flow (../build-from-chat.ts) and the reconcile pass both call it.
 import { createPlanApprovals, newestPlanRequest } from "../../src/core/plans.ts";
+import { mustWait } from "../../src/core/plan-waits.ts";
 import { isProjectPaused } from "../../src/core/project-pause.ts";
 import { submitThread } from "../../src/core/thread-builds.ts";
 import { recordAnswer } from "./approval.ts";
@@ -47,6 +48,19 @@ async function build(
     : { outcome: "not_accepted", problem: "the move into Plan accepted was not made" };
 }
 
+/** The plans a Done freed, as part of a flow's result: left out when none started. */
+export interface FreedPlans {
+  threadBuilds?: ThreadBuildStep[];
+}
+
+/**
+ * After work that may have reached Done: starts the plans that waited for it (ADR 0133).
+ */
+export async function startFreedPlans(deps: FlowDeps): Promise<FreedPlans> {
+  const { builds } = await takeThreadBuilds(deps);
+  return builds.length > 0 ? { threadBuilds: builds } : {};
+}
+
 /** Takes every tap that waits. One that fails does not stop the others, and is taken again later. */
 export async function takeThreadBuilds(deps: FlowDeps): Promise<ThreadBuildsResult> {
   const held = await heldBy(deps.store);
@@ -56,6 +70,8 @@ export async function takeThreadBuilds(deps: FlowDeps): Promise<ThreadBuildsResu
     // The tap is kept, and lifting the pause starts this again.
     if (await isProjectPaused(deps.store, thread.projectId ?? "")) continue;
     try {
+      // The tap is kept until the work the plan names is done (ADR 0133).
+      if (await mustWait(deps.store, thread)) continue;
       builds.push({ threadId: thread.id, ...(await build(deps, thread)) });
     } catch {
       builds.push({ threadId: thread.id, outcome: "failed" });
