@@ -913,12 +913,12 @@ Leave `APP_SERVER_GOOGLE_ACCOUNT_ID` unset at first. Then sign in once: the serv
 | `APP_SERVER_GOOGLE_CLIENT_SECRET` | The client secret from part 1                                    |
 | `APP_SERVER_DATABASE_URL`         | Step 10's connection string, with `foreman_app` and its password |
 | `APP_SERVER_GOOGLE_ACCOUNT_ID`    | The number the first sign-in shows you (part 5)                  |
-| `CHAT_MODEL_KEY`                  | A new Anthropic API key for the chat only (part 6)               |
+| `CHAT_MODEL_KEY`                  | A DeepInfra API key for the chat only (part 6)                   |
 | `APP_SERVER_WINDMILL_TOKEN`       | A Windmill token that can start only the build flow (part 7)     |
 
 **Part 6. The chat's model key (ADR 0128)**
 
-1. In Anthropic's console, make a workspace for the chat with a monthly spend limit, then a new API key in it. Both keys Foreman had were refused on 2026-12-07 (D-531), so check that the account has credit.
+1. In DeepInfra's dashboard, make an API key named `foreman-chat` (D-609). It is a key of its own, so it can be replaced without touching the agents' key. The account's prepaid credit and its monthly spending limit (step 12) hold the chat's cost too.
 2. Store the key as `CHAT_MODEL_KEY` in the `platform` environment and run the Secrets job. It starts `chat-proxy`.
 3. Say hello in the app's main chat. It answers within a few seconds. Until the key is there, the app keeps what you write and says that the chat's model cannot be reached; `Try again` sends it once the key works.
 
