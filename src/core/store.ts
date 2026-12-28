@@ -391,6 +391,27 @@ export interface ScanRecord {
   recordedAt: Date;
 }
 
+/** What one model used, as its provider billed it. */
+export interface BilledModel {
+  model: string;
+  usd: number;
+  requests: number;
+  /** Everything read, `cachedTokens` included. */
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+}
+
+/** One day of a provider's bill (`factory.model_bill_days`, migration 0061). */
+export interface ModelBillDay {
+  provider: string;
+  /** The Toronto day, as YYYY-MM-DD. */
+  day: string;
+  /** Empty for a day without use. */
+  models: BilledModel[];
+  readAt: Date;
+}
+
 /** One saved daily check (`factory.daily_checks`, migration 0047). Append-only. */
 export interface DailyReportRecord {
   id: string;
@@ -703,6 +724,11 @@ export interface StoreOps {
 
   /** Records the numbers of one daily check (migration 0047). */
   insertDailyReport(report: DailyReportRecord): Promise<void>;
+
+  /** Stores one day of a provider's bill, in place of an earlier reading (migration 0061). */
+  saveModelBillDay(bill: ModelBillDay): Promise<void>;
+  /** A provider's stored days from `since` on, oldest first. */
+  listModelBillDays(provider: string, since: string): Promise<ModelBillDay[]>;
 
   /** Records a weekly model test Job as started, with no end (migration 0027). */
   insertModelEvalJob(job: ModelEvalJob): Promise<void>;

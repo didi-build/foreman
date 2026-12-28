@@ -44,6 +44,7 @@ import {
   SERVED_TIERS_MESSAGE,
   servedTierOf,
 } from "./served-tiers.ts";
+import { emptyUse, parseServedUseLog } from "./served-use.ts";
 import { parseStateApiUpstream } from "./state-api.ts";
 
 // Integration: the proxy over real sockets on localhost. No real DNS and no real network: the
@@ -1160,10 +1161,15 @@ describe("egress proxy served tier (integration: localhost fakes, D-423)", () =>
     await vi.waitFor(() => expect(tallies(logs)).toHaveLength(6));
     const tally = parseServedTiersLog(logs.join("\n"), RUN_ID);
     expect(tally).toEqual({ ...emptyTally(), flex: 4, standard: 1, unknown: 1 });
+    // Beside it, the run's use: these answers name none (D-622).
+    expect(parseServedUseLog(logs.join("\n"), RUN_ID)).toEqual({
+      ...emptyUse(),
+      requests: 6,
+    });
     expect(servedTierOf(tally ?? emptyTally())).toBe("mixed");
     expect(
       servedTierOf(
-        parseServedTiersLog(logs.slice(0, -1).join("\n"), RUN_ID) ?? emptyTally(),
+        parseServedTiersLog(logs.slice(0, -2).join("\n"), RUN_ID) ?? emptyTally(),
       ),
     ).toBe("flex");
   });

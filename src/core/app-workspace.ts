@@ -20,10 +20,10 @@ import {
 } from "./app-chats.ts";
 import {
   appInsights,
-  torontoDay,
   type AppInsightRecords,
   type AppInsights,
 } from "./app-insights.ts";
+import { torontoDay } from "./toronto-day.ts";
 import type { PersonaId } from "./personas.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
 import type { Closure, GateKind, Json, Node, Project } from "./store.ts";
