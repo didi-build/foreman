@@ -86,15 +86,15 @@ const JOB_LEVEL_IDENTIFIERS = [
   "CLOUDFLARE_ZONE_ID",
   "STATE_BUCKET",
 ];
-/** The environments: two plan environments with no reviewer (D-339), two Didi approves (D-339). */
+/** The environments: two plan environments (D-339). None has a reviewer (D-607). */
 const PLAN_ENVIRONMENTS = ["infra-plan", "platform-plan"];
-const APPROVED_ENVIRONMENTS = ["infra", "platform"];
-/** Two with no reviewer, used only by a run Didi's merge or Didi started (D-604, ADR 0130). */
-const MERGE_ENVIRONMENTS = ["database", "windmill"];
+/** Used only by a run Didi's merge or Didi started (D-604, D-607, ADR 0130). */
+const MERGE_ENVIRONMENTS = ["infra", "platform", "database", "windmill"];
 /** A run that Didi's merge or Didi started: the approval of a deploy (D-604). */
 const STARTED_BY_DIDI = "github.actor == 'DiademShoukralla'";
-/** The Platform apply: no reviewer for a run Didi started, `platform` for any other (D-604). */
-const PLATFORM_APPLY_ENVIRONMENT = `\${{ ${STARTED_BY_DIDI} && 'platform-add-project' || 'platform' }}`;
+/** The step that stops an apply Didi's merge does not approve (D-604, D-607). */
+const isApplyAllowed = (step: Step) =>
+  step.run?.includes(".github/scripts/apply-allowed.sh") === true;
 /** The jobs that wait for the database migrations first, reading their run (D-606). */
 const WAITS_FOR_MIGRATIONS = [
   `${WORKFLOWS.platform}#apply`,
@@ -186,13 +186,7 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
         const usesSecrets = SECRET_REFERENCE.test(JSON.stringify(job));
         if (usesSecrets) {
           expect(
-            [
-              ...PLAN_ENVIRONMENTS,
-              ...APPROVED_ENVIRONMENTS,
-              ...MERGE_ENVIRONMENTS,
-              ...ADD_ONLY_ENVIRONMENTS,
-              PLATFORM_APPLY_ENVIRONMENT,
-            ],
+            [...PLAN_ENVIRONMENTS, ...MERGE_ENVIRONMENTS, ...ADD_ONLY_ENVIRONMENTS],
             label,
           ).toContain(job.environment);
         }
@@ -219,16 +213,39 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
     }
   });
 
-  it("deploy without a reviewer only for a run Didi's merge or Didi started: any other run is skipped, or waits for Didi in platform (D-604)", () => {
+  it("put anything live only for a run Didi's merge or Didi started: any other run is skipped, or stops before it reads a secret (D-604, D-607)", () => {
     expect(workflow(WORKFLOWS.database).jobs.migrate?.if).toBe(
       `github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`,
     );
     expect(workflow(WORKFLOWS.windmill).jobs.deploy?.if).toBe(
       `github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`,
     );
-    expect(workflow(WORKFLOWS.platform).jobs.apply?.environment).toBe(
-      PLATFORM_APPLY_ENVIRONMENT,
-    );
+    // Every job of a merge environment: an `if` on Didi, or the stop as its first step after the
+    // checkout. The add-only applies have their own check instead (D-378).
+    for (const { path, wf } of all) {
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        if (!MERGE_ENVIRONMENTS.includes(job.environment ?? "")) continue;
+        const label = `${path}#${id}`;
+        if (job.if?.includes(`&& ${STARTED_BY_DIDI}`)) continue;
+        expect(job.steps.findIndex(isApplyAllowed), label).toBe(1);
+        expect(job.steps[1]?.if, label).toBeUndefined();
+        expect(job.steps[1]?.env?.STARTED_BY, label).toBe("${{ github.actor }}");
+      }
+    }
+    const stop = (path: string) =>
+      workflow(path).jobs.apply?.steps.find(isApplyAllowed)?.env;
+    expect(stop(WORKFLOWS.platform)).toEqual({
+      STARTED_BY: "${{ github.actor }}",
+      DELETES: "false",
+    });
+    expect(stop(WORKFLOWS.infra)).toEqual({
+      STARTED_BY: "${{ github.actor }}",
+      DELETES: "${{ needs.plan.outputs.deletes || 'unknown' }}",
+      ALLOW_DELETES: "${{ inputs.allow_deletes }}",
+    });
+    expect(workflow(WORKFLOWS.infra).on.workflow_dispatch?.inputs).toMatchObject({
+      allow_deletes: { type: "boolean", default: false },
+    });
   });
 
   it("wait for the database migrations before any secret is read, in each job that puts new code live (D-606)", () => {
@@ -252,7 +269,7 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
     }
   });
 
-  it("plan in the plan environments, and apply the infrastructure and set Secrets only in the ones Didi approves, but for the add-only applies", () => {
+  it("plan in the plan environments, and apply and set Secrets only in the ones for Didi's merge, but for the add-only applies", () => {
     const environments = Object.fromEntries(
       all.flatMap(({ path, wf }) =>
         Object.entries(wf.jobs).map(([id, job]) => [
@@ -268,7 +285,7 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
       [`${WORKFLOWS.infra}#add-only-apply`]: "infra-add-project",
       [`${WORKFLOWS.platform}#render`]: null,
       [`${WORKFLOWS.platform}#plan`]: "platform-plan",
-      [`${WORKFLOWS.platform}#apply`]: PLATFORM_APPLY_ENVIRONMENT,
+      [`${WORKFLOWS.platform}#apply`]: "platform",
       [`${WORKFLOWS.platform}#add-only-apply`]: "platform-add-project",
       [`${WORKFLOWS.platform}#cluster-secrets`]: "platform",
       [`${WORKFLOWS.platform}#runner-token`]: "platform",
@@ -730,6 +747,7 @@ describe("the project list at one commit per run (unit: D-377, D-442, ADR 0118 a
     const plan = infra.jobs.plan as Job;
     expect(plan.outputs).toEqual({
       changes: "${{ steps.plan.outputs.changes }}",
+      deletes: "${{ steps.plan.outputs.deletes }}",
       projects_commit: "${{ steps.projects.outputs.commit }}",
       add_only: "${{ steps.add-only.outputs.add_only }}",
       add_only_projects: "${{ steps.add-only.outputs.projects }}",
@@ -769,7 +787,7 @@ describe("the add-only applies (unit: D-378, D-444, ADR 0118 appendix B, O-158)"
       key: "platform",
       wf: platform,
       changed: "changed",
-      reviewed: PLATFORM_APPLY_ENVIRONMENT,
+      reviewed: "platform",
     },
     { key: "infra", wf: infra, changed: "changes", reviewed: "infra" },
   ] as const;
@@ -904,9 +922,10 @@ describe("the add-only applies (unit: D-378, D-444, ADR 0118 appendix B, O-158)"
 
   it("shares every step of the reviewed apply, adding only the second check, Node for it and the summary line", () => {
     for (const { key, wf } of cases) {
-      // A new project needs no migration, so only the reviewed apply waits for them (D-606).
+      // Only the reviewed apply needs Didi's merge (D-604) and, since a new project needs no
+      // migration, waits for the migrations (D-606).
       const reviewed = (wf.jobs.apply as Job).steps
-        .filter((s) => !isMigrationsWait(s))
+        .filter((s) => !isMigrationsWait(s) && !isApplyAllowed(s))
         .map(unnamed);
       const addOnly = (wf.jobs["add-only-apply"] as Job).steps;
       const added = addOnly.filter(
@@ -1200,7 +1219,7 @@ describe("the runner token job (unit: D-352, O-110, runbook step 8)", () => {
   const job = wf.jobs["runner-token"] as Job;
   const runnerToken = script("runner-token.sh");
 
-  it("runs only when started by hand on main with runner_token, after the plan and the apply, in the environment Didi approves", () => {
+  it("runs only when started by hand on main with runner_token, by Didi, after the plan and the apply, in the environment platform", () => {
     expect(job.environment).toBe("platform");
     expect(job.needs).toEqual(["plan", "apply", "add-only-apply"]);
     // The same conditions as the cluster Secrets job, with its own box.
@@ -1218,8 +1237,7 @@ describe("the runner token job (unit: D-352, O-110, runbook step 8)", () => {
     );
     expect(wf.on.workflow_dispatch?.inputs).toMatchObject({
       runner_token: {
-        description:
-          "Also write the runner's cluster token into Windmill (Didi approves)",
+        description: "Also write the runner's cluster token into Windmill",
         type: "boolean",
         default: false,
       },
