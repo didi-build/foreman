@@ -223,16 +223,32 @@ export const TRIAGE_STANDARD_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0050 leaves it (D-595): the app's chat added, on Claude Sonnet
- * 5.5. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
- * test/db/schema.test.ts check it is equal.
+ * 5.5.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const CHAT_SONNET_ROUTING_POLICY = {
   ...TRIAGE_STANDARD_ROUTING_POLICY,
   version: "2026-12-22.1",
   taskTypes: {
     ...TRIAGE_STANDARD_ROUTING_POLICY.taskTypes,
     chat: {
       candidates: [{ provider: "anthropic", model: SONNET, tier: "standard" }],
+      onCapacity: "wait",
+    },
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0054 leaves it (D-609): the app's chat on DeepSeek V4 Pro on
+ * DeepInfra, at Standard; every other entry is as 0050 left it. This is what a migrated store
+ * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...CHAT_SONNET_ROUTING_POLICY,
+  version: "2026-12-28.1",
+  taskTypes: {
+    ...CHAT_SONNET_ROUTING_POLICY.taskTypes,
+    chat: {
+      candidates: [{ provider: "deepinfra", model: DEEPSEEK_PRO, tier: "standard" }],
       onCapacity: "wait",
     },
   },
@@ -473,7 +489,7 @@ export const SEEDED_OUTPUT_TOKEN_NEEDS = {
 
 /**
  * Seeds the four routing settings as migrations 0005, 0019, 0024, 0025, 0026, 0027, 0029, 0038,
- * 0039, 0040, 0041, 0045 and 0050 leave them.
+ * 0039, 0040, 0041, 0045, 0050 and 0054 leave them.
  */
 export async function seedRoutingSettings(store: StoreOps, at: Date): Promise<void> {
   for (const [key, value] of [

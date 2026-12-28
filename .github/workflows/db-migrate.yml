@@ -1,10 +1,11 @@
 name: Database migrations
 
 # Applies every migration in db/migrations/ not yet recorded in the state store, in name order,
-# once Didi approves (D-362, O-115). This replaces `npm run db:migrate` from a terminal for the
-# real database; migrate.ts stays for local development and the tests.
+# when Didi merges them (D-362, D-604, O-115). This replaces `npm run db:migrate` from a terminal
+# for the real database; migrate.ts stays for local development and the tests.
 #
-# - `migrate` runs in the environment `database` (main only, Didi the required reviewer), which
+# - `migrate` runs in the environment `database` (main only, no reviewer), and only for a run that
+#   Didi's merge or Didi started: the merge is the approval (D-604, ADR 0130). The environment
 #   holds MIGRATION_DATABASE_URL, the Supabase session pooler's connection string for the
 #   database owner (first-hosting runbook step 9a). It checks out `.github/`, `db/migrations/`
 #   and Supabase's CA certificate only and runs `.github/scripts/db-migrate.sh`, which uses bash
@@ -18,9 +19,9 @@ name: Database migrations
 # - The summary lists the migrations applied, or says there was nothing to apply.
 #
 # It starts on a push to main that changes a migration, this job's own files or the certificate,
-# or by hand. A run waiting for Didi blocks no merge and no other workflow. One run at a time: a
-# newer run waits until the older one is approved, rejected or finished, and each run applies
-# every migration still pending in its commit. Pull requests never run this workflow.
+# or by hand. The Platform and Windmill deploys wait for it (migrations-applied.sh, D-606). One run
+# at a time: a newer run waits until the older one is finished, and each run applies every
+# migration still pending in its commit. Pull requests never run this workflow.
 
 on:
   push:
@@ -41,7 +42,7 @@ permissions: {}
 jobs:
   migrate:
     name: db-migrate
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.actor == 'DiademShoukralla'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: database

@@ -1,8 +1,8 @@
 // Foreman's release, as the daily check shows it (ADR 0118 appendix G, D-441, D-449, slice 9,
 // O-166). An item of a project on Foreman's own cluster target is Done at merge (./staging.ts),
 // because Foreman has no staging and a release of Foreman is production (D-007). What is left is
-// Didi's: copy the new image pins into infra/kubernetes/settings/production.json and approve the
-// Platform workflow's apply. Until that apply, the daily check shows "Foreman upgrade waiting for
+// Didi's: merge the new image pins into infra/kubernetes/settings/production.json, which the
+// Platform workflow then applies (D-604). Until that apply, the daily check shows "Foreman upgrade waiting for
 // your Platform apply".
 //
 // The signal, read from GitHub with the runner App's existing read tokens for the project's
@@ -158,5 +158,5 @@ export function clusterReleaseLine(release: ClusterRelease): string | null {
     release.applied === null
       ? "no recent Platform run on main shows the cluster matching its commit"
       : `the cluster runs the pins of commit ${short(release.applied.commitSha)} (Platform run #${release.applied.runNumber})`;
-  return `${FOREMAN_UPGRADE_WAITING}: ${built} are not applied; ${runs}. Copy the pins from that Images run's foreman-images artifact into infra/kubernetes/settings/production.json, merge, and approve the Platform apply.`;
+  return `${FOREMAN_UPGRADE_WAITING}: ${built} are not applied; ${runs}. Copy the pins from that Images run's foreman-images artifact into infra/kubernetes/settings/production.json and merge: the Platform run then applies them.`;
 }

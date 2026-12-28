@@ -22,6 +22,7 @@ import {
   DEEPINFRA_ROUTING_POLICY,
   DEEPSEEK_FLASH,
   DEEPSEEK_FLASH_ENTRY,
+  CHAT_SONNET_ROUTING_POLICY,
   DEEPSEEK_PRO,
   DEEPSEEK_PRO_MODEL_CATALOG,
   DEEPSEEK_PRO_ROUTING_POLICY,
@@ -423,9 +424,9 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's, then 0039's, then
-        // 0040's, then 0041's, then 0045's, then 0050's.
+        // 0040's, then 0041's, then 0045's, then 0050's, then 0054's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1,2026-12-15.1>2026-12-22.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1,2026-12-15.1>2026-12-22.1,2026-12-22.1>2026-12-28.1",
         );
       });
 
@@ -3032,7 +3033,7 @@ describe.skipIf(!adminUrl)(
           tier: "standard",
           failFast: false,
           onCapacity: "wait",
-          policyVersion: "2026-12-22.1",
+          policyVersion: "2026-12-28.1",
           catalogVersion: "2026-12-06.1",
           price: kimiRunPrice(),
         });
@@ -3136,16 +3137,16 @@ describe.skipIf(!adminUrl)(
 
       it("adds its route and its output need, and leaves every other one", () => {
         const s = settings();
-        expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        // 0054 has since moved the route to DeepInfra (D-609), so 0050's own change is read from
+        // the settings log.
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        const { chat, ...rest } = (s.model_routing_policy as Policy).taskTypes;
-        expect(chat).toEqual({
-          candidates: [
-            { provider: "anthropic", model: "claude-sonnet-5-5", tier: "standard" },
-          ],
-          onCapacity: "wait",
+        const change = sql(
+          "select json_build_object('old', old_value, 'new', new_value) from factory.settings_log where key = 'model_routing_policy' and changed_by = 'migration' and old_value ->> 'version' = '2026-12-15.1';",
+        );
+        expect(JSON.parse(change.out)).toEqual({
+          old: TRIAGE_STANDARD_ROUTING_POLICY,
+          new: CHAT_SONNET_ROUTING_POLICY,
         });
-        expect(rest).toEqual(TRIAGE_STANDARD_ROUTING_POLICY.taskTypes);
       });
 
       it("changes nothing when it runs again, and never replaces an operator's own entries", () => {
@@ -3176,9 +3177,8 @@ describe.skipIf(!adminUrl)(
 
       it("adds the route to an operator's own policy, marked", () => {
         const before = settings();
-        const { chat, ...taskTypes } = (before.model_routing_policy as Policy)
-          .taskTypes;
-        const own = { ...SEEDED_ROUTING_POLICY, version: "operator.1", taskTypes };
+        const { chat, ...taskTypes } = CHAT_SONNET_ROUTING_POLICY.taskTypes;
+        const own = { ...CHAT_SONNET_ROUTING_POLICY, version: "operator.1", taskTypes };
         try {
           setByHand("model_routing_policy", own);
           migrate();
@@ -3189,6 +3189,82 @@ describe.skipIf(!adminUrl)(
           });
         } finally {
           setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+    });
+
+    describe("the app's chat on DeepSeek V4 Pro on DeepInfra (migration 0054, D-609)", () => {
+      /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
+      const migrate = (): string => {
+        const again = sql(readFileSync("db/migrations/0054_chat_deepseek.sql", "utf8"));
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+
+      it("moves the chat, and leaves every other task type", () => {
+        const { chat, ...rest } = (settings().model_routing_policy as Policy).taskTypes;
+        expect(chat).toEqual({
+          candidates: [
+            { provider: "deepinfra", model: DEEPSEEK_PRO, tier: "standard" },
+          ],
+          onCapacity: "wait",
+        });
+        expect(rest).toEqual(TRIAGE_STANDARD_ROUTING_POLICY.taskTypes);
+      });
+
+      it("changes nothing and prints no NOTICE when it runs again", () => {
+        const before = settings();
+        expect(migrate()).not.toContain("NOTICE");
+        expect(settings()).toEqual(before);
+      });
+
+      it("leaves an operator's own chat entry with a NOTICE", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: { ...policy.taskTypes, chat: policy.taskTypes.council ?? null },
+        };
+        try {
+          setByHand("model_routing_policy", byHand);
+          expect(migrate()).toContain("model_routing_policy.taskTypes.chat");
+          expect(settings().model_routing_policy).toEqual(byHand);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("moves the entry 0050 set under an operator's own policy version, marked", () => {
+        const before = settings();
+        const own = { ...CHAT_SONNET_ROUTING_POLICY, version: "operator.1" };
+        try {
+          setByHand("model_routing_policy", own);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(settings().model_routing_policy).toEqual({
+            ...SEEDED_ROUTING_POLICY,
+            version: "operator.1+d609",
+          });
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("moves no route while the catalog does not list the model", () => {
+        const before = settings();
+        const catalog = before.model_catalog as { models: Record<string, Json> };
+        const models = Object.fromEntries(
+          Object.entries(catalog.models).filter(([model]) => model !== DEEPSEEK_PRO),
+        );
+        try {
+          setByHand("model_routing_policy", CHAT_SONNET_ROUTING_POLICY);
+          setByHand("model_catalog", { ...catalog, models });
+          expect(migrate()).toContain("0054 moved no route for the chat");
+          expect(settings().model_routing_policy).toEqual(CHAT_SONNET_ROUTING_POLICY);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
         }
       });
     });

@@ -1,6 +1,6 @@
 # 0127. Build the app in Flutter, for the web and Android from one codebase
 
-- **Status:** proposed on 2026-12-22 (D-585 to D-590). Didi chose Flutter that day ("flutter please. create a build plan to port over in flutter"), wanting the Android features below to stay possible. Merging the pull request that adds this ADR accepts it, with option A for the one choice unless Didi says otherwise. Only the trial described under "What was checked" is built.
+- **Status:** accepted on 2026-12-22, when the pull request that added it merged (PR 371). Proposed on 2026-12-22 (D-585 to D-590). Didi chose Flutter that day ("flutter please. create a build plan to port over in flutter"), wanting the Android features below to stay possible. Merging the pull request that adds this ADR accepts it, with option A for the one choice unless Didi says otherwise. Only the trial described under "What was checked" is built.
 - **Date:** 2026-12-22
 - **Related:** D-390, D-392, D-393, D-395, D-478, D-498, D-581, D-582, D-584, [ADR 0004](./0004-component-gallery.md), [ADR 0115](./0115-foreman-app.md), [ADR 0119](./0119-personas-and-tasks.md), [ADR 0120](./0120-design-track-built-screens.md), [ADR 0124](https://github.com/didi-build/foreman/pull/365) (open), [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md)
 

@@ -1,6 +1,6 @@
 # 0125. Make the app a chat first: one main chat, threads for ideas, and a dashboard
 
-- **Status:** proposed on 2026-12-22 (D-572 to D-579). Didi set the direction on 2026-12-22 by trying a tap-through prototype. Merging the pull request that adds this ADR accepts it, with option A for each of the four choices below unless Didi says otherwise. Nothing here is built.
+- **Status:** accepted on 2026-12-22, when the pull request that added it merged (PR 368). Proposed on 2026-12-22 (D-572 to D-579). Didi set the direction on 2026-12-22 by trying a tap-through prototype. Merging the pull request that adds this ADR accepts it, with option A for each of the four choices below unless Didi says otherwise. Nothing here is built.
 - **Date:** 2026-12-22
 - **Related:** D-011, D-117, D-230, D-266, D-271, D-273, D-307, D-396, D-397, D-400, D-403, D-404, D-409, D-454, D-462, D-463, D-464, D-483, D-488, D-498, N-135 (foreman PR 365, open), [ADR 0102](./0102-state-api-hosting-and-agent-auth.md), [ADR 0106](./0106-agent-execution-environment.md), [ADR 0115](./0115-foreman-app.md), [ADR 0116](./0116-planning-chat.md), [ADR 0119](./0119-personas-and-tasks.md)
 
