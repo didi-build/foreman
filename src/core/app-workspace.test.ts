@@ -37,7 +37,8 @@ function request(id: string, over: Partial<AppRequest> = {}): AppRequest {
     projectId: "p1",
     nodeId: null,
     kind: "escalation",
-    question: "How should this go on?",
+    payload: { question: "How should this go on?" },
+    answered: false,
     createdAt: later(),
     ...over,
   };
@@ -218,7 +219,7 @@ describe("what needs Didi", () => {
       nodes: [idea("a"), node("x", { track: "design", state: "waiting_for_didi" })],
       edges: [split("a", "x")],
       requests: [
-        request("r1", { nodeId: "x", kind: "visual_approval", question: null }),
+        request("r1", { nodeId: "x", kind: "visual_approval", payload: {} }),
         request("r2", { nodeId: "a" }),
       ],
     });

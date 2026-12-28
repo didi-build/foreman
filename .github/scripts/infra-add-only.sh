@@ -9,8 +9,8 @@
 #   infra-add-only.sh
 #
 # Exit 0: add-only. It then writes `projects=<slug>,<slug>` to $GITHUB_OUTPUT. Any other exit, a
-# refusal (1, its fixed reason in the summary) or an error, means the run waits for Didi's
-# approval as for any other change: the caller treats only 0 as add-only (fail closed).
+# refusal (1, its fixed reason in the summary) or an error, means the run needs Didi's merge
+# as any other change does: the caller treats only 0 as add-only (fail closed).
 #
 # It reads what the plan job already reads (ADR 0110 secrets rule 5): each resource change's
 # address, mode, type and actions, and each output change's name and actions, from the plan's
@@ -31,7 +31,7 @@ heading() {
 
 refuse() {
   heading
-  echo "**Not add-only:** ${1:-the add-only check did not finish}. The reviewed apply waits for Didi's approval, as for any other change."
+  echo "**Not add-only:** ${1:-the add-only check did not finish}. It applies only if Didi merged or started this run."
   exit 1
 }
 

@@ -113,7 +113,11 @@ beforeAll(async () => {
     port: 0,
     logger,
     handle: createAppHandler({
-      store: { readRecords: async () => records, changeSetting: noChat },
+      store: {
+        readRecords: async () => records,
+        changeSetting: noChat,
+        addAnswer: noChat,
+      },
       sessions: createSessions(store, clock),
       google: createGoogleSignIn({
         clientId: "client-1",
@@ -585,7 +589,12 @@ describe("the workspace", () => {
           projectId: "p1",
           nodeId: "design",
           kind: "visual_approval",
-          question: "Which design do you want?",
+          payload: {
+            question:
+              "Which design do you want? See https://github.com/example/notes/actions/runs/1",
+            options: ["cards", "rows"],
+          },
+          answered: false,
           createdAt: new Date("2026-12-21T12:00:00Z"),
         },
         // About no item, and stored without a question of its own.
@@ -594,7 +603,8 @@ describe("the workspace", () => {
           projectId: "p2",
           nodeId: null,
           kind: "escalation",
-          question: null,
+          payload: { councilNote: "The Scanner no longer finds this." },
+          answered: true,
           createdAt: new Date("2026-12-22T12:00:00Z"),
         },
       ],

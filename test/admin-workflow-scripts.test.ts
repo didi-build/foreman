@@ -4383,3 +4383,63 @@ describe.skipIf(process.platform === "win32")(
     });
   },
 );
+
+describe.skipIf(process.platform === "win32")(
+  "apply-allowed.sh (integration: D-604, D-607, ADR 0130)",
+  () => {
+    const DIDI = "DiademShoukralla";
+    const ask = (env: Record<string, string>) =>
+      spawnSync("bash", [join(SCRIPTS, "apply-allowed.sh")], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", ...env },
+      });
+
+    it.each([
+      ["a merge whose plan deletes nothing", "false", ""],
+      ["a run by hand that allows the deletion", "true", "true"],
+    ])("lets %s go on", (_, DELETES, ALLOW_DELETES) => {
+      expect(ask({ STARTED_BY: DIDI, DELETES, ALLOW_DELETES }).status).toBe(0);
+    });
+
+    it.each([
+      ["deletes", "true", ""],
+      ["deletes, with the box left empty", "true", "false"],
+      ["could not be read", "unknown", ""],
+    ])("stops Didi's merge when the plan %s", (_, DELETES, ALLOW_DELETES) => {
+      const result = ask({ STARTED_BY: DIDI, DELETES, ALLOW_DELETES });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(
+        "deletes or replaces something, so nothing is applied",
+      );
+    });
+
+    it.each(["didi-build-foreman-runner[bot]", "dependabot[bot]", "someone"])(
+      "stops a run %s started, whatever the plan and the box say",
+      (STARTED_BY) => {
+        const result = ask({ STARTED_BY, DELETES: "false", ALLOW_DELETES: "true" });
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain("not started by Didi, so nothing is applied");
+      },
+    );
+
+    it("stops when it is not told who started the run or what the plan deletes", () => {
+      expect(ask({ DELETES: "false" }).status).not.toBe(0);
+      expect(ask({ STARTED_BY: DIDI }).status).not.toBe(0);
+    });
+
+    it("gets its answer from the plan job's own reading: a deletion or a replacement counts, a change does not", () => {
+      const filter = /deletes=\$\(jq '([^']+)'/.exec(
+        readFileSync(resolve(".github/workflows/infra-apply.yml"), "utf8"),
+      )?.[1] as string;
+      const deletes = (...actions: string[][]) =>
+        spawnSync("jq", [filter], {
+          encoding: "utf8",
+          input: JSON.stringify(actions.map((a) => ({ address: "a", actions: a }))),
+        }).stdout.trim();
+      expect(deletes(["no-op"], ["create"], ["update"])).toBe("false");
+      expect(deletes(["create"], ["delete"])).toBe("true");
+      expect(deletes(["delete", "create"])).toBe("true");
+      expect(deletes(["create", "delete"])).toBe("true");
+    });
+  },
+);

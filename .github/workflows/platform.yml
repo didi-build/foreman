@@ -20,11 +20,10 @@ name: Platform
 #   --server-side`, published as the kind, namespace and name of each object to create or
 #   change, never content. When there are changes, it runs the add-only check and sets
 #   `add_only`: true only when the check passed, false on a refusal, an error or any doubt.
-# - `apply` (main only): only when the plan has changes that are not add-only. A run that Didi's
-#   merge or Didi started applies at once, in `platform-add-project`, which has no reviewer: the
-#   merge is the approval (D-604, ADR 0130). A run anyone else started waits for Didi in
-#   `platform`. The job waits for the database migrations (migrations-applied.sh, D-606), puts the
-#   address in its own copy the same way and applies the rendered objects the plan read, then runs the runbook's checks: the RBAC `kubectl auth
+# - `apply` (main only): only when the plan has changes that are not add-only. It runs in the
+#   environment `platform`, which has no reviewer: Didi's merge is the approval (D-604, D-607, ADR
+#   0130), and a run anyone else started stops and applies nothing (apply-allowed.sh). The job
+#   waits for the database migrations (migrations-applied.sh, D-606), puts the address in its own copy the same way and applies the rendered objects the plan read, then runs the runbook's checks: the RBAC `kubectl auth
 #   can-i` list, default deny, and pods on their pools.
 # - `add-only-apply` (environment `platform-add-project`, main only, no reviewer, D-378, D-444):
 #   only when the plan has changes and its add-only check passed
@@ -34,10 +33,10 @@ name: Platform
 #   its own credential, applies the same rendered objects and runs the same checks as `apply`. Its
 #   name carries the projects, which the daily check reads from GitHub to list each apply made
 #   without approval. Any doubt in the check sends the run to `apply` instead, never to this job.
-# - `cluster-secrets` (environment `platform`, Didi's approval): only when started by hand with
+# - `cluster-secrets` (environment `platform`): only when Didi starts it by hand with
 #   `cluster_secrets`, creates or updates each Secret the runbook names from the environment's
 #   secrets, through stdin only, then restarts the deployments whose Secret changed.
-# - `runner-token` (environment `platform`, Didi's approval): only when started by hand with
+# - `runner-token` (environment `platform`): only when Didi starts it by hand with
 #   `runner_token`, makes the `foreman-runner` service account's token (a Secret the cluster fills
 #   in) and writes it, with the cluster's endpoint and CA certificate from this job's own
 #   credential, into Windmill's variables (the token a secret variable) with a Windmill token
@@ -68,11 +67,11 @@ on:
         type: string
         default: ""
       cluster_secrets:
-        description: "Also create or update the cluster's Secrets from the platform environment's secrets (Didi approves)"
+        description: "Also create or update the cluster's Secrets from the platform environment's secrets"
         type: boolean
         default: false
       runner_token:
-        description: "Also write the runner's cluster token into Windmill (Didi approves)"
+        description: "Also write the runner's cluster token into Windmill"
         type: boolean
         default: false
 
@@ -156,10 +155,10 @@ jobs:
         run: |
           set -euo pipefail
           # The candidates (ADR 0118 appendix B). If they cannot be listed, the file is left out,
-          # and the plan's add-only check then refuses, so the apply waits for Didi (fail closed).
+          # and the plan's add-only check then refuses, so the plan takes the other apply (fail closed).
           if ! node .github/scripts/add-only.mjs candidates "$SETTINGS_FILE" "$PROJECTS_DIR" >"$RUNNER_TEMP/render/candidates.json"; then
             rm -f "$RUNNER_TEMP/render/candidates.json"
-            echo "::warning::The standard-size projects could not be listed, so this run's apply waits for Didi's approval."
+            echo "::warning::The standard-size projects could not be listed, so this run's plan is not add-only."
           fi
       - name: Keep the rendered objects for the plan and the apply
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -225,7 +224,7 @@ jobs:
         run: |
           set -euo pipefail
           # Fails closed (ADR 0118 appendix B): only the check's exit 0 makes the run add-only. A
-          # refusal, an error or any doubt sends the apply to `kubectl-apply`, which waits for Didi.
+          # refusal, an error or any doubt sends the apply to `kubectl-apply`, which only Didi's merge approves.
           status=0
           .github/scripts/platform-add-only.sh "$RUNNER_TEMP/render/manifests.json" "$RUNNER_TEMP/render/candidates.json" >"$RUNNER_TEMP/add-only.md" || status=$?
           if [ "$status" -eq 0 ]; then
@@ -234,7 +233,7 @@ jobs:
           else
             echo "add_only=false" >>"$GITHUB_OUTPUT"
             if [ ! -s "$RUNNER_TEMP/add-only.md" ]; then
-              printf '%s\n\n%s\n' "## Add-only check (D-378)" "**Not add-only:** the check stopped with an error. The reviewed apply waits for Didi's approval, as for any other change." >"$RUNNER_TEMP/add-only.md"
+              printf '%s\n\n%s\n' "## Add-only check (D-378)" "**Not add-only:** the check stopped with an error. It applies only if Didi merged or started this run." >"$RUNNER_TEMP/add-only.md"
             fi
           fi
           tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/add-only.md"
@@ -250,9 +249,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.changed == 'true' && needs.plan.outputs.add_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Didi's merge is the approval (D-604, ADR 0130): a run Didi started applies in the environment
-    # with no reviewer. A run anyone else started, such as the runner, waits for Didi.
-    environment: ${{ github.actor == 'DiademShoukralla' && 'platform-add-project' || 'platform' }}
+    environment: platform
     permissions:
       contents: read
       actions: read
@@ -263,6 +260,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github
+      - name: Stop unless Didi's merge approves this apply (D-604)
+        env:
+          STARTED_BY: ${{ github.actor }}
+          DELETES: "false" # `kubectl apply` never deletes an object.
+        run: |
+          set -euo pipefail
+          .github/scripts/apply-allowed.sh
       - name: Wait for the database migrations (D-606)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -384,7 +388,7 @@ jobs:
   cluster-secrets:
     name: cluster-secrets
     needs: [plan, apply, add-only-apply]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.cluster_secrets && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped') && (needs.add-only-apply.result == 'success' || needs.add-only-apply.result == 'skipped') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'DiademShoukralla' && inputs.cluster_secrets && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped') && (needs.add-only-apply.result == 'success' || needs.add-only-apply.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: platform
@@ -462,7 +466,7 @@ jobs:
   runner-token:
     name: runner-token
     needs: [plan, apply, add-only-apply]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.runner_token && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped') && (needs.add-only-apply.result == 'success' || needs.add-only-apply.result == 'skipped') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'DiademShoukralla' && inputs.runner_token && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped') && (needs.add-only-apply.result == 'success' || needs.add-only-apply.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: platform

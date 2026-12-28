@@ -386,7 +386,7 @@ const STEP_TEXTS: Record<
   },
   workflows: {
     started: () =>
-      "Started the Platform and Infra runs on didi-build/foreman with the settings commit. Each applies with no approval when its plan only adds this project (D-378); otherwise it waits for your approval in GitHub, and its summary says why.",
+      "Started the Platform and Infra runs on didi-build/foreman with the settings commit. Each applies with no approval when its plan only adds this project (D-378); otherwise it stops and applies nothing, and its summary says why.",
     would_start: () =>
       "Would start the Platform and Infra runs on didi-build/foreman with the settings commit.",
   },
@@ -975,7 +975,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         links,
         next: [
           `In a few minutes ${projectStagingUrl(slug)} shows the placeholder and ${links.health} answers {"status":"ok"}. Once Bootstrap and CI finish, it shows the template's landing page.`,
-          "The form does not wait for the Platform and Infra runs: open their links. A run whose plan is not add-only waits for your approval in GitHub, and its summary says why.",
+          "The form does not wait for the Platform and Infra runs: open their links. A run whose plan is not add-only stops and applies nothing, and its summary says why. Start that workflow by hand on main to apply it.",
           "Running the form again with the same values shows what is done and does what is not.",
           "The project's own keys, such as its model key, are separate steps (first-hosting runbook, Adding a project).",
         ],

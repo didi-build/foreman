@@ -129,6 +129,7 @@ import {
   createVisualAnswers,
   type VisualAnswerStep,
 } from "../../src/core/visual-answers.ts";
+import { takeAppAnswers, type AppAnswerStep } from "./app-answers.ts";
 import { takeThreadBuilds, type ThreadBuildStep } from "./thread-builds.ts";
 import { triagePass, type TriagePassStep } from "./triage-runs.ts";
 import { createPlanApprovals, type PlanApprovalStep } from "../../src/core/plans.ts";
@@ -184,6 +185,8 @@ export interface LivePasses {
   cancels: CancelStep[] | null;
   /** The close runs the close pass started for cancelled items' pull requests (D-318). */
   closes: CloseRunStart[] | null;
+  /** What was done with each answer from the app that no flow had taken (ADR 0131). */
+  appAnswers: AppAnswerStep[] | null;
   /** What was done with each tap on "Build it" that no flow had taken (ADR 0129). */
   threadBuilds: ThreadBuildStep[] | null;
   /** What the plan approval pass did for each idea with a plan from the planning chat (D-266). */
@@ -297,6 +300,7 @@ export async function runLivePasses(
       // In dry run, what the cancel step would do (D-308); nothing under the kill switch.
       cancels: stopped === null ? wouldStop : null,
       closes: null,
+      appAnswers: null,
       threadBuilds: null,
       plans: null,
       triage: null,
@@ -341,6 +345,7 @@ export async function runLivePasses(
   const cancels = await cancelPass(deps);
   const closes = await closePass(deps);
   // Before the plan approval pass, which sees the ideas this makes.
+  const appAnswers = await takeAppAnswers(deps);
   const threadBuilds = (await takeThreadBuilds(deps)).builds;
   const planApprovals = createPlanApprovals(deps);
   const plans: PlanApprovalStep[] = [];
@@ -384,6 +389,7 @@ export async function runLivePasses(
     stillNeeded,
     cancels,
     closes,
+    appAnswers,
     threadBuilds,
     plans,
     triage,

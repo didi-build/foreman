@@ -50,7 +50,7 @@ export interface ChatOptions {
   instructions: ChatInstructions;
   /** What the app shows now, which is what the main chat may know of the projects. */
   readWorkspace(): Promise<AppWorkspace>;
-  /** Tells the runner that a tap on "Build it" waits. */
+  /** Tells the runner that a tap on "Build it" or an answer waits. */
   startBuilds(): Promise<void>;
   now: () => Date;
   logger: Logger;
@@ -63,7 +63,7 @@ export interface Chat {
   tryAgain(chatId: string, id: string): Promise<boolean>;
   /** Keeps Didi's tap on "Build it", then tells the runner. */
   build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
-  /** Starts the builds whose tap waits, after Didi lifts a pause. */
+  /** Shows what Didi changed outside the chat at once, and tells the runner to take what waits. */
   startWaiting(): Promise<void>;
   /** Ends when a conversation changed, after `ms`, or when `signal` is given up. */
   changed(ms: number, signal: AbortSignal): Promise<void>;
@@ -88,9 +88,9 @@ export function createChat(options: ChatOptions): Chat {
   /** The tap is stored, so a start that fails only makes it wait for the reconcile pass. */
   const startWaiting = (about: { chatId?: string }): Promise<void> =>
     startBuilds().then(
-      () => logger.info("builds started", about),
+      () => logger.info("the runner was told", about),
       (error: unknown) =>
-        logger.warn("a build waits for the next pass", {
+        logger.warn("a tap waits for the next pass", {
           ...about,
           ...startErrorFields(error),
         }),
@@ -261,7 +261,10 @@ export function createChat(options: ChatOptions): Chat {
       if (tap === "added" || tap === "repeated") await startWaiting({ chatId });
       return tap;
     },
-    startWaiting: () => startWaiting({}),
+    startWaiting() {
+      announce();
+      return startWaiting({});
+    },
     changed: (ms, signal) =>
       new Promise((resolve) => {
         const done = () => {

@@ -1,6 +1,6 @@
 name: Infra apply
 
-# Plans the factory stack (infra/stacks/factory) on main and, once Didi approves, applies that
+# Plans the factory stack (infra/stacks/factory) on main and applies that
 # exact saved plan (D-339, D-340, ADR 0110, O-105). This replaces the by-hand `tofu` commands of
 # first-hosting steps 5, 11 and 11a and every later infrastructure change.
 #
@@ -18,10 +18,13 @@ name: Infra apply
 #   (.github/scripts/infra-add-only.sh, D-378, ADR 0118 appendix B) and sets `add_only`: true
 #   only when the plan only creates the DNS record and the Workers route of one to three new
 #   standard-size projects, false on anything else, an error or any doubt.
-# - `apply` runs in the environment `infra` (main only, Didi the required reviewer), only when the
+# - `apply` runs in the environment `infra` (main only, no reviewer), only when the
 #   plan has changes that are not add-only, checks the settings repository out at the plan's
 #   commit, since OpenTofu reads the stack's files again when it applies, and applies the saved
 #   plan file. OpenTofu refuses it if the state moved on.
+#   Didi's merge is the approval (D-604, D-607, ADR 0130): a run anyone else started stops and
+#   applies nothing (apply-allowed.sh), and so does a plan that deletes or replaces anything, unless
+#   Didi started the run by hand with `allow_deletes`.
 # - `add-only-apply` runs in the environment `infra-add-project` (main only, no reviewer, D-444),
 #   only when the plan has changes and is add-only: the reviewed `apply` job's steps, with the
 #   add-only check run again on the same saved plan just before it applies that exact plan, and a
@@ -31,12 +34,11 @@ name: Infra apply
 # The stack reads its project list from the settings repository's checkout (D-357, O-112). A
 # change there starts no run in this repository: after adding a project's file, start this
 # workflow by hand for its name and route, and the Platform workflow for its namespace, each
-# approved by Didi.
+# both by Didi.
 #
 # Secrets come from the environment's own secrets, each into the one step that needs it. Pull
 # requests never run this workflow: `.github/workflows/infra.yml` validates them with no
-# credential. One run at a time: a newer run waits until the older one's apply is approved,
-# rejected or finished.
+# credential. One run at a time: a newer run waits until the older one is finished.
 
 on:
   push:
@@ -50,6 +52,7 @@ on:
       - ".github/scripts/infra-plan-summary.sh"
       - ".github/scripts/projects-commit.sh"
       - ".github/scripts/infra-add-only.sh"
+      - ".github/scripts/apply-allowed.sh"
       - ".github/scripts/add-only.mjs"
   workflow_dispatch:
     inputs:
@@ -57,6 +60,10 @@ on:
         description: "A commit of didi-build/foreman-projects this run must contain (optional; the run uses its main)"
         type: string
         default: ""
+      allow_deletes:
+        description: "Also apply a plan that deletes or replaces something"
+        type: boolean
+        default: false
 
 concurrency:
   group: infra-apply
@@ -85,6 +92,7 @@ jobs:
       contents: read
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
+      deletes: ${{ steps.plan.outputs.deletes }}
       projects_commit: ${{ steps.projects.outputs.commit }}
       add_only: ${{ steps.add-only.outputs.add_only }}
       add_only_projects: ${{ steps.add-only.outputs.projects }}
@@ -183,6 +191,8 @@ jobs:
           grep -E '^(Plan:|No changes\.)' "$work/plan.txt" || true
           if [ "$code" -eq 2 ]; then
             echo "changes=true" >>"$GITHUB_OUTPUT"
+            # A replacement deletes too. The apply stops on anything but `false` (D-607).
+            echo "deletes=$(jq 'any(.[]; .actions | index("delete") != null)' "$work/changes.json")" >>"$GITHUB_OUTPUT"
           else
             echo "changes=false" >>"$GITHUB_OUTPUT"
             rm -f "$STACK/plan.out"
@@ -197,7 +207,7 @@ jobs:
         run: |
           set -euo pipefail
           # Fails closed (ADR 0118 appendix B): only the check's exit 0 makes the run add-only. A
-          # refusal, an error or any doubt sends the apply to `tofu-apply`, which waits for Didi.
+          # refusal, an error or any doubt sends the apply to `tofu-apply`, which only Didi's merge approves.
           status=0
           .github/scripts/infra-add-only.sh >"$RUNNER_TEMP/add-only.md" || status=$?
           if [ "$status" -eq 0 ]; then
@@ -206,7 +216,7 @@ jobs:
           else
             echo "add_only=false" >>"$GITHUB_OUTPUT"
             if [ ! -s "$RUNNER_TEMP/add-only.md" ]; then
-              printf '%s\n\n%s\n' "## Add-only check (D-378)" "**Not add-only:** the check stopped with an error. The reviewed apply waits for Didi's approval, as for any other change." >"$RUNNER_TEMP/add-only.md"
+              printf '%s\n\n%s\n' "## Add-only check (D-378)" "**Not add-only:** the check stopped with an error. It applies only if Didi merged or started this run." >"$RUNNER_TEMP/add-only.md"
             fi
           fi
           tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/add-only.md"
@@ -237,6 +247,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Stop unless Didi's merge approves this apply (D-604, D-607)
+        env:
+          STARTED_BY: ${{ github.actor }}
+          DELETES: ${{ needs.plan.outputs.deletes || 'unknown' }}
+          ALLOW_DELETES: ${{ inputs.allow_deletes }}
+        run: |
+          set -euo pipefail
+          .github/scripts/apply-allowed.sh
       # The same commit the plan read: OpenTofu evaluates the stack's files again at the apply.
       - name: Check out the project list at the plan's commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -260,7 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/tofu-init.sh
-      - name: Fetch the plan Didi read
+      - name: Fetch the saved plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: infra-plan

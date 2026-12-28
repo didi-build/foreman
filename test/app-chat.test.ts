@@ -5,6 +5,7 @@ import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AnswerKept } from "../src/adapters/store-postgres/app-store.ts";
 import { readChatInstructions } from "../src/adapters/contracts-file/chat.ts";
 import { createChatModel } from "../src/app-server/chat-model.ts";
 import { createChat, type Chat } from "../src/app-server/chat.ts";
@@ -12,6 +13,7 @@ import type { GoogleSignIn } from "../src/app-server/google.ts";
 import { createAppHandler, MAX_MESSAGE_CHARS } from "../src/app-server/handler.ts";
 import type { Passkeys } from "../src/app-server/passkeys.ts";
 import type { Sessions } from "../src/app-server/sessions.ts";
+import type { AppAnswer } from "../src/core/app-answers.ts";
 import type { SettingChange } from "../src/core/app-settings.ts";
 import type { AppMessage } from "../src/core/app-chats.ts";
 import {
@@ -70,6 +72,8 @@ let chat: Chat;
 let buildStarts: number;
 let changes: SettingChange[];
 let isWindmillDown: boolean;
+let answers: AppAnswer[];
+let answerKept: AnswerKept;
 let service: RunningService;
 let requests: Request[];
 let logs: string[];
@@ -157,6 +161,10 @@ async function start(): Promise<void> {
           changes.push(change);
           return !JSON.stringify(change).includes("p9");
         },
+        addAnswer: async (given) => {
+          answers.push(given);
+          return answerKept;
+        },
       },
       sessions: {
         find: async (token: string | undefined) => (token === "good" ? {} : null),
@@ -181,6 +189,8 @@ beforeEach(async () => {
   buildStarts = 0;
   changes = [];
   isWindmillDown = false;
+  answers = [];
+  answerKept = { kept: "added" };
   answer = () => ({ text: "Hello." });
   store = createMemoryChatStore(ROUTING, now);
   await start();
@@ -452,7 +462,7 @@ describe("Build it", () => {
     isWindmillDown = true;
     expect((await tap()).status).toBe(204);
     expect((await work())?.stage).toBe("building");
-    expect(logs.join("\n")).toContain("a build waits for the next pass");
+    expect(logs.join("\n")).toContain("a tap waits for the next pass");
   });
 
   it("leaves the plan as it is, and lets the team only talk", async () => {
@@ -659,5 +669,64 @@ describe("a request that waits for news", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     chat.stop();
     expect((await waiting).status).toBe(304);
+  });
+});
+
+describe("an answer to a request (ADR 0131)", () => {
+  const ANSWER = {
+    requestId: randomUUID(),
+    choice: "approve",
+    options: ["rows"],
+    words: "Rows it is",
+  };
+  const give = (over: object = {}, init: RequestInit = {}) =>
+    post("/requests/answer", { ...ANSWER, ...over }, init);
+
+  it("is kept, and the runner is told", async () => {
+    expect((await give()).status).toBe(204);
+    expect(answers).toEqual([ANSWER]);
+    expect(buildStarts).toBe(1);
+    expect(logs.join("\n")).not.toContain(ANSWER.words);
+  });
+
+  it("is kept when Windmill is down", async () => {
+    isWindmillDown = true;
+    expect((await give()).status).toBe(204);
+  });
+
+  it("shows at once to an app that waits for news", async () => {
+    const tag = (await call("/workspace")).headers.get("etag")!;
+    const asked = Date.now();
+    const waiting = call("/workspace?wait=1", { headers: { "if-none-match": tag } });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    store.put("t1", "p1", didi("A change the app sees"));
+    await give();
+    expect((await waiting).status).toBe(200);
+    expect(Date.now() - asked).toBeLessThan(2_000);
+  });
+
+  it.each([
+    [{ kept: "closed" } as const, 409, "already answered"],
+    [{ kept: "refused", problem: "Say why." } as const, 422, "Say why."],
+  ])("starts nothing when it is %o", async (kept, status, error) => {
+    answerKept = kept;
+    const reply = await give();
+    expect(reply.status).toBe(status);
+    expect(await reply.json()).toEqual({ error });
+    expect(buildStarts).toBe(0);
+  });
+
+  it.each([{ choice: "Approve" }, { requestId: "r1" }, { options: null }])(
+    "refuses %j",
+    async (over) => {
+      expect((await give(over)).status).toBe(400);
+      expect(answers).toEqual([]);
+    },
+  );
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    expect((await give({}, { headers })).status).toBe(401);
+    expect(answers).toEqual([]);
   });
 });
