@@ -1,4 +1,4 @@
--- 0059: what DeepInfra billed, day by day, for the app's Insights (ADR 0132, D-623). Never edit an
+-- 0061: what DeepInfra billed, day by day, for the app's Insights (ADR 0132, D-623). Never edit an
 -- earlier migration; add a new one instead. A privileged change for Didi's review.
 --
 -- One row per provider and Toronto day, written by the daily check. DeepInfra gives a day's detail

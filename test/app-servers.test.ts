@@ -1,4 +1,4 @@
-// Seam: the servers the app's Insights shows (D-625) against what infra/ sets up and the cost
+// Seam: the servers the app's Insights shows (D-639) against what infra/ sets up and the cost
 // sheet, so that none of them changes alone.
 import { readFileSync } from "node:fs";
 

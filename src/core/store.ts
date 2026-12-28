@@ -402,7 +402,7 @@ export interface BilledModel {
   outputTokens: number;
 }
 
-/** One day of a provider's bill (`factory.model_bill_days`, migration 0059). */
+/** One day of a provider's bill (`factory.model_bill_days`, migration 0061). */
 export interface ModelBillDay {
   provider: string;
   /** The Toronto day, as YYYY-MM-DD. */
@@ -521,6 +521,20 @@ export interface ProjectSecretName {
   /** The form's Windmill run, when its id is a UUID; null otherwise. */
   windmillRunId: string | null;
   recordedBy: string;
+}
+
+/** What Didi can mark in the app (ADR 0134): a plan as closed, or a project as archived. */
+export type ClosureMark = "wont_do" | "already_done" | "archived";
+
+/** One mark that stands (migration 0059). It names a plan or a project, never both. */
+export interface Closure {
+  /** The plan's idea, its item with no idea, or its thread that has no idea yet. */
+  workId: string | null;
+  projectId: string | null;
+  mark: ClosureMark;
+  /** Didi's words, or empty. */
+  reason: string;
+  at: Date;
 }
 
 /** A write the store refused because of a uniqueness rule, for example a second open gate request. */
@@ -711,7 +725,7 @@ export interface StoreOps {
   /** Records the numbers of one daily check (migration 0047). */
   insertDailyReport(report: DailyReportRecord): Promise<void>;
 
-  /** Stores one day of a provider's bill, in place of an earlier reading (migration 0059). */
+  /** Stores one day of a provider's bill, in place of an earlier reading (migration 0061). */
   saveModelBillDay(bill: ModelBillDay): Promise<void>;
   /** A provider's stored days from `since` on, oldest first. */
   listModelBillDays(provider: string, since: string): Promise<ModelBillDay[]>;
@@ -737,6 +751,9 @@ export interface StoreOps {
   insertProjectSecretName(record: ProjectSecretName): Promise<void>;
   /** The product secret names recorded for a project, oldest first. */
   listProjectSecretNames(projectId: string): Promise<ProjectSecretName[]>;
+
+  /** The plans Didi closed and the projects Didi archived that were not reopened since. */
+  listClosures(): Promise<Closure[]>;
 }
 
 export interface Store extends StoreOps {

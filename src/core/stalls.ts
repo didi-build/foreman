@@ -32,6 +32,7 @@
 // stop it: "nothing found: the runner should have started it".
 import type { Contracts, GuardRegistry, TransitionContract } from "./contracts.ts";
 import { createBuilderRuns } from "./builder-runs.ts";
+import { readSetAsides } from "./closures.ts";
 import { blockersDone } from "./guards/dispatch.ts";
 import { latest, readCiRun } from "./guards/evidence.ts";
 import { createLibrary, type Clock, type IdSource } from "./library.ts";
@@ -104,6 +105,8 @@ export interface StallWait {
 export const STALL_WAIT_TEXT: Record<StallWaitCode, string> = {
   kill_switch: "the kill switch is on",
   project_paused: "Didi paused its project",
+  project_archived: "Didi archived its project",
+  work_closed: "Didi closed its plan",
   dry_run: "dry run is on: the runner plans dispatches and starts none",
   no_role: "its state's owner is not an agent role",
   guard_failed: "a guard on its dispatch move fails",
@@ -280,8 +283,10 @@ export async function stalledItems(deps: StalledItemsDeps): Promise<StalledItems
   // Runs admitted earlier in this check: they count as active, as in the pass.
   const planned: Run[] = [];
   const items: StalledItem[] = [];
+  const setAsides = await readSetAsides(store);
   for (const node of await store.listNodes({})) {
     if (stateOf(node.state)?.escalated || activeNodeIds.has(node.id)) continue;
+    if ((await setAsides.of(node)) !== null) continue;
     const nodeRuns = await store.listRuns({ nodeId: node.id });
     const latestRun = nodeRuns.at(-1);
     // In review, QA's check decides alone, its resume after `usage_exhausted` included, as in the

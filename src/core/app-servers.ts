@@ -1,5 +1,5 @@
 // The servers Foreman runs on and what runs on each, for DigitalOcean's page in the app's Insights
-// (ADR 0132, D-625). They follow infra/, which the core may not read:
+// (ADR 0132, D-639). They follow infra/, which the core may not read:
 // test/app-servers.test.ts keeps the two the same. Pure.
 
 /** One thing that runs on a server. */

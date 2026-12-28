@@ -5,6 +5,7 @@
 import { isProductSecretName } from "./deploy-target.ts";
 import {
   StoreConflictError,
+  type Closure,
   type CounterKind,
   type CurrentDecision,
   type Decision,
@@ -66,9 +67,10 @@ interface State {
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
+  closures: readonly Closure[];
 }
 
-const emptyState = (): State => ({
+const emptyState = (closures: readonly Closure[]): State => ({
   projects: new Map(),
   nodes: new Map(),
   edges: new Map(),
@@ -95,6 +97,7 @@ const emptyState = (): State => ({
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
+  closures,
 });
 
 /** Copies on the way in and out, so callers can never change stored rows by reference. */
@@ -648,6 +651,10 @@ function ops(state: State): StoreOps {
           .sort(byTimeThenId<ProjectSecretName>((r) => r.setAt)),
       );
     },
+
+    async listClosures() {
+      return copy([...state.closures]);
+    },
   };
 }
 
@@ -679,12 +686,16 @@ function cloneState(state: State): State {
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),
+    closures: state.closures,
   };
 }
 
-/** A Store held in memory. Rows are never changed in place, so a shallow map copy is a snapshot. */
-export function createMemoryStore(): Store {
-  let state = emptyState();
+/**
+ * A Store held in memory. Rows are never changed in place, so a shallow map copy is a snapshot.
+ * `closures` is what Didi closed in the app, which the runner only reads: the caller changes it.
+ */
+export function createMemoryStore(closures: readonly Closure[] = []): Store {
+  let state = emptyState(closures);
   let queue: Promise<unknown> = Promise.resolve();
 
   /** Runs one unit of work after every earlier one has finished. */

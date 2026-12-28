@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-625). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -64,7 +64,7 @@ Didi saw that the app counted about 10,000 requests where DeepInfra showed 12,00
 3. **Costs by project and persona stay Foreman's count.** The bill does not say which project a call was for. A run that is cut off now records its use (D-622).
 4. **The key stays with the runner.** The app's service gets no new credential, only the stored numbers.
 
-## Added on 2026-12-28: the servers behind DigitalOcean's bill (D-625)
+## Added on 2026-12-28: the servers behind DigitalOcean's bill (D-639)
 
 Didi: "there is no way to dig into DO's costs. like what are the 2 servers? what are the specs and what is running on each".
 
