@@ -1,6 +1,6 @@
 // Foreman's own Windmill, each night (ADR 0136, D-644). Unit, repo guard: what the workflow runs and
-// holds. Integration: windmill-check.sh and windmill-setup.sh with
-// bash, the real jq and a fake kubectl, the second against a small fake Windmill. The clean-up's SQL
+// holds. Integration: windmill-check.sh, windmill-setup.sh and windmill-copy.sh with bash, the real
+// jq and a fake kubectl, the last two against a small fake Windmill. The clean-up's SQL
 // runs against a real database in test/db/windmill-trim.test.ts.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -49,8 +49,10 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
 
   it("runs every night or by hand, from main only, with read access to the repository", () => {
     expect(Object.keys(wf.on)).toEqual(["schedule", "workflow_dispatch"]);
-    expect(Object.keys(wf.jobs)).toEqual(["upkeep", "setup"]);
-    expect(job.if).toBe("github.ref == 'refs/heads/main' && !inputs.set_login");
+    expect(Object.keys(wf.jobs)).toEqual(["upkeep", "setup", "copy"]);
+    expect(job.if).toBe(
+      "github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud",
+    );
     expect(job.environment).toBe("platform");
     expect(wf.permissions).toEqual({});
     expect(job.permissions).toEqual({ contents: "read" });
@@ -139,7 +141,41 @@ describe("the login job (unit: repo guard, D-645)", () => {
       },
       run: "set -euo pipefail\n.github/scripts/windmill-setup.sh\n",
     });
-    expect(raw.match(/secrets\.WINDMILL_ADMIN_PASSWORD/g)).toHaveLength(1);
+    expect(JSON.stringify(upkeep)).not.toContain("WINDMILL_ADMIN_PASSWORD");
+  });
+});
+
+describe("the copy job (unit: repo guard, D-648)", () => {
+  const { setup, copy } = wf.jobs as Record<"setup" | "copy", (typeof wf.jobs)[string]>;
+
+  it("runs only when Didi starts it by hand with copy_from_cloud, from main", () => {
+    expect(copy.if).toBe(setup.if.replace("set_login", "copy_from_cloud"));
+    expect(wf.on.workflow_dispatch).toMatchObject({
+      inputs: { copy_from_cloud: { type: "boolean", default: false } },
+    });
+  });
+
+  it("reaches the cluster as the login job does, gives both keys to one step, and keeps the log out of the summary", () => {
+    expect(copy.steps).toHaveLength(5);
+    expect(copy.steps[0]).toEqual({
+      ...setup.steps[0],
+      with: {
+        "persist-credentials": false,
+        "sparse-checkout": "/.github/\n/flows/windmill.yaml\n",
+        "sparse-checkout-cone-mode": false,
+      },
+    });
+    expect([1, 2, 4].map((i) => copy.steps[i])).toEqual(
+      [1, 2, 4].map((i) => setup.steps[i]),
+    );
+    expect(copy.steps[3]).toMatchObject({
+      env: {
+        WINDMILL_ADMIN_PASSWORD: "${{ secrets.WINDMILL_ADMIN_PASSWORD }}",
+        WINDMILL_CLOUD_READ_TOKEN: "${{ secrets.WINDMILL_CLOUD_READ_TOKEN }}",
+      },
+      run: "set -euo pipefail\n.github/scripts/windmill-copy.sh\n",
+    });
+    expect(raw.match(/secrets\.WINDMILL_CLOUD_READ_TOKEN/g)).toHaveLength(1);
   });
 });
 
@@ -346,5 +382,159 @@ describe("windmill-setup.sh (integration: bash, jq, curl, a fake Windmill on loc
     expect(status).toBe(1);
     expect(stderr).toContain("20 to 128 characters");
     expect(password).toBe("changeme");
+  });
+});
+
+describe("windmill-copy.sh (integration: bash, jq, curl, a fake Windmill Cloud and our own on localhost)", () => {
+  const PASSWORD = "made-up-password-0123456789";
+  const PEM = '-----BEGIN MADE UP-----\nab"\\c é\n-----END MADE UP-----\n';
+  interface Variable {
+    value: string;
+    is_secret: boolean;
+    description: string;
+  }
+  const root = mkdtempSync(join(tmpdir(), "windmill-copy-"));
+  const flowsFile = join(root, "windmill.yaml");
+  writeFileSync(
+    flowsFile,
+    [
+      "# windmill_path: f/foreman/in_a_comment",
+      "    - path: platform/key",
+      "      windmill_path: f/foreman/platform/some-key",
+      "    - name: some_id",
+      "      windmill_path: f/foreman/some_id",
+      "    - name: written_by_the_deploy",
+    ].join("\n"),
+  );
+  // Windmill Cloud answers on https only, so this curl sends its made-up host to the fake.
+  const script = (name: string, ...lines: string[]) => {
+    writeFileSync(join(root, name), ["#!/usr/bin/env bash", ...lines, ""].join("\n"));
+    chmodSync(join(root, name), 0o755);
+  };
+  script("kubectl", "exec sleep 30");
+  const realCurl = spawnSync("which", ["curl"], { encoding: "utf8" }).stdout.trim();
+  script(
+    "curl",
+    'config="$(cat)"',
+    `exec ${realCurl} "$@" <<<"\${config//https:\\/\\/cloud.example\\/api/http://127.0.0.1:18000/cloud}"`,
+  );
+
+  let cloud: Record<string, Variable> = {};
+  let own: Record<string, Variable> = {};
+  let folder = false;
+  let writes: string[] = [];
+  let garble = false;
+  const server = createServer((request, response) => {
+    let text = "";
+    request.on("data", (chunk: Buffer) => (text += chunk.toString()));
+    request.on("end", () => {
+      const answer = (status: number, value = "") =>
+        response.writeHead(status).end(value);
+      const [, side, route = ""] =
+        /^\/(cloud|api)(\/[^?]*)/.exec(request.url ?? "") ?? [];
+      const bearer = request.headers.authorization;
+      const path = route.replace(/^\/w\/foreman\/variables\/(get|update)\//, "");
+      if (route === "/version") return answer(200, "CE v1.921.2");
+      if (route === "/auth/login")
+        return (JSON.parse(text) as { password: string }).password === PASSWORD
+          ? answer(200, "made-up-session")
+          : answer(400);
+      if (side === "cloud") {
+        if (bearer !== "Bearer made-up-read-token") return answer(401, PEM);
+        if (request.method !== "GET") return answer(403);
+      } else if (bearer !== "Bearer made-up-session") return answer(401);
+      const held = side === "cloud" ? cloud : own;
+      if (route.includes("/variables/get/"))
+        return held[path] && request.url?.endsWith("?decrypt_secret=true")
+          ? answer(200, JSON.stringify({ path, edited_by: side, ...held[path] }))
+          : answer(404);
+      if (route === "/w/foreman/folders/exists/foreman")
+        return answer(200, String(folder));
+      if (route === "/w/foreman/folders/create") folder = true;
+      else if (route.includes("/variables/")) {
+        const { path: created, ...variable } = JSON.parse(text) as Variable & {
+          path?: string;
+        };
+        if (garble) variable.value = variable.value.trim();
+        own[created ?? path] = variable;
+        writes.push(created ?? path);
+      } else if (route !== "/auth/logout") return answer(404);
+      answer(200, "ok");
+    });
+  });
+  beforeAll(() => new Promise<void>((done) => server.listen(18000, "127.0.0.1", done)));
+  afterAll(async () => {
+    await new Promise((done) => server.close(done));
+    rmSync(root, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    cloud = {
+      "f/foreman/platform/some-key": { value: PEM, is_secret: true, description: "a" },
+      "f/foreman/some_id": { value: "made-up-id", is_secret: false, description: "" },
+    };
+    own = {};
+    folder = false;
+    writes = [];
+    garble = false;
+  });
+  const copy = (token = "made-up-read-token") =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const child = spawn(resolve(".github/scripts/windmill-copy.sh"), [], {
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          FLOWS_FILE: flowsFile,
+          WINDMILL_ADMIN_PASSWORD: PASSWORD,
+          WINDMILL_CLOUD_READ_TOKEN: token,
+          WINDMILL_CLOUD_HOST: "cloud.example",
+          WINDMILL_WORKSPACE: "foreman",
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+      child.on("close", (status) => done({ status, stdout, stderr }));
+    });
+
+  it("copies each value exactly, secrets as secrets, then changes only what differs, and shows no value", async () => {
+    const first = await copy();
+    expect(first.stderr).toBe("");
+    expect(first.status).toBe(0);
+    expect(own).toEqual(cloud);
+    expect(folder).toBe(true);
+    expect(first.stdout).toContain("2 of 2 values are the same in both.");
+
+    writes = [];
+    cloud["f/foreman/some_id"]!.value = "another-made-up-id";
+    const second = await copy();
+    expect(second.status).toBe(0);
+    expect(writes).toEqual(["f/foreman/some_id"]);
+    expect(own).toEqual(cloud);
+    expect(second.stdout).toContain("`f/foreman/platform/some-key`: the same already");
+    for (const { stdout } of [first, second])
+      expect(stdout).not.toMatch(/MADE UP|made-up-id|made-up-read-token/);
+  });
+
+  it("names a value that Windmill Cloud does not hold, and copies the rest", async () => {
+    delete cloud["f/foreman/platform/some-key"];
+    const { status, stdout } = await copy();
+    expect(status).toBe(0);
+    expect(stdout).toContain(
+      "`f/foreman/platform/some-key`: **not on Windmill Cloud**",
+    );
+    expect(stdout).toContain("1 of 2 values are the same in both.");
+    expect(own).toEqual(cloud);
+  });
+
+  it("stops when Windmill Cloud refuses the key, or when a value reads back changed", async () => {
+    const refused = await copy("wrong");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("(HTTP status 401)");
+    expect(refused.stderr).not.toContain("MADE UP");
+    expect(own).toEqual({});
+    garble = true;
+    const changed = await copy();
+    expect(changed.status).toBe(1);
+    expect(changed.stderr).toContain("does not read back as it was written");
   });
 });

@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-647).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-648).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -32,6 +32,10 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
 4. **A look and a clean-up every night (D-644).** A GitHub Actions job checks that the pod is ready, that every worker answers and that the disk is at most 80% full. A failed check fails the run, and GitHub emails it. The job then empties script versions that a newer one replaced and that are more than 14 days old, as Windmill's own "delete script" does. It keeps a version that an unfinished job still uses. Every version's code stays in git. The same check runs after each change to the cluster.
 5. **The address windmill.didi.build (D-645).** Didi, 2026-12-28: "Yes, put it online". It is one more route on the tunnel we have, so the server opens no port, and only the tunnel's pod may call Windmill. First a job replaces the login that every new Windmill comes with by Didi's own password, a secret of the `platform` environment. Windmill checks that password and its own tokens, so the tunnel passes every path.
 6. **A backup every night (D-647).** The nightly job dumps Windmill's database inside its pod, restores the dump into an empty Postgres of the same version, encrypts it to Didi's public key and puts it in the private bucket `foreman-backups`, folder `windmill`. The clean-up of old versions comes after it. The database holds the flows' secrets, encrypted with a key that is in the same database, so the backup's own encryption is what protects them.
+7. **A job copies the flows' values from Windmill Cloud (D-648).** The plan had Didi paste about 20 keys and ids by hand. Instead, a job that only Didi can start reads each variable `flows/windmill.yaml` names from Windmill Cloud, writes it to our own Windmill through the cluster, reads it back and compares. It needs one new key: a Windmill Cloud token that can only read `f/foreman/*`. The values pass through the job's memory and a private temporary folder, and the log shows paths only.
+   - Rejected: copying by hand. It is slow, and one slip breaks a flow after the switch-over.
+   - Rejected: exporting Windmill Cloud's workspace to a file. The file would hold every key.
+   - The job and its token go away with Windmill Cloud.
 
 ## Constraints
 

@@ -27,7 +27,8 @@
 #     script, which a self-hosted Windmill runs only in its paid edition. It carries an empty lock,
 #     so Windmill starts no job to look for packages. With `auto_parent` the first run creates the
 #     script and a later one adds a version on top of the current one;
-#   - each schedule: `GET .../schedules/exists/<path>`, then `POST .../schedules/create` (enabled)
+#   - each schedule: `GET .../schedules/exists/<path>`, then `POST .../schedules/create` (enabled,
+#     unless SCHEDULES is `off`)
 #     or `POST .../schedules/update/<path>` (which leaves a schedule Didi paused paused);
 #   - each value: `GET .../variables/exists/<path>`, then `POST .../variables/create` or
 #     `POST .../variables/update/<path>`, as runner-token.sh does.
@@ -103,7 +104,8 @@ fi
 echo "::add-mask::$token"
 
 # The Windmill host and workspace: the settings file's own, checked as runner-token.sh checks them.
-host="$(jq -r '.platform.windmill.host // ""' "$SETTINGS_FILE")"
+# While Foreman moves to its own Windmill, WINDMILL_HOST names that one instead (D-648).
+host="${WINDMILL_HOST:-$(jq -r '.platform.windmill.host // ""' "$SETTINGS_FILE")}"
 workspace="$(jq -r '.platform.windmill.workspace // ""' "$SETTINGS_FILE")"
 label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 if [ "${#host}" -gt 253 ] || ! [[ "$host" =~ ^($label\.)+$label$ ]] || [[ "${host##*.}" =~ ^[0-9]+$ ]]; then
@@ -362,7 +364,14 @@ for ((i = 0; i < script_count; i++)); do
   report "- Deployed script \`$path\` (HTTP status $status)."
 done
 
-# The schedules: created enabled; an update changes its cron and time zone, never whether it runs.
+# The schedules: created enabled, or paused when SCHEDULES is `off` (D-648); an update changes its
+# cron and time zone, never whether it runs.
+schedules="${SCHEDULES:-on}"
+case "$schedules" in
+  on) enabled=true ;;
+  off) enabled=false ;;
+  *) refuse "SCHEDULES is neither on nor off." ;;
+esac
 schedule_count="$(jq '.schedules | length' "$manifest")"
 for ((i = 0; i < schedule_count; i++)); do
   path="$(jq -r --argjson i "$i" '.schedules[$i].path' "$manifest")"
@@ -370,7 +379,7 @@ for ((i = 0; i < schedule_count; i++)); do
   present="$(exists schedules "$path")"
   if [ "$present" = "false" ]; then
     url="$api/schedules/create"
-    body='{path: $s.path, schedule: $s.schedule, timezone: $s.timezone, script_path: $s.script_path, is_flow: false, args: {}, enabled: true, cron_version: "v2", description: $description}'
+    body='{path: $s.path, schedule: $s.schedule, timezone: $s.timezone, script_path: $s.script_path, is_flow: false, args: {}, enabled: $enabled, cron_version: "v2", description: $description}'
     done_text="Created"
   else
     url="$api/schedules/update/$path"
@@ -378,7 +387,7 @@ for ((i = 0; i < schedule_count; i++)); do
     done_text="Updated"
   fi
   status="$(
-    jq -c --argjson i "$i" --arg description "$description" ".schedules[\$i] as \$s | $body" "$manifest" |
+    jq -c --argjson i "$i" --argjson enabled "$enabled" --arg description "$description" ".schedules[\$i] as \$s | $body" "$manifest" |
       post_json "$url" "$path"
   )"
   echo "$done_text schedule $path in Windmill (HTTP status $status)."
