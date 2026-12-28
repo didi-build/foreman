@@ -4,8 +4,8 @@ name: Windmill deploy
 # flows/windmill.yaml as a script, its schedules and the plain values the flows read.
 #
 # - `bundle` (no environment, no secret): bundles each entry with esbuild, the bundle files
-#   embedded (O-121), and writes the manifest (scripts/windmill-bundle.ts), kept as an artifact for
-#   one day. Its summary lists each script's path with its bundle's sha256 and size, each schedule,
+#   embedded (O-121), wraps each as one ordinary script (D-637), and writes the manifest (scripts/windmill-bundle.ts), kept as an artifact for
+#   one day. Its summary lists each script's path with its sha256 and size, each schedule,
 #   and each plain value by name with the sha256 of its text. Only this job runs the repository's
 #   TypeScript.
 # - `deploy` (environment `windmill`, main only, no reviewer), only for a run that Didi's merge or
@@ -34,6 +34,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "scripts/windmill-bundle.ts"
+      - "scripts/lib/windmill-script.ts"
       - "infra/kubernetes/platform.ts"
       - "infra/kubernetes/settings/production.json"
       - "infra/kubernetes/settings/agent-runs.json"

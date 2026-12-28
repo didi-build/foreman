@@ -150,7 +150,6 @@ describe("the bundle job's manifest (integration: esbuild on the real entries, D
     for (const [i, flow] of scripts.entries()) {
       const script = empty.manifest.scripts[i];
       expect(script?.path).toBe(`f/foreman/${flow.name}`);
-      expect(script?.content).toBe(readFileSync(flow.entry, "utf8"));
       expect(script?.job_token_scopes, flow.name).toEqual(flow.job_token_scopes);
       const bundle = empty.bundles.get(flow.name) as Uint8Array;
       expect(script?.sha256).toBe(sha(bundle));
@@ -181,7 +180,6 @@ describe("the bundle job's manifest (integration: esbuild on the real entries, D
     const [form] = withSchema;
     expect(Object.keys(form ?? {})).toEqual([
       "path",
-      "content",
       "job_token_scopes",
       "schema",
       "sha256",
@@ -564,7 +562,7 @@ describe("the bundle job's manifest (integration: esbuild on the real entries, D
 });
 
 describe("the bundle job's summary and files (integration, D-371, O-123)", () => {
-  it("lists each script with its bundle's sha256 and size, each schedule, and each value by name and hash only", () => {
+  it("lists each script with its sha256 and size, each schedule, and each value by name and hash only", () => {
     const text = summary(filled);
     for (const script of filled.manifest.scripts)
       expect(text).toContain(
@@ -597,7 +595,7 @@ describe("the bundle job's summary and files (integration, D-371, O-123)", () =>
     writeBundleResult(empty, out);
     expect(readdirSync(out).sort()).toEqual(["bundles", "manifest.json"]);
     expect(readdirSync(join(out, "bundles")).sort()).toEqual(
-      [...empty.bundles.keys()].map((n) => `${n}.js`).sort(),
+      [...empty.bundles.keys()].map((n) => `${n}.ts`).sort(),
     );
     expect(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"))).toEqual(
       empty.manifest,
@@ -654,8 +652,9 @@ describe("the bundle job's summary and files (integration, D-371, O-123)", () =>
       ) as Record<
         string,
         {
-          codebase: string;
-          bundle: string;
+          content: string;
+          lock: string;
+          codebase?: string;
           job_token_scopes: string[];
           schema?: unknown;
         }[]
@@ -663,13 +662,16 @@ describe("the bundle job's summary and files (integration, D-371, O-123)", () =>
       for (const script of filled.manifest.scripts) {
         const stored = scripts[script.path]?.[0];
         expect(stored).toMatchObject({
-          codebase: script.sha256,
-          bundle: script.sha256,
+          language: "bun",
+          lock: '{\n  "dependencies": {}\n}\n//bun.lock\n<empty>',
           // The username in place of the placeholder, on the form's scope only (O-163).
           job_token_scopes: script.job_token_scopes.map((x) =>
             x.replace(FORM_USERNAME_PLACEHOLDER, "test_only_user"),
           ),
         });
+        // The whole text, and no "codebase", which only a paid Windmill runs (D-637).
+        expect(sha(stored?.content ?? ""), script.path).toBe(script.sha256);
+        expect(stored).not.toHaveProperty("codebase");
         expect(stored?.schema, script.path).toEqual(script.schema);
       }
       expect(scripts["f/foreman/set_project_secret"]?.[0]?.job_token_scopes).toEqual([

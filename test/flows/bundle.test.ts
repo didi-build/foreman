@@ -1,6 +1,6 @@
 // Seam: each flow entry as the deploy bundles it (integration: esbuild on the real entries, O-121).
-// Every entry in flows/windmill.yaml is bundled once, as Windmill's codebase mode runs it (CommonJS
-// on Node), and its input graph is checked: no TypeScript compiler (it runs only in the repo map
+// Every entry in flows/windmill.yaml is bundled once, as the deploy's script runs it (CommonJS on
+// Node, D-637), and its input graph is checked: no TypeScript compiler (it runs only in the repo map
 // Job's image), no repository module but the bundle files reader touches the file system, and no
 // flow carries Windmill's run route, so none starts another Windmill job: the one job route a flow
 // holds reads its own job's record, for the Set project secret form's short-lived variable
