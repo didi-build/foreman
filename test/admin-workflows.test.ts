@@ -86,9 +86,24 @@ const JOB_LEVEL_IDENTIFIERS = [
   "CLOUDFLARE_ZONE_ID",
   "STATE_BUCKET",
 ];
-/** The environments: two plan environments with no reviewer (D-339), four Didi approves (D-339, D-362, D-371). */
+/** The environments: two plan environments with no reviewer (D-339), two Didi approves (D-339). */
 const PLAN_ENVIRONMENTS = ["infra-plan", "platform-plan"];
-const APPROVED_ENVIRONMENTS = ["infra", "platform", "database", "windmill"];
+const APPROVED_ENVIRONMENTS = ["infra", "platform"];
+/** Two with no reviewer, used only by a run Didi's merge or Didi started (D-604, ADR 0130). */
+const MERGE_ENVIRONMENTS = ["database", "windmill"];
+/** A run that Didi's merge or Didi started: the approval of a deploy (D-604). */
+const STARTED_BY_DIDI = "github.actor == 'DiademShoukralla'";
+/** The Platform apply: no reviewer for a run Didi started, `platform` for any other (D-604). */
+const PLATFORM_APPLY_ENVIRONMENT = `\${{ ${STARTED_BY_DIDI} && 'platform-add-project' || 'platform' }}`;
+/** The jobs that wait for the database migrations first, reading their run (D-606). */
+const WAITS_FOR_MIGRATIONS = [
+  `${WORKFLOWS.platform}#apply`,
+  `${WORKFLOWS.windmill}#deploy`,
+];
+/** The most that wait takes: ten more minutes in each job's time limit. */
+const MIGRATIONS_WAIT_MINUTES = 10;
+const isMigrationsWait = (step: Step) =>
+  step.run?.includes(".github/scripts/migrations-applied.sh") === true;
 /** Two with no reviewer for the add-only applies, guarded by the add-only check (D-378, D-444). */
 const ADD_ONLY_ENVIRONMENTS = ["infra-add-project", "platform-add-project"];
 
@@ -106,14 +121,16 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
     }
   });
 
-  it("hold no permission at the top, and each job only contents: read, the images job also packages: write", () => {
+  it("hold no permission at the top, and each job only contents: read, the images job also packages: write, and the two that wait for the migrations actions: read", () => {
     for (const { path, wf } of all) {
       expect(wf.permissions, path).toEqual({});
       for (const [id, job] of Object.entries(wf.jobs)) {
         const expected =
           path === WORKFLOWS.images && id === "build"
             ? { contents: "read", packages: "write" }
-            : { contents: "read" };
+            : WAITS_FOR_MIGRATIONS.includes(`${path}#${id}`)
+              ? { contents: "read", actions: "read" }
+              : { contents: "read" };
         expect(job.permissions, `${path} ${id}`).toEqual(expected);
       }
     }
@@ -169,7 +186,13 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
         const usesSecrets = SECRET_REFERENCE.test(JSON.stringify(job));
         if (usesSecrets) {
           expect(
-            [...PLAN_ENVIRONMENTS, ...APPROVED_ENVIRONMENTS, ...ADD_ONLY_ENVIRONMENTS],
+            [
+              ...PLAN_ENVIRONMENTS,
+              ...APPROVED_ENVIRONMENTS,
+              ...MERGE_ENVIRONMENTS,
+              ...ADD_ONLY_ENVIRONMENTS,
+              PLATFORM_APPLY_ENVIRONMENT,
+            ],
             label,
           ).toContain(job.environment);
         }
@@ -196,7 +219,40 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
     }
   });
 
-  it("plan in the plan environments, and apply and set Secrets only in the ones Didi approves, but for the add-only applies", () => {
+  it("deploy without a reviewer only for a run Didi's merge or Didi started: any other run is skipped, or waits for Didi in platform (D-604)", () => {
+    expect(workflow(WORKFLOWS.database).jobs.migrate?.if).toBe(
+      `github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`,
+    );
+    expect(workflow(WORKFLOWS.windmill).jobs.deploy?.if).toBe(
+      `github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`,
+    );
+    expect(workflow(WORKFLOWS.platform).jobs.apply?.environment).toBe(
+      PLATFORM_APPLY_ENVIRONMENT,
+    );
+  });
+
+  it("wait for the database migrations before any secret is read, in each job that puts new code live (D-606)", () => {
+    for (const { path, wf } of all) {
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        const label = `${path}#${id}`;
+        const wait = job.steps.findIndex(isMigrationsWait);
+        if (!WAITS_FOR_MIGRATIONS.includes(label)) {
+          expect(wait, label).toBe(-1);
+          continue;
+        }
+        expect(wait, label).toBeGreaterThan(-1);
+        expect(job.steps[wait]?.env, label).toEqual({
+          GH_TOKEN: "${{ github.token }}",
+        });
+        const firstSecret = job.steps.findIndex((s) =>
+          SECRET_REFERENCE.test(JSON.stringify(s)),
+        );
+        expect(firstSecret, label).toBeGreaterThan(wait);
+      }
+    }
+  });
+
+  it("plan in the plan environments, and apply the infrastructure and set Secrets only in the ones Didi approves, but for the add-only applies", () => {
     const environments = Object.fromEntries(
       all.flatMap(({ path, wf }) =>
         Object.entries(wf.jobs).map(([id, job]) => [
@@ -212,7 +268,7 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
       [`${WORKFLOWS.infra}#add-only-apply`]: "infra-add-project",
       [`${WORKFLOWS.platform}#render`]: null,
       [`${WORKFLOWS.platform}#plan`]: "platform-plan",
-      [`${WORKFLOWS.platform}#apply`]: "platform",
+      [`${WORKFLOWS.platform}#apply`]: PLATFORM_APPLY_ENVIRONMENT,
       [`${WORKFLOWS.platform}#add-only-apply`]: "platform-add-project",
       [`${WORKFLOWS.platform}#cluster-secrets`]: "platform",
       [`${WORKFLOWS.platform}#runner-token`]: "platform",
@@ -398,8 +454,10 @@ describe("the platform workflow (unit: D-339, D-340)", () => {
       "runner-token",
     ]);
     for (const [id, job] of credentialJobs) {
+      // The apply fetches its credential after the wait for the migrations (D-606).
+      const wait = job.steps.some(isMigrationsWait) ? MIGRATIONS_WAIT_MINUTES : 0;
       expect(job.env?.CREDENTIAL_SECONDS, id).toBe(
-        String((job["timeout-minutes"] ?? 0) * 60),
+        String(((job["timeout-minutes"] ?? 0) - wait) * 60),
       );
       const fetch = job.steps.find((s) =>
         s.run?.includes("cluster-credential.sh"),
@@ -707,7 +765,12 @@ describe("the add-only applies (unit: D-378, D-444, ADR 0118 appendix B, O-158)"
   const platform = workflow(WORKFLOWS.platform);
   const infra = workflow(WORKFLOWS.infra);
   const cases = [
-    { key: "platform", wf: platform, changed: "changed", reviewed: "platform" },
+    {
+      key: "platform",
+      wf: platform,
+      changed: "changed",
+      reviewed: PLATFORM_APPLY_ENVIRONMENT,
+    },
     { key: "infra", wf: infra, changed: "changes", reviewed: "infra" },
   ] as const;
   /** The org and repository secrets of D-361: identifiers every environment reads the same way. */
@@ -841,7 +904,10 @@ describe("the add-only applies (unit: D-378, D-444, ADR 0118 appendix B, O-158)"
 
   it("shares every step of the reviewed apply, adding only the second check, Node for it and the summary line", () => {
     for (const { key, wf } of cases) {
-      const reviewed = (wf.jobs.apply as Job).steps.map(unnamed);
+      // A new project needs no migration, so only the reviewed apply waits for them (D-606).
+      const reviewed = (wf.jobs.apply as Job).steps
+        .filter((s) => !isMigrationsWait(s))
+        .map(unnamed);
       const addOnly = (wf.jobs["add-only-apply"] as Job).steps;
       const added = addOnly.filter(
         (s) =>
@@ -855,7 +921,10 @@ describe("the add-only applies (unit: D-378, D-444, ADR 0118 appendix B, O-158)"
       );
       const job = wf.jobs["add-only-apply"] as Job;
       const apply = wf.jobs.apply as Job;
-      expect(job["timeout-minutes"], key).toBe(apply["timeout-minutes"]);
+      expect(job["timeout-minutes"], key).toBe(
+        (apply["timeout-minutes"] ?? 0) -
+          (key === "platform" ? MIGRATIONS_WAIT_MINUTES : 0),
+      );
       expect(job.env, key).toEqual(apply.env);
       expect(job.permissions, key).toEqual({ contents: "read" });
     }
@@ -1287,11 +1356,11 @@ describe("the database migrations workflow (unit: D-362, O-115)", () => {
     expect(raw).not.toMatch(/pull_request|workflow_run|schedule:/);
   });
 
-  it("has one job, on main only, in the environment database Didi approves, with a time limit and only contents: read", () => {
+  it("has one job, on main only, in the environment database, for a run Didi started (D-604), with a time limit and only contents: read", () => {
     expect(wf.permissions).toEqual({});
     expect(Object.keys(wf.jobs)).toEqual(["migrate"]);
     expect(job.name).toBe("db-migrate");
-    expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    expect(job.if).toBe(`github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`);
     expect(job.environment).toBe("database");
     expect(job.permissions).toEqual({ contents: "read" });
     expect(job["timeout-minutes"]).toBeGreaterThan(0);
@@ -1554,29 +1623,31 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     expect(bundle.outputs).toBeUndefined();
   });
 
-  it("deploys in the environment windmill Didi approves, after the bundle, from .github/ and the settings file only, running no npm, node or repository code", () => {
+  it("deploys in the environment windmill, for a run Didi started (D-604), after the bundle and the migrations, from .github/ and the settings file only, running no npm, node or repository code", () => {
     expect(deploy.environment).toBe("windmill");
     expect(deploy.needs).toBe("bundle");
-    expect(deploy.if).toBe("github.ref == 'refs/heads/main'");
-    expect(deploy.permissions).toEqual({ contents: "read" });
+    expect(deploy.if).toBe(`github.ref == 'refs/heads/main' && ${STARTED_BY_DIDI}`);
+    expect(deploy.permissions).toEqual({ contents: "read", actions: "read" });
     expect(deploy["timeout-minutes"]).toBeLessThanOrEqual(30);
     expect(deploy.env).toBeUndefined();
     expect(deploy.outputs).toBeUndefined();
     expect(deploy.steps.map((s) => s.uses ?? "run")).toEqual([
       "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+      "run",
       "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
       "run",
     ]);
+    expect(isMigrationsWait(deploy.steps[1] as Step)).toBe(true);
     expect(deploy.steps[0]?.with).toEqual({
       "persist-credentials": false,
       "sparse-checkout": `/.github/\n/${SETTINGS_FILE}\n`,
       "sparse-checkout-cone-mode": false,
     });
-    expect(deploy.steps[1]?.with).toEqual({
+    expect(deploy.steps[2]?.with).toEqual({
       name: bundle.steps[4]?.with?.name,
       path: "${{ runner.temp }}/windmill-deploy",
     });
-    const commands = (deploy.steps[2]?.run ?? "")
+    const commands = (deploy.steps[3]?.run ?? "")
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "" && !line.startsWith("#"));
@@ -1595,7 +1666,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
 
   it("gives WINDMILL_DEPLOY_TOKEN only to the step that runs the protected script, and no other workflow names it", () => {
     // Beside it, the variable naming Didi's Windmill username for the form's scope (O-163).
-    expect(deploy.steps[2]?.env).toEqual({
+    expect(deploy.steps[3]?.env).toEqual({
       WINDMILL_DEPLOY_TOKEN: "${{ secrets.WINDMILL_DEPLOY_TOKEN }}",
       WINDMILL_FORM_USERNAME: "${{ vars.WINDMILL_FORM_USERNAME }}",
     });
@@ -1739,7 +1810,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     expect(row).toContain("15");
     // The environment comes first, with its rules, as step 9a's does.
     expect(step15).toContain(
-      "name it `windmill`. Required reviewers: Didi only. Deployment branches: Selected branches, `main` only.",
+      "name it `windmill`. Required reviewers: none (D-604). Deployment branches: Selected branches, `main` only.",
     );
   });
 });

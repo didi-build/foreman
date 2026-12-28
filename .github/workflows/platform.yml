@@ -2,7 +2,7 @@ name: Platform
 
 # The cluster's standing Kubernetes objects and its Secrets, from main (D-339, D-340, O-105). This
 # replaces first-hosting steps 7, 8, 9 and 10 and the cluster Secrets of step 15, and adds a
-# project: its file in the settings repository, then this plan and Didi's approval.
+# project: its file in the settings repository, then this plan and its apply.
 #
 # - `render` (no environment, no secret): resolves the settings repository didi-build/foreman-
 #   projects' main to one commit (.github/scripts/projects-commit.sh; a run started by hand may
@@ -20,9 +20,11 @@ name: Platform
 #   --server-side`, published as the kind, namespace and name of each object to create or
 #   change, never content. When there are changes, it runs the add-only check and sets
 #   `add_only`: true only when the check passed, false on a refusal, an error or any doubt.
-# - `apply` (environment `platform`, main only, Didi the required reviewer): only when the plan
-#   has changes that are not add-only, puts the address in its own copy the same way and applies
-#   the rendered objects the plan read, then runs the runbook's checks: the RBAC `kubectl auth
+# - `apply` (main only): only when the plan has changes that are not add-only. A run that Didi's
+#   merge or Didi started applies at once, in `platform-add-project`, which has no reviewer: the
+#   merge is the approval (D-604, ADR 0130). A run anyone else started waits for Didi in
+#   `platform`. The job waits for the database migrations (migrations-applied.sh, D-606), puts the
+#   address in its own copy the same way and applies the rendered objects the plan read, then runs the runbook's checks: the RBAC `kubectl auth
 #   can-i` list, default deny, and pods on their pools.
 # - `add-only-apply` (environment `platform-add-project`, main only, no reviewer, D-378, D-444):
 #   only when the plan has changes and its add-only check passed
@@ -247,10 +249,13 @@ jobs:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.changed == 'true' && needs.plan.outputs.add_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: platform
+    timeout-minutes: 30
+    # Didi's merge is the approval (D-604, ADR 0130): a run Didi started applies in the environment
+    # with no reviewer. A run anyone else started, such as the runner, waits for Didi.
+    environment: ${{ github.actor == 'DiademShoukralla' && 'platform-add-project' || 'platform' }}
     permissions:
       contents: read
+      actions: read
     env:
       CREDENTIAL_SECONDS: "1200"
     steps:
@@ -258,6 +263,12 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github
+      - name: Wait for the database migrations (D-606)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          .github/scripts/migrations-applied.sh
       - name: Fetch the rendered objects the plan read
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

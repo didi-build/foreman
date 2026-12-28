@@ -369,7 +369,7 @@ describe("the daily check keeps a Foreman release in sight until Didi applies it
         applied: null,
       }),
     ).toBe(
-      `${FOREMAN_UPGRADE_WAITING}: the images built from commit eeeeeee (Images run #88) are not applied; no recent Platform run on main shows the cluster matching its commit. Copy the pins from that Images run's foreman-images artifact into infra/kubernetes/settings/production.json, merge, and approve the Platform apply.`,
+      `${FOREMAN_UPGRADE_WAITING}: the images built from commit eeeeeee (Images run #88) are not applied; no recent Platform run on main shows the cluster matching its commit. Copy the pins from that Images run's foreman-images artifact into infra/kubernetes/settings/production.json and merge: the Platform run then applies them.`,
     );
     const { t } = await merged("cluster");
     const options = { holdReleaseRequestFlow: "f/foreman/hold_release_request" };

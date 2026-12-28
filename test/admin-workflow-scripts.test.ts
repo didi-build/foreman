@@ -4301,3 +4301,85 @@ describe.skipIf(process.platform === "win32")(
     });
   },
 );
+
+// The migrations wait runs against a fake `gh` that answers each call with the next line it is
+// given (the last one from then on); an empty line is a call that fails.
+describe.skipIf(process.platform === "win32")(
+  "migrations-applied.sh (integration: D-606, ADR 0130)",
+  () => {
+    const URL = "https://github.example/runs/1";
+    const waitFor = (answers: string[]) => {
+      const root = mkdtempSync(join(tmpdir(), "migrations-applied-"));
+      roots.push(root);
+      writeFileSync(join(root, "answers"), `${answers.join("\n")}\n`);
+      writeFileSync(
+        join(root, "gh"),
+        [
+          "#!/usr/bin/env bash",
+          'printf "%s\\n" "$*" >>"$FAKE_ROOT/calls"',
+          'n="$(wc -l <"$FAKE_ROOT/calls")"',
+          'total="$(wc -l <"$FAKE_ROOT/answers")"',
+          'if [ "$n" -gt "$total" ]; then n="$total"; fi',
+          'line="$(sed -n "${n}p" "$FAKE_ROOT/answers")"',
+          'if [ -z "$line" ]; then echo "HTTP 502" >&2; exit 1; fi',
+          'printf "%s\\n" "$line"',
+        ].join("\n"),
+      );
+      chmodSync(join(root, "gh"), 0o755);
+      const result = spawnSync("bash", [join(SCRIPTS, "migrations-applied.sh")], {
+        encoding: "utf8",
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          FAKE_ROOT: root,
+          GH_TOKEN: "made-up",
+          GITHUB_REPOSITORY: "owner/name",
+          WAIT_ATTEMPTS: "3",
+          WAIT_SECONDS: "0",
+        },
+      });
+      const calls = readFileSync(join(root, "calls"), "utf8").trim().split("\n");
+      return { status: result.status, out: result.stdout, calls };
+    };
+
+    it("passes at once when the newest run on main succeeded", () => {
+      const { status, calls } = waitFor([`completed success ${URL}`]);
+      expect(status).toBe(0);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain(
+        "repos/owner/name/actions/workflows/db-migrate.yml/runs?branch=main&per_page=1",
+      );
+    });
+
+    it("waits for a run that is not finished, and through a call that fails", () => {
+      const { status, calls } = waitFor([
+        `in_progress null ${URL}`,
+        "",
+        `completed success ${URL}`,
+      ]);
+      expect(status).toBe(0);
+      expect(calls).toHaveLength(3);
+    });
+
+    it.each(["failure", "cancelled", "skipped", "timed_out"])(
+      "stops the deploy when the newest run ended as %s",
+      (conclusion) => {
+        const { status, out, calls } = waitFor([`completed ${conclusion} ${URL}`]);
+        expect(status).toBe(1);
+        expect(out).toContain(
+          `ended as '${conclusion}', so nothing is deployed: ${URL}`,
+        );
+        expect(calls).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ["never finishes", `waiting null ${URL}`],
+      ["can never be read", ""],
+    ])("stops the deploy when the run %s", (_, answer) => {
+      const { status, out, calls } = waitFor([answer]);
+      expect(status).toBe(1);
+      expect(out).toContain("did not finish in time, so nothing is deployed");
+      expect(calls).toHaveLength(3);
+    });
+  },
+);
