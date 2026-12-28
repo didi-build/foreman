@@ -170,8 +170,8 @@ export const GOOGLE_PROXY = {
   hosts: [GOOGLE_TOKEN_URL, GOOGLE_KEYS_URL].map((url) => new URL(url).hostname),
 } as const;
 
-/** The provider the chat's model is on (ADR 0128): the one its route names (migration 0050). */
-const CHAT_PROVIDER = "anthropic";
+/** The provider the chat's model is on (ADR 0128): the one its route names (migration 0054). */
+const CHAT_PROVIDER = "deepinfra";
 
 /**
  * The chat's way to its model (ADR 0128, D-595): the same image again, which adds the model's key.
