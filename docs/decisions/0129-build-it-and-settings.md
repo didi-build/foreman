@@ -85,4 +85,4 @@ Item 6, the builders' step notes, waits until the builder stalls are fixed, as A
 ## Open points
 
 - Cancelling a build from the app. It stays on Windmill for now.
-- Answering design picks and other requests from the app (ADR 0125, version 1.1).
+- Answering design picks and other requests from the app (ADR 0125, version 1.1). Settled by [ADR 0131](./0131-answer-requests-in-the-app.md).

@@ -155,7 +155,9 @@ function statusOf(work: AppWork, projectName: string): string {
     ...(work.steps.length > 0 ? [`${done} of ${work.steps.length} steps done`] : []),
     ...(current ? [`now: ${current.title}`] : []),
     work.working ? "someone is on it now" : "nobody is on it right now",
-    ...work.needs.map(({ text }) => `needs Didi: ${text}`),
+    ...work.needs.map(({ text, request }) =>
+      request?.answered ? `Didi answered: ${text}` : `needs Didi: ${text}`,
+    ),
   ].join("; ");
 }
 

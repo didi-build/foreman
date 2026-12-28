@@ -65,6 +65,7 @@ describe("a tap on Build it", () => {
   it("is Didi's approval of that plan: its idea has the thread's id, and Triage starts", async () => {
     const { f, id } = await tapped();
     expect(await buildFlow(f.deps)).toEqual({
+      answers: [],
       heldBy: null,
       builds: [{ threadId: id, outcome: "accepted" }],
     });
@@ -131,7 +132,11 @@ describe("a tap on Build it", () => {
     async (key) => {
       const { f } = await tapped();
       await f.setting(key, true);
-      expect(await buildFlow(f.deps)).toEqual({ heldBy: key, builds: [] });
+      expect(await buildFlow(f.deps)).toEqual({
+        answers: [],
+        heldBy: key,
+        builds: [],
+      });
       expect(await ideas(f)).toEqual([]);
       await f.setting(key, false);
       expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);

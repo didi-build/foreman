@@ -342,7 +342,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -392,6 +392,20 @@ The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. 
 `chat_builds` (migration 0051, ADR 0129): Didi's tap on "Build it", at most one for each thread: `chat_id`, `plan_version`, `hash` and `at`. The runner submits and approves that plan. The idea it makes has the thread's id.
 
 Roles: `factory_app` inserts and reads. The runner reads.
+
+## app_answers (migration 0055)
+
+Didi's answers to open requests from the app (ADR 0131, D-610). Append-only.
+
+| Column          | Type        | Notes                                                                   |
+| --------------- | ----------- | ----------------------------------------------------------------------- |
+| gate_request_id | uuid pk fk  | `gate_requests`. One answer for each request                            |
+| choice          | text        | `approve`, `changes_requested` or `reject`                              |
+| options         | text[]      | The names of the request's options it picks                             |
+| words           | text        | As Didi typed them, at most 8,000 characters. Empty when there are none |
+| at              | timestamptz |                                                                         |
+
+Roles: `factory_app` inserts and reads. The runner reads an answer whose request is still open, checks it again and records it as a decision.
 
 ## project_summaries and the plan views (migration 0053, ADR 0128, D-602)
 

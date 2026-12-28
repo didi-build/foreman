@@ -1,6 +1,7 @@
 // The one Windmill flow that the app's service starts (ADR 0129, D-598): after Didi's tap on "Build
-// it" is stored. The token can start nothing else, and the call goes through the shared Windmill
-// proxy (./client.ts). Without a token every start is refused, and the reconcile pass takes the tap.
+// it", or an answer to a request (ADR 0131), is stored. The token can start nothing else, and the
+// call goes through the shared Windmill proxy (./client.ts). Without a token every start is refused,
+// and the reconcile pass takes what waits.
 import {
   NotBuiltError,
   windmillScripts,

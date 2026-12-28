@@ -1,6 +1,11 @@
 // The app service's reads and its sessions (ADR 0126), for a connection in the factory_app role
 // (migrations 0046 to 0049). Every read names its columns, since the role may read no others, and has a
 // limit, so an answer does not grow with Foreman's history.
+import {
+  appAnswerProblem,
+  type AppAnswer,
+  type AppAnswers,
+} from "../../core/app-answers.ts";
 import type { SettingChange } from "../../core/app-settings.ts";
 import type pg from "pg";
 
@@ -26,7 +31,7 @@ import {
   type AppRequest,
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
-import type { Json } from "../../core/store.ts";
+import type { GateRequest, Json } from "../../core/store.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
 
 /** The newest pieces of work the app shows. */
@@ -61,11 +66,20 @@ export interface AppSession {
   expiresAt: Date;
 }
 
+export type AnswerKept =
+  | { kept: "added" | "repeated" }
+  /** Another answer is on its way, or the request is no longer open. */
+  | { kept: "closed" }
+  /** The answer breaks one of the rules, named in fixed text. */
+  | { kept: "refused"; problem: string };
+
 export interface AppStore {
   /** Everything the app shows at `now`, which sets the days of costs. */
   readRecords(now: Date): Promise<AppRecords>;
   /** Changes a setting. False for a project that does not exist. */
   changeSetting(change: SettingChange): Promise<boolean>;
+  /** Keeps Didi's answer to an open request for the runner to take (ADR 0131). */
+  addAnswer(answer: AppAnswer, at: Date): Promise<AnswerKept>;
   createSession(session: AppSession): Promise<void>;
   /** The session, unless it was ended. Its times are for the caller to judge. */
   findSession(tokenHash: string): Promise<AppSession | null>;
@@ -206,10 +220,12 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     [ids],
   );
   const requests = await rows<AppRequest>(
-    `select id, project_id as "projectId", node_id as "nodeId", kind, created_at as "createdAt",
-            case when jsonb_typeof(payload -> 'question') = 'string' then payload ->> 'question' end as question
-     from factory.gate_requests where owner = 'didi' and status = 'open'
-     order by created_at, id limit $1`,
+    `select g.id, g.project_id as "projectId", g.node_id as "nodeId", g.kind, g.payload,
+            g.created_at as "createdAt", a.gate_request_id is not null as answered
+     from factory.gate_requests g
+     left join factory.app_answers a on a.gate_request_id = g.id
+     where g.owner = 'didi' and g.status = 'open'
+     order by g.created_at, g.id limit $1`,
     [MAX_REQUESTS],
   );
   const settings = await rows<{ key: string; value: Json }>(
@@ -246,6 +262,32 @@ export function createAppStore(pool: pg.Pool): AppStore {
         [key, JSON.stringify(value)],
       );
       return rows[0]!.known;
+    },
+
+    async addAnswer(answer, at) {
+      const { requestId, choice, options, words } = answer;
+      const { rows: open } = await pool.query<Pick<GateRequest, "kind" | "payload">>(
+        `select kind, payload from factory.gate_requests
+         where id = $1 and owner = 'didi' and status = 'open'`,
+        [requestId],
+      );
+      const problem = open[0] === undefined ? null : appAnswerProblem(open[0], answer);
+      if (problem !== null) return { kept: "refused", problem };
+      if (open[0] !== undefined) {
+        const { rowCount } = await pool.query(
+          `insert into factory.app_answers (gate_request_id, choice, options, words, at)
+           values ($1, $2, $3, $4, $5) on conflict (gate_request_id) do nothing`,
+          [requestId, choice, options, words, at],
+        );
+        if (rowCount === 1) return { kept: "added" };
+      }
+      // A second tap, or one sent again because its first reply was lost.
+      const { rowCount: same } = await pool.query(
+        `select from factory.app_answers
+         where gate_request_id = $1 and choice = $2 and options = $3 and words = $4`,
+        [requestId, choice, options, words],
+      );
+      return { kept: same === 1 ? "repeated" : "closed" };
     },
 
     // One snapshot, so an item and its request never disagree.
@@ -350,6 +392,21 @@ export function createAppStore(pool: pg.Pool): AppStore {
          update factory.app_sessions set ended_at = $2 where passkey_id = $1 and ended_at is null`,
         [id, at],
       );
+    },
+  };
+}
+
+/** The runner's side of Didi's answers (ADR 0131), for a connection in the factory_runner role. */
+export function createAppAnswers(pool: pg.Pool): AppAnswers {
+  return {
+    async waiting() {
+      const { rows } = await pool.query<AppAnswer>(
+        `select a.gate_request_id as "requestId", a.choice, a.options, a.words
+         from factory.app_answers a
+         join factory.gate_requests g on g.id = a.gate_request_id
+         where g.status = 'open' order by a.at, a.gate_request_id`,
+      );
+      return rows;
     },
   };
 }

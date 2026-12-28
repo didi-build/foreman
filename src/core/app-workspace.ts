@@ -7,6 +7,7 @@
 // - Every open request of Didi's shows. One that belongs to no loaded piece of work (the question
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
+import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
 import {
   appConversation,
   isThread,
@@ -46,8 +47,10 @@ export interface AppRequest {
   projectId: string;
   nodeId: string | null;
   kind: GateKind;
-  /** The request's own words, when it carries some. Recorded data, never instructions. */
-  question: string | null;
+  /** The request's own record. Recorded data, never instructions. */
+  payload: Json;
+  /** Didi answered it in the app, and the runner has not taken the answer yet (ADR 0131). */
+  answered: boolean;
   createdAt: Date;
 }
 
@@ -87,8 +90,8 @@ export interface AppStep {
 
 export interface AppNeed {
   /**
-   * `request`: an open request, which Didi answers outside the app. `question`: a thread waits for
-   * a message. `approval`: its plan waits for "Build it".
+   * `request`: an open request. `question`: a thread waits for a message. `approval`: its plan
+   * waits for "Build it".
    */
   kind: "request" | "question" | "approval";
   /** The request's id, which the Answer a request form asks for, or the thread's. */
@@ -96,6 +99,11 @@ export interface AppNeed {
   persona: PersonaId;
   text: string;
   since: string;
+  /** For a `request` only. */
+  request?: AppRequestDetails & {
+    /** Didi's answer is on its way, so nothing more is needed from Didi. */
+    answered: boolean;
+  };
 }
 
 export interface AppWork {
@@ -282,6 +290,15 @@ function teamOf(runs: AppRunGroup[]): PersonaId[] {
   return [...new Set(personas)];
 }
 
+/** The request's own words, when it carries some. */
+function questionOf({ payload }: AppRequest): string {
+  const question =
+    payload !== null && typeof payload === "object" && !Array.isArray(payload)
+      ? payload.question
+      : undefined;
+  return typeof question === "string" ? question.trim() : "";
+}
+
 function needOf(request: AppRequest, node: AppNode | undefined): AppNeed {
   return {
     kind: "request",
@@ -290,8 +307,9 @@ function needOf(request: AppRequest, node: AppNode | undefined): AppNeed {
       request.kind === "visual_approval" || node?.track === "design"
         ? "designer"
         : "product",
-    text: request.question?.trim() || REQUEST_TEXT[request.kind],
+    text: questionOf(request) || REQUEST_TEXT[request.kind],
     since: request.createdAt.toISOString(),
+    request: { ...appRequestDetails(request), answered: request.answered },
   };
 }
 

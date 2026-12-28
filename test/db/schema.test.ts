@@ -218,7 +218,7 @@ describe.skipIf(!adminUrl)(
       // checks' numbers and 0048 the app's passkeys (ADR 0126), 0049 the app's four tables of
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
       // and 0053 the summaries of code (D-602).
-      expect(Number(count.out)).toBe(31);
+      expect(Number(count.out)).toBe(32);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */
