@@ -3,6 +3,7 @@
 // counters live in the core.
 import pg from "pg";
 
+import { readClosures } from "./closures.ts";
 import {
   StoreConflictError,
   type CounterKind,
@@ -882,6 +883,8 @@ function ops(db: Queryable): StoreOps {
         )
       ).map(toProjectSecretName);
     },
+
+    listClosures: () => readClosures(rows),
   };
 }
 

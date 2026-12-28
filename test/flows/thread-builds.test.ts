@@ -10,6 +10,8 @@ import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { chatEvents, didi, said } from "../../src/core/chat-testing.ts";
 import { chatPlanHash } from "../../src/core/chat.ts";
+import { createMemoryStore } from "../../src/core/memory-store.ts";
+import type { Closure } from "../../src/core/store.ts";
 import { latestSubmission, planApprovalTopic } from "../../src/core/plans.ts";
 import { repoMapBrief } from "../../src/core/repo-map.ts";
 import { REPO } from "../reconcile-fixture.ts";
@@ -28,7 +30,8 @@ const PLAN = {
 };
 
 async function tapped(over: Partial<ChatRecord> = {}) {
-  const f = await createFlowFixture();
+  const closures: Closure[] = [];
+  const f = await createFlowFixture({ store: createMemoryStore(closures) });
   const read = f.clock.now;
   f.clock.now = () => {
     f.advanceMinutes(1 / 60);
@@ -53,7 +56,7 @@ async function tapped(over: Partial<ChatRecord> = {}) {
     build: { planVersion: 1, hash: chatPlanHash(PLAN) },
     ...over,
   });
-  return { f, id };
+  return { f, id, closures };
 }
 
 const ideas = (f: FlowFixture) =>
@@ -149,6 +152,20 @@ describe("a tap on Build it", () => {
     expect((await buildFlow(f.deps)).builds).toEqual([]);
     expect(await ideas(f)).toEqual([]);
     await f.setting("paused_projects", []);
+    expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
+  });
+
+  it("waits while its thread is closed or its project archived (ADR 0134)", async () => {
+    const { f, id, closures } = await tapped();
+    const mark = { workId: null, projectId: null, reason: "", at: f.clock.now() };
+    for (const closure of [
+      { ...mark, workId: id, mark: "wont_do" },
+      { ...mark, projectId: f.projectId, mark: "archived" },
+    ] as const) {
+      closures.push(closure);
+      expect((await buildFlow(f.deps)).builds).toEqual([]);
+      closures.pop();
+    }
     expect((await buildFlow(f.deps)).builds).toMatchObject([{ outcome: "accepted" }]);
   });
 

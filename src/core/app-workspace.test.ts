@@ -9,6 +9,7 @@ import {
   type AppRecords,
   type AppRequest,
 } from "./app-workspace.ts";
+import type { Closure } from "./store.ts";
 
 const NOW = new Date("2026-12-22T03:30:00Z");
 let minute = 0;
@@ -62,6 +63,7 @@ function show(over: Partial<AppRecords>) {
     runs: [],
     settings: {},
     chats: [],
+    closures: [],
     insights: {
       costs: [],
       reports: [],
@@ -251,6 +253,66 @@ describe("what needs Didi", () => {
   });
 });
 
+describe("what Didi closed or archived (ADR 0134)", () => {
+  const AT = new Date("2026-12-20T10:00:00Z");
+  const mark = (over: Partial<Closure>): Closure => ({
+    workId: null,
+    projectId: null,
+    mark: "wont_do",
+    reason: "",
+    at: AT,
+    ...over,
+  });
+
+  it("asks nothing for a closed plan, and says how it was closed", () => {
+    const [work] = works({
+      nodes: [idea("a"), node("x")],
+      edges: [split("a", "x")],
+      requests: [request("r1", { nodeId: "x" })],
+      closures: [mark({ workId: "a", reason: "Not needed" })],
+    });
+    expect(work).toMatchObject({
+      needs: [],
+      canClose: false,
+      closed: { mark: "wont_do", reason: "Not needed", at: AT.toISOString() },
+    });
+  });
+
+  it("can close what is open, but not finished work or a request about no item", () => {
+    const shown = works({
+      nodes: [idea("a"), idea("b"), node("x", { state: "done" })],
+      edges: [split("b", "x")],
+      requests: [request("r1")],
+    });
+    expect(new Map(shown.map(({ id, canClose }) => [id, canClose]))).toEqual(
+      new Map([
+        ["a", true],
+        ["b", false],
+        ["r1", false],
+      ]),
+    );
+  });
+
+  it("does not bring back a rejected idea because of a request on it", () => {
+    const shown = works({
+      nodes: [idea("a", "rejected")],
+      requests: [request("r1", { nodeId: "a" })],
+      closures: [mark({ workId: "a" })],
+    });
+    expect(shown).toEqual([]);
+  });
+
+  it("leaves out an archived project's work and requests, and keeps its name for costs", () => {
+    const { projects, works: shown } = show({
+      nodes: [idea("a"), idea("b", "handed_off", { projectId: "p2" })],
+      requests: [request("r1")],
+      closures: [mark({ projectId: "p1", mark: "archived" })],
+    }).workspace;
+    expect(shown.map(({ id }) => id)).toEqual(["b"]);
+    expect(projects).toMatchObject([{ id: "p1", archivedAt: AT.toISOString() }]);
+  });
+});
+
 describe("the rest of the answer", () => {
   it("uses the day in Toronto, not the UTC one", () => {
     expect(show({}).workspace.today).toBe("2026-12-21");
@@ -282,6 +344,7 @@ describe("the rest of the answer", () => {
       hasFileStorage: false,
       packageRegistries: ["registry.example"],
       paused: true,
+      archivedAt: null,
     });
   });
 });
