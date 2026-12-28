@@ -441,6 +441,76 @@
         "detail": "the Workers plan",
         "usdPerMonth": 5
       }
+    ],
+    "servers": [
+      {
+        "id": "platform",
+        "name": "Platform server",
+        "detail": "Always on. It runs Foreman's own services.",
+        "cpus": 2,
+        "memoryGb": 4,
+        "diskGb": 80,
+        "region": "Toronto",
+        "usdPerMonth": 24,
+        "runs": [
+          {
+            "name": "app-server",
+            "detail": "this app's data and the chat"
+          },
+          {
+            "name": "chat-proxy",
+            "detail": "the chat's way to its model"
+          },
+          {
+            "name": "google-proxy",
+            "detail": "the sign-in's way to Google"
+          },
+          {
+            "name": "state-api",
+            "detail": "what the agents may read and record"
+          },
+          {
+            "name": "github-receiver",
+            "detail": "news from GitHub"
+          },
+          {
+            "name": "windmill-proxy",
+            "detail": "the services' way to Windmill"
+          },
+          {
+            "name": "run-watcher",
+            "detail": "notices when an agent run ends"
+          },
+          {
+            "name": "cloudflared",
+            "detail": "the way in from the internet"
+          }
+        ]
+      },
+      {
+        "id": "agents",
+        "name": "Agents server",
+        "detail": "Works only while a run is going, and is paid for all month.",
+        "cpus": 2,
+        "memoryGb": 4,
+        "diskGb": 80,
+        "region": "Toronto",
+        "usdPerMonth": 24,
+        "runs": [
+          {
+            "name": "Agent runs",
+            "detail": "Developer, Quality, Designer and the others"
+          },
+          {
+            "name": "Weekly model test",
+            "detail": "the same cases for every model"
+          },
+          {
+            "name": "Code summaries",
+            "detail": "the map of a project's code for the agents"
+          }
+        ]
+      }
     ]
   },
   "team": {

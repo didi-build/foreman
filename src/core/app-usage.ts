@@ -1,7 +1,10 @@
 // What the models used, for the graphs in the app's Insights (ADR 0132): dollars, requests and
 // tokens by Toronto day and model, from DeepInfra's bill (./model-bills.ts) and Foreman's own
-// records. Those are the agents' runs, the chat and the weekly model test. The fixed bills beside them make up the overview of all costs. Pure.
+// records. Those are the agents' runs, the chat and the weekly model test. The fixed bills beside
+// them make up the overview of all costs, and the servers (./app-servers.ts) are what the largest
+// of those pays for. Pure.
 
+import { APP_SERVERS, type AppServer } from "./app-servers.ts";
 import type { BilledModel } from "./store.ts";
 import { addDays } from "./toronto-day.ts";
 
@@ -41,6 +44,8 @@ export interface AppUsage {
   /** The last day whose DeepInfra numbers are its bill's, or null while none is. */
   billedThrough: string | null;
   bills: AppFixedBill[];
+  /** What the DigitalOcean bill pays for. */
+  servers: AppServer[];
 }
 
 /**
@@ -52,7 +57,7 @@ const FIXED_BILLS: readonly AppFixedBill[] = [
     id: "digitalocean",
     name: "DigitalOcean",
     detail: "two servers",
-    usdPerMonth: 48,
+    usdPerMonth: APP_SERVERS.reduce((sum, { usdPerMonth }) => sum + usdPerMonth, 0),
   },
   { id: "cloudflare", name: "Cloudflare", detail: "the Workers plan", usdPerMonth: 5 },
 ];
@@ -85,5 +90,6 @@ export function appUsage(records: AppUsageRecords, today: string): AppUsage {
     ),
     billedThrough: [...billedDays].sort().at(-1) ?? null,
     bills: [...FIXED_BILLS],
+    servers: [...APP_SERVERS],
   };
 }
