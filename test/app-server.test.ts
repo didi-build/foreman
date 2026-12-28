@@ -117,6 +117,7 @@ beforeAll(async () => {
         readRecords: async () => records,
         changeSetting: noChat,
         addAnswer: noChat,
+        addClosure: noChat,
       },
       sessions: createSessions(store, clock),
       google: createGoogleSignIn({
@@ -158,6 +159,7 @@ beforeEach(() => {
     settings: {},
     insights: NO_INSIGHTS,
     chats: [],
+    closures: [],
   };
   logs = [];
   google = {};
@@ -501,6 +503,7 @@ describe("the workspace", () => {
     });
     const idea = { type: "idea" as const, track: null, state: "handed_off" };
     records = {
+      closures: [],
       chats: [
         {
           id: "main",

@@ -74,6 +74,7 @@ beforeAll(async () => {
         readRecords: () => Promise.reject(new Error("not read here")),
         changeSetting: noChat,
         addAnswer: noChat,
+        addClosure: noChat,
       },
       sessions,
       google: {

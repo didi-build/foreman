@@ -47,6 +47,7 @@ import {
   type TransitionRequest,
   type Trigger,
 } from "./library.ts";
+import { readSetAsides } from "./closures.ts";
 import { isProjectPaused } from "./project-pause.ts";
 import { createStaging, type StagingResult } from "./staging.ts";
 import type { Evidence, Json, Node, Store } from "./store.ts";
@@ -391,6 +392,10 @@ export function createMerges(deps: MergeDeps) {
     }
     if (await isProjectPaused(store, target.node.projectId)) {
       return { outcome: "refused", reason: "project_paused", failedGuards: [] };
+    }
+    const setAside = await (await readSetAsides(store)).of(target.node);
+    if (setAside !== null) {
+      return { outcome: "refused", reason: setAside, failedGuards: [] };
     }
     if (dryRun) return planned(target, trigger);
 

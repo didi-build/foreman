@@ -25,7 +25,7 @@ import {
 } from "./app-insights.ts";
 import type { PersonaId } from "./personas.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
-import type { GateKind, Json, Node, Project } from "./store.ts";
+import type { Closure, GateKind, Json, Node, Project } from "./store.ts";
 
 export type AppNode = Pick<
   Node,
@@ -77,6 +77,8 @@ export interface AppRecords {
   insights: AppInsightRecords;
   /** The main chat and the newest threads. */
   chats: ChatRecord[];
+  /** What Didi closed or archived. */
+  closures: Closure[];
 }
 
 export type AppTaskState = "todo" | "active" | "done";
@@ -130,6 +132,10 @@ export interface AppWork {
   } | null;
   /** What its thread cost so far. Null for work with no thread. */
   chatCostUsd: number | null;
+  /** Didi closed it (ADR 0134). It needs nothing, and nothing new starts for it. */
+  closed: { mark: "wont_do" | "already_done"; reason: string; at: string } | null;
+  /** Whether Didi can close it. Not once it is done, nor for a request about no item. */
+  canClose: boolean;
 }
 
 export interface AppWorkspace extends AppInsights {
@@ -143,6 +149,8 @@ export interface AppWorkspace extends AppInsights {
     packageRegistries: string[];
     /** Didi paused this project. It starts nothing new. */
     paused: boolean;
+    /** When Didi archived this project, or null. Its work is left out, and its costs stay. */
+    archivedAt: string | null;
   }[];
   /** Newest first. */
   works: AppWork[];
@@ -181,6 +189,7 @@ const ESCALATED_STATES = new Set(["escalated_to_council", "escalated_to_didi"]);
 
 /** Work that was not planned in a thread. */
 const NO_THREAD = { settled: [], plan: null, chatCostUsd: null };
+const OPEN = { closed: null, canClose: true };
 
 interface TaskOfTrack {
   text: string;
@@ -351,6 +360,17 @@ function registriesOf(value: Json | undefined, slug: string): string[] {
     : [];
 }
 
+/** The work as Didi closed it: it asks for nothing any more. */
+const closeWork = (work: AppWork, { mark, reason, at }: Closure): AppWork =>
+  mark === "archived"
+    ? work
+    : {
+        ...work,
+        needs: [],
+        closed: { mark, reason, at: at.toISOString() },
+        canClose: false,
+      };
+
 export interface AppWorkspaceResult {
   workspace: AppWorkspace;
   /** Items in a state this module does not know. They are left out, and the service logs them. */
@@ -362,6 +382,13 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
   const nodes = new Map(records.nodes.map((node) => [node.id, node]));
   const rootOf = rootFinder(nodes, edges);
   const leftOut: AppWorkspaceResult["leftOut"] = [];
+
+  const closedWorks = new Map<string, Closure>();
+  const archivedProjects = new Map<string, Closure>();
+  for (const closure of records.closures) {
+    if (closure.workId !== null) closedWorks.set(closure.workId, closure);
+    if (closure.projectId !== null) archivedProjects.set(closure.projectId, closure);
+  }
 
   const members = new Map<string, AppNode[]>();
   for (const node of records.nodes) {
@@ -388,7 +415,10 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
       HIDDEN_IDEA_STATES.has(root.state) ||
       // Every item was cancelled, so nothing is left of it.
       (items.length === 0 && all.some(({ type }) => type === "work_item"));
-    if (over && asked.length === 0) continue;
+    if (over && (asked.length === 0 || closedWorks.has(rootId))) {
+      requests.delete(rootId);
+      continue;
+    }
 
     const steps = inBuildOrder(items, edges).flatMap((item) => {
       const step = stepOf(item);
@@ -410,6 +440,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         steps,
         needs: asked.map((request) => needOf(request, nodes.get(request.nodeId ?? ""))),
         ...NO_THREAD,
+        ...OPEN,
       },
     });
     requests.delete(rootId);
@@ -431,6 +462,8 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         steps: [],
         needs: [needOf(request, undefined)],
         ...NO_THREAD,
+        closed: null,
+        canClose: false,
       },
     });
   }
@@ -442,6 +475,15 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
     else if (!members.has(chat.id))
       dated.push({ createdAt: chat.createdAt, id: chat.id, work: threadWork(chat) });
   }
+
+  const works = dated
+    .filter(({ work }) => !archivedProjects.has(work.projectId))
+    .sort((a, b) => byAge(b, a))
+    .map(({ id, work }) => {
+      const closure = closedWorks.get(id);
+      if (closure !== undefined) return closeWork(work, closure);
+      return work.stage === "done" ? { ...work, canClose: false } : work;
+    });
 
   const docsHosts = settings.trusted_docs_hosts;
   return {
@@ -456,8 +498,9 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         hasFileStorage: project.objectStorage,
         packageRegistries: registriesOf(settings.package_registries, project.slug),
         paused: isPausedIn(settings[PAUSED_PROJECTS_KEY], project.id),
+        archivedAt: archivedProjects.get(project.id)?.at.toISOString() ?? null,
       })),
-      works: dated.sort((a, b) => byAge(b, a)).map(({ work }) => work),
+      works,
       conversations: Object.fromEntries(
         records.chats.map(({ id, events }) => [id, appConversation(events)]),
       ),

@@ -16,6 +16,7 @@ import {
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
+import type { ClosureChange } from "../../src/core/closures.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
 import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
 import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
@@ -283,6 +284,68 @@ describe.skipIf(!adminUrl)(
       } finally {
         await runner.end();
       }
+    });
+
+    it("closes a plan and archives a project until they are opened again, for the runner too", async () => {
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      const plan = { workId: ids.idea, projectId: null };
+      const project = { workId: null, projectId: ids.project };
+      const mark = (change: Pick<ClosureChange, "workId" | "projectId" | "mark">) =>
+        store.addClosure({ reason: "", ...change }, AT);
+      const standing = async () => {
+        const { closures } = await store.readRecords(AT);
+        expect(await createPostgresStore(runner).listClosures()).toEqual(closures);
+        return closures;
+      };
+      try {
+        expect(
+          await store.addClosure(
+            { ...plan, mark: "wont_do", reason: "Not needed" },
+            AT,
+          ),
+        ).toBe(true);
+        // A second tap keeps the first one's words.
+        expect(await mark({ ...plan, mark: "wont_do" })).toBe(true);
+        expect(await mark({ ...project, mark: "archived" })).toBe(true);
+        expect(await standing()).toEqual([
+          { ...plan, mark: "wont_do", reason: "Not needed", at: AT },
+          { ...project, mark: "archived", reason: "", at: AT },
+        ]);
+        await mark({ ...plan, mark: "already_done" });
+        await mark({ ...project, mark: "reopened" });
+        expect(await standing()).toMatchObject([{ ...plan, mark: "already_done" }]);
+        await mark({ ...plan, mark: "reopened" });
+        expect(await standing()).toEqual([]);
+        const { rows } = await owner.query("select mark from factory.app_closures");
+        expect(rows).toHaveLength(5);
+        await expect(
+          runner.query(
+            "insert into factory.app_closures (work_id, mark, reason, at) values ('x', 'wont_do', '', now())",
+          ),
+        ).rejects.toThrow(/permission denied/);
+      } finally {
+        await runner.end();
+      }
+    });
+
+    it("closes no step of a plan and nothing that does not exist", async () => {
+      for (const workId of [ids.design, ids.rework, randomUUID(), "main"])
+        expect(
+          await store.addClosure(
+            { workId, projectId: null, mark: "wont_do", reason: "" },
+            AT,
+          ),
+        ).toBe(false);
+      expect(
+        await store.addClosure(
+          { workId: null, projectId: randomUUID(), mark: "archived", reason: "" },
+          AT,
+        ),
+      ).toBe(false);
     });
 
     it.each(["councils", "answered"] as const)(
@@ -595,6 +658,7 @@ describe.skipIf(!adminUrl)(
       ["answer a request", "update factory.gate_requests set status = 'answered'"],
       ["take back an answer", "delete from factory.app_answers"],
       ["change an answer", "update factory.app_answers set words = ''"],
+      ["take back a closure", "delete from factory.app_closures"],
       ["change a setting", "update factory.settings set value = 'true'"],
       ["extend a session", "update factory.app_sessions set expires_at = now()"],
       ["swap a passkey's key", "update factory.app_passkeys set public_key = ''"],

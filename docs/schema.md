@@ -407,6 +407,21 @@ Didi's answers to open requests from the app (ADR 0131, D-610). Append-only.
 
 Roles: `factory_app` inserts and reads. The runner reads an answer whose request is still open, checks it again and records it as a decision.
 
+## app_closures (migration 0058)
+
+What Didi closed or archived in the app (ADR 0134, D-625). Append-only. The newest row about a plan or a project counts.
+
+| Column     | Type        | Notes                                                                                          |
+| ---------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| id         | bigint pk   | The order                                                                                      |
+| work_id    | text        | The plan: its idea, a thread that has no idea yet, or an item with no idea. Null for a project |
+| project_id | uuid fk     | `projects`. Null for a plan                                                                    |
+| mark       | text        | `wont_do` or `already_done` for a plan, `archived` for a project, `reopened` for either        |
+| reason     | text        | As Didi typed it, at most 2,000 characters. Empty when there is none                           |
+| at         | timestamptz |                                                                                                |
+
+Roles: `factory_app` inserts and reads. The runner reads.
+
 ## project_summaries and the plan views (migration 0053, ADR 0128, D-602)
 
 `project_summaries`: the newest repo map brief of each project: `project_id` (its key), `commit_sha`, `summary` and `at`. The runner writes it when Triage reads the map. The app's role reads it.
