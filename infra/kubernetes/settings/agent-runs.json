@@ -5,8 +5,8 @@
   },
   "runSettings": {
     "fetchImage": "ghcr.io/didi-build/foreman-qa-fetch@sha256:60eb99bc5abf5a53f2df428fafdc9d6143123e232147e3a004b62245f12cd54d",
-    "repoMapImage": "ghcr.io/didi-build/foreman-repo-map@sha256:68a2d93cbd4c3d3ca48bc14f4cac3a90f260b4e5f8416e078868745f5f35d735",
-    "evalImage": "ghcr.io/didi-build/foreman-eval@sha256:1eaccf04e2363877a9c0cb4f84c08d3db0105bef4b4d366b94bddfe57ababf8a",
+    "repoMapImage": "ghcr.io/didi-build/foreman-repo-map@sha256:6bbc8eb52c3139c9390f66e03ecf20f83b8439a093451532b45b8f6e754a34e2",
+    "evalImage": "ghcr.io/didi-build/foreman-eval@sha256:0fb0640a8bc5eb3cdf28d26789fbda8bd3a8d5ed1eae6c0c71bd1c72f16cdb24",
     "proxyPort": 8080,
     "runAsUser": 1000,
     "resources": {
