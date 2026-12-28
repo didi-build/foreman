@@ -3,7 +3,7 @@
 # read on 2026-12-28 from the file downloaded from the release. A new version changes the version
 # and the hash together, in a pull request Didi reviews (`.github/` is a privileged path).
 #
-# Usage: install-age.sh <folder>. It puts the one program, `age`, there.
+# Usage: install-age.sh <folder>. It puts the programs `age` and `age-keygen` there.
 set -euo pipefail
 folder="${1:?Usage: install-age.sh <folder>}"
 
@@ -14,7 +14,7 @@ mkdir -p "$folder"
 curl --fail --silent --show-error --location --retry 3 --output "$folder/age.tar.gz" \
   "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
 echo "${AGE_SHA256}  $folder/age.tar.gz" | sha256sum --check --strict --quiet
-tar -xzf "$folder/age.tar.gz" -C "$folder" --strip-components=1 age/age
+tar -xzf "$folder/age.tar.gz" -C "$folder" --strip-components=1 age/age age/age-keygen
 rm "$folder/age.tar.gz"
-chmod 0755 "$folder/age"
+chmod 0755 "$folder/age" "$folder/age-keygen"
 echo "age ${AGE_VERSION} installed, checksum verified."
