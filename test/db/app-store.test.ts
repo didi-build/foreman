@@ -572,6 +572,7 @@ describe.skipIf(!adminUrl)(
           step(`${date}T05:00:00.000Z`, idle),
           step(`${date}T08:00:00.000Z`, idle),
         ],
+        hosts: ["634288006", "629935030"],
         readAt: AT,
       });
       try {

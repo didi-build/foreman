@@ -1,16 +1,29 @@
-// What hosting really costs and how busy the servers are (ADR 0132, D-649). The daily check calls
+// What hosting really costs and how busy the servers are (ADR 0132, D-649, D-650). The daily check calls
 // `saveHosting`, which stores the provider's bill for this month and the last, and how much memory
 // and processor time each server used. The provider is behind a port
 // (src/adapters/hosting/digitalocean.ts).
 import { APP_SERVERS } from "./app-servers.ts";
 import type { Clock } from "./library.ts";
-import type { HostingBill, ServerUseStep, StoreOps } from "./store.ts";
+import type { HostingBill, ServerUseDay, ServerUseStep, StoreOps } from "./store.ts";
 import { addDays, nextDay, startOfTorontoDay, torontoDay } from "./toronto-day.ts";
 
 export const HOSTING_PROVIDER = "digitalocean";
 
 /** The days of server use the app shows, today included. */
 export const SERVER_USE_DAYS = 7;
+
+/** The days the provider keeps a server's numbers, today included. It keeps them that long after the
+ * server is gone. */
+const KEPT_DAYS = 15;
+
+/**
+ * The servers that DigitalOcean replaced on 2026-12-27, before Foreman stored any id (D-650). Only
+ * the first reading uses them. Remove them once it has been made.
+ */
+const REMOVED_BEFORE_FIRST_READING: Record<string, string[]> = {
+  platform: ["629935030"],
+  agents: ["629936283"],
+};
 
 /** How long one step of a server's day is. */
 export const STEP_MS = 3 * 60 * 60_000;
@@ -30,14 +43,18 @@ export interface ServerSample {
 
 /** The servers there are now: a node's name starts with its pool's, such as `platform-3l1mjr`. */
 export interface HostedServer {
+  /** The provider's id. A server that replaces another has a new one. */
+  id: string;
   name: string;
-  samples: ServerSample[];
+  since: Date;
 }
 
 export interface Hosting {
   /** The running month's bill so far, and the last month's. */
   bills(): Promise<Omit<HostingBill, "provider" | "readAt">[]>;
-  servers(from: Date, to: Date): Promise<HostedServer[]>;
+  servers(): Promise<HostedServer[]>;
+  /** A server's measurements. The provider still has those of a server removed lately. */
+  samples(id: string, from: Date, to: Date): Promise<ServerSample[]>;
 }
 
 export interface HostingDeps {
@@ -50,9 +67,9 @@ export interface HostingDeps {
  * The most memory in use and the idle share in each step of the day that starts at `start`. While a
  * server is replaced there are two of it: the busier one counts.
  */
-export function stepsOf(servers: HostedServer[], start: Date): ServerUseStep[] {
+export function stepsOf(servers: ServerSample[][], start: Date): ServerUseStep[] {
   const steps = new Map<number, ServerUseStep>();
-  for (const { samples } of servers) {
+  for (const samples of servers) {
     const times = new Map<number, { cpu: number; idle: number; memoryGb: number }>();
     for (const [index, sample] of samples.entries()) {
       const step = Math.floor((sample.at.getTime() - start.getTime()) / STEP_MS);
@@ -99,19 +116,31 @@ export async function saveHosting({
       await store.saveHostingBill({ ...bill, provider: HOSTING_PROVIDER, readAt: now });
     }
     const today = torontoDay(now);
-    const first = firstServerDay(today);
-    const lastStored = (await store.listServerUseDays(first)).at(-1)?.day ?? first;
-    for (let day = lastStored; day <= today; day = nextDay(day)) {
+    const oldest = addDays(today, 1 - KEPT_DAYS);
+    const stored = await store.listServerUseDays(oldest);
+    const servers = await hosting.servers();
+    for (let day = stored.at(-1)?.day ?? oldest; day <= today; day = nextDay(day)) {
       const start = startOfTorontoDay(day);
-      const end = startOfTorontoDay(nextDay(day));
-      const servers = await hosting.servers(start, end < now ? end : now);
-      for (const { id } of APP_SERVERS) {
+      const dayEnd = startOfTorontoDay(nextDay(day));
+      const end = dayEnd < now ? dayEnd : now;
+      for (const { id: server } of APP_SERVERS) {
+        const read = await Promise.all(
+          [...hostsOf(server, servers, stored, end)].map(async (host) => ({
+            host,
+            // A measurement at the very end is the next day's.
+            samples: (await hosting.samples(host, start, end)).filter(
+              ({ at }) => at < end,
+            ),
+          })),
+        );
+        const measured = read.filter(({ samples }) => samples.length > 0);
         const steps = stepsOf(
-          servers.filter(({ name }) => name.startsWith(`${id}-`)),
+          measured.map(({ samples }) => samples),
           start,
         );
         if (steps.length > 0) {
-          await store.saveServerUseDay({ server: id, day, steps, readAt: now });
+          const hosts = measured.map(({ host }) => host);
+          await store.saveServerUseDay({ server, day, steps, hosts, readAt: now });
         }
       }
     }
@@ -119,4 +148,24 @@ export async function saveHosting({
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/**
+ * The ids to read one of Foreman's servers from: the ones it has now that were there before `end`,
+ * and the ones of its last stored day, which may have been replaced since.
+ */
+function hostsOf(
+  server: string,
+  servers: HostedServer[],
+  stored: ServerUseDay[],
+  end: Date,
+): Set<string> {
+  const before =
+    stored.length === 0
+      ? REMOVED_BEFORE_FIRST_READING[server]
+      : stored.filter((day) => day.server === server).at(-1)?.hosts;
+  const now = servers.filter(
+    ({ name, since }) => name.startsWith(`${server}-`) && since < end,
+  );
+  return new Set([...(before ?? []), ...now.map(({ id }) => id)]);
 }

@@ -820,17 +820,18 @@ function ops(db: Queryable): StoreOps {
     },
     async saveServerUseDay(use) {
       await exec(
-        `insert into factory.server_use_days (server, day, steps, read_at)
-         values ($1, $2, $3, $4)
+        `insert into factory.server_use_days (server, day, steps, hosts, read_at)
+         values ($1, $2, $3, $4, $5)
          on conflict (server, day)
-           do update set steps = excluded.steps, read_at = excluded.read_at`,
-        [use.server, use.day, JSON.stringify(use.steps), use.readAt],
+           do update set steps = excluded.steps, hosts = excluded.hosts,
+             read_at = excluded.read_at`,
+        [use.server, use.day, JSON.stringify(use.steps), use.hosts, use.readAt],
       );
     },
     async listServerUseDays(since) {
       return (
         await rows(
-          `select server, to_char(day, 'YYYY-MM-DD') as day, steps, read_at as "readAt"
+          `select server, to_char(day, 'YYYY-MM-DD') as day, steps, hosts, read_at as "readAt"
          from factory.server_use_days where day >= $1 order by factory.server_use_days.day, server`,
           [since],
         )
