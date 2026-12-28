@@ -501,7 +501,7 @@ export interface ProjectSecretName {
 /** What Didi can mark in the app (ADR 0134): a plan as closed, or a project as archived. */
 export type ClosureMark = "wont_do" | "already_done" | "archived";
 
-/** One mark that stands (migration 0058). It names a plan or a project, never both. */
+/** One mark that stands (migration 0059). It names a plan or a project, never both. */
 export interface Closure {
   /** The plan's idea, its item with no idea, or its thread that has no idea yet. */
   workId: string | null;

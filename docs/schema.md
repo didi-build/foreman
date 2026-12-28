@@ -407,7 +407,7 @@ Didi's answers to open requests from the app (ADR 0131, D-610). Append-only.
 
 Roles: `factory_app` inserts and reads. The runner reads an answer whose request is still open, checks it again and records it as a decision.
 
-## app_closures (migration 0058)
+## app_closures (migration 0059)
 
 What Didi closed or archived in the app (ADR 0134, D-625). Append-only. The newest row about a plan or a project counts.
 

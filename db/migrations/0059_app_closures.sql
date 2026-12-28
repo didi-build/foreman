@@ -1,4 +1,4 @@
--- 0058: closing a plan and archiving a project in Foreman's app (ADR 0134, D-625). Never edit an
+-- 0059: closing a plan and archiving a project in Foreman's app (ADR 0134, D-625). Never edit an
 -- earlier migration; add a new one instead. A privileged change for Didi's review.
 --
 -- One table that the app's role adds to and never changes. The newest row about a plan or a project

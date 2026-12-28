@@ -6,7 +6,7 @@
 import { storableText } from "./storable-text.ts";
 import type { Closure, ClosureMark, Node, StoreOps } from "./store.ts";
 
-/** The longest reason Didi can give. The table checks the same (migration 0058). */
+/** The longest reason Didi can give. The table checks the same (migration 0059). */
 export const MAX_REASON_CHARS = 2000;
 
 /** What Didi sends from the app: a mark on one plan or one project, or `reopened`. */

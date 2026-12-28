@@ -25,7 +25,7 @@ Foreman's Cancelled state does not fit. It is final, and a step that waits on a 
 1. **Closing is a mark beside Foreman's records, not a move (D-625).** `POST /closures` adds one row to the new table `factory.app_closures`: the plan or the project, the mark, Didi's reason and the time. The newest row counts, and `reopened` takes back the one before. No item changes its state.
    - Rejected: the cancel (`src/core/cancel.ts`). It stays on Windmill for work that must end for good.
    - Rejected: a list in a setting, as `paused_projects` is. A mark has a reason and a time, and the lists grow.
-2. **Didi closes a whole plan, never one step of it (D-626).** Steps wait on each other only inside one plan, so closing the whole plan leaves nothing waiting on it. "Already done" and "Won't do" stop the same work. They are kept apart because a plan that waits on another one needs to know the difference, once plans can do that (planned as ADR 0133).
+2. **Didi closes a whole plan, never one step of it (D-626).** Steps wait on each other only inside one plan, so closing the whole plan leaves nothing waiting on it. "Already done" and "Won't do" stop the same work. They are kept apart because a plan that waits on another one needs to know the difference, once plans can do that (planned as ADR 0135).
 3. **The runner leaves closed and archived work alone (D-627).**
    - It starts no agent run and merges nothing for it. The checks sit next to the project pause's, inside the same admission (`src/core/runs.ts`, `src/core/merge.ts`).
    - It takes no waiting tap on "Build it" for it, scans no archived project, and sends no push alert about either.

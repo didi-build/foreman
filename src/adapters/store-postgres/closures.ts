@@ -1,4 +1,4 @@
-// What Didi closed or archived in the app (ADR 0134, migration 0058), for the runner and the app's
+// What Didi closed or archived in the app (ADR 0134, migration 0059), for the runner and the app's
 // service alike.
 import type { Closure } from "../../core/store.ts";
 
