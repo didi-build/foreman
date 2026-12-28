@@ -7,8 +7,8 @@
 #   platform-add-only.sh <rendered manifests JSON> <candidates JSON>
 #
 # Exit 0: add-only. It then writes `projects=<slug>,<slug>` to $GITHUB_OUTPUT. Any other exit, a
-# refusal (1, its fixed reason in the summary) or an error, means the run waits for Didi's
-# approval as for any other change: the caller treats only 0 as add-only (fail closed).
+# refusal (1, its fixed reason in the summary) or an error, means the run needs Didi's merge
+# as any other change does: the caller treats only 0 as add-only (fail closed).
 #
 # The steps (the decisions are in add-only.mjs, Node's built-ins only):
 # 1. The new namespaces: those of the render the cluster lacks, as platform-plan.sh finds them.
@@ -39,7 +39,7 @@ heading() {
 
 refuse() {
   heading
-  echo "**Not add-only:** ${1:-the add-only check did not finish}. The reviewed apply waits for Didi's approval, as for any other change."
+  echo "**Not add-only:** ${1:-the add-only check did not finish}. It applies only if Didi merged or started this run."
   exit 1
 }
 

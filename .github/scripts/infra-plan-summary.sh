@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The infrastructure plan as Didi reads it in the job summary before approving the apply (D-339,
+# The infrastructure plan as Didi reads it in the job summary (D-339,
 # O-105): what changes, by resource address and action; the gates the change touches (AGENTS.md
 # section 5), with each DNS record and Workers route that changes by name (D-357, O-112); then the
 # plan as `tofu show -no-color` prints it, already redacted.
@@ -56,7 +56,7 @@ names() {
 
 echo "## Infrastructure plan"
 echo
-echo "Commit \`${GITHUB_SHA:-unknown}\`. Read it all before approving the \`infra\` job. The apply runs this exact saved plan and nothing else."
+echo "Commit \`${GITHUB_SHA:-unknown}\`. The apply runs this exact saved plan and nothing else. Didi's merge approves it, but a plan that deletes or replaces something stops until Didi starts the workflow by hand and allows it (D-607)."
 echo
 echo "| Change | Resources |"
 echo "| --- | --- |"
@@ -69,11 +69,11 @@ echo "### Gates this plan touches"
 echo
 gates=0
 if has cloudflare_dns_record; then
-  gate "**DNS change** (DNS gate, D-195, D-357): approve only the record changes Didi approved, and nothing else in the same plan. Each record that changes:"
+  gate "**DNS change** (DNS gate, D-195, D-357). Each record that changes:"
   names cloudflare_dns_record ""
 fi
 if has cloudflare_workers_route; then
-  gate "**Workers route change** (DNS gate, D-357): each route sends every path of one project's host name to that project's staging Worker, \`<slug>-staging\`, and Foreman's own host name has two for its app (ADR 0126). Approve only the routes Didi asked for. Each route that changes:"
+  gate "**Workers route change** (DNS gate, D-357): each route sends every path of one project's host name to that project's staging Worker, \`<slug>-staging\`, and Foreman's own host name has two for its app (ADR 0126). Each route that changes:"
   names cloudflare_workers_route "/*"
 fi
 if has cloudflare_zero_trust_tunnel_cloudflared_config; then
@@ -87,7 +87,7 @@ if has digitalocean_kubernetes_cluster create || has digitalocean_kubernetes_nod
   gate "**Spending**: a cluster or node pool is created or replaced (spending gate, D-337, up to 60 USD a month)."
 fi
 if has digitalocean_firewall; then
-  gate "**Network rules**: the worker firewall changes. A new outbound port needs Didi's approval."
+  gate "**Network rules**: the worker firewall changes. Check it is the change Didi merged."
 fi
 if printf '%s\n' "$rows" | awk -F'\t' '$1 == "delete" || $1 == "replace"' | grep -q .; then
   gate "**Deletes or replaces**: check no data is lost (drop-data gate). The cluster refuses to be destroyed (prevent_destroy)."

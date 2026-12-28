@@ -1,6 +1,6 @@
 // The add-only rule (D-378, D-444, ADR 0118 appendix B, O-158): whether a Platform or Infra plan
 // only adds standard-size projects, so that its apply may run in an environment with no reviewer.
-// Anything else, and any doubt, waits for Didi's approval as before (D-339).
+// Anything else, and any doubt, needs Didi's merge (D-604).
 //
 // It lives under .github/, a privileged path Didi reviews, and imports Node's built-ins only, so
 // the jobs that hold the admin credentials run it without any of the repository's other code, and
