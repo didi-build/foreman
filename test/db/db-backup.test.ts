@@ -187,6 +187,26 @@ describe.skipIf(!adminUrl)("the nightly backup and its restore (D-629)", () => {
     expect(backup.output).not.toMatch(/someuser|madeuppass|localhost|127\.0\.0\.1|::1/);
   });
 
+  it("takes a ready dump instead of a connection string, and refuses one that was cut off (D-647)", () => {
+    const url = env.BACKUP_DATABASE_URL ?? "";
+    const dumped = run("pg_dump", ["--format=custom", `--file=${at("ready")}`, url]);
+    expect(dumped.output).toBe("");
+    const ready = (file: string) =>
+      run(BACKUP, [], {
+        BACKUP_DATABASE_URL: "",
+        BACKUP_DUMP_FILE: file,
+        BACKUP_OUTPUT: `${file}.age`,
+      });
+    const whole = ready(at("ready"));
+    expect(whole.output).toMatch(/The dump restores: \d+ tables\./);
+    expect(whole.status).toBe(0);
+    writeFileSync(at("cut"), readFileSync(at("ready")).subarray(0, -20_000));
+    chmodSync(at("cut"), 0o644);
+    const cut = ready(at("cut"));
+    expect(cut.status).toBe(1);
+    expect(existsSync(at("cut.age"))).toBe(false);
+  });
+
   it("creates exactly the roles the migrations create, and dumps every schema they create", () => {
     const migrations = readMigrations(resolve("db/migrations"))
       .map((migration) => migration.sql)
