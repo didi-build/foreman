@@ -207,6 +207,24 @@ describe("the fixed checks (unit: D-299, D-300, O-92)", () => {
     ]);
   });
 
+  it("doc_link_missing: ignores the small repositories of the weekly test's cases, and nothing beside them", () => {
+    const files = {
+      "eval/cases/triage-x/tree/README.md": "[left out](./docs/README.md)\n",
+      "eval/cases/README.md": "[gone](./gone.md)\n",
+      "src/eval/cases/x/tree/README.md": "[gone](./gone.md)\n",
+    };
+    expect(runScanChecks(input(files)).map((f) => f.path)).toEqual([
+      "eval/cases/README.md",
+      "src/eval/cases/x/tree/README.md",
+    ]);
+    const unread = Object.keys(files);
+    expect(
+      scanNotRun(input(files, { unread }))
+        .filter((n) => n.check === "doc_link_missing")
+        .map((n) => n.path),
+    ).toEqual(["eval/cases/README.md", "src/eval/cases/x/tree/README.md"]);
+  });
+
   it("doc_link_missing: ignores links in code, in HTML comments, outside the repository and to folders that exist", () => {
     const files = {
       ...passing(),

@@ -30,7 +30,9 @@
 //   so no loader can read it.
 // - doc_link_missing (drift): a relative link in a Markdown file to a repository path that does
 //   not exist. Links with a scheme, a leading `/`, a `{{` placeholder or a target outside the
-//   repository are not checked, and neither are links in code or HTML comments.
+//   repository are not checked, and neither are links in code or HTML comments. The trees of the
+//   weekly model test's cases (`eval/cases/<id>/tree/`) are not checked: they are cut-down copies
+//   of a repository, so links to what was left out are expected (D-617).
 // Plain logic, no imports but the bounds of an idea's text (D-162).
 import { MAX_FINDING_DETAIL, MAX_FINDING_TITLE } from "./out-of-scope-findings.ts";
 import type { RepoMapProject } from "./repo-map.ts";
@@ -58,6 +60,12 @@ const DESIGN_SPEC = /^design\/[^/]+\/[^/]+\/spec\.md$/;
 const GALLERY_FILE = /^components\/.+\.gallery\.tsx?$/;
 const CONTRACT_FILE = /^contracts\/.+\.ya?ml$/;
 const MARKDOWN = /\.md$/;
+/** A case's small repository in the weekly model test set (ADR 0117): test data, not docs. */
+const TEST_CASE_TREE = /^eval\/cases\/[^/]+\/tree\//;
+
+/** A Markdown file whose links are checked. */
+const isCheckedMarkdown = (path: string): boolean =>
+  MARKDOWN.test(path) && !TEST_CASE_TREE.test(path);
 
 /** One certain finding, as the Job reports it. */
 export interface ScanFinding {
@@ -191,9 +199,9 @@ const MAX_LINE = 10_000_000;
 /** Characters of one path, as in the repo map (src/core/repo-map.ts). */
 const MAX_PATH_CHARS = 1024;
 
-/** A file whose text the checks read: Markdown anywhere, and the contract files. */
+/** A file whose text the checks read: the Markdown they check, and the contract files. */
 export function scanReadsText(path: string): boolean {
-  return MARKDOWN.test(path) || CONTRACT_FILE.test(path);
+  return isCheckedMarkdown(path) || CONTRACT_FILE.test(path);
 }
 
 /** Whether a path is a contract file the contract check parses. */
@@ -416,9 +424,9 @@ export function runScanChecks(input: ScanInput): ScanFinding[] {
     }
   }
 
-  // Links in every Markdown file. The design index's spec links are its own check above.
+  // Links in every checked Markdown file. The design index's spec links are its own check above.
   for (const path of sorted) {
-    if (!MARKDOWN.test(path)) continue;
+    if (!isCheckedMarkdown(path)) continue;
     const text = input.texts.get(path);
     if (text === undefined) continue;
     for (const link of markdownLinks(text)) {
@@ -468,7 +476,7 @@ export function scanNotRun(input: ScanInput): ScanNotRun[] {
       }
       if (GALLERY_FILE.test(path)) found.push({ check: "gallery_spec_missing", path });
       if (CONTRACT_FILE.test(path)) found.push({ check: "contract_unparsable", path });
-      if (MARKDOWN.test(path)) found.push({ check: "doc_link_missing", path });
+      if (isCheckedMarkdown(path)) found.push({ check: "doc_link_missing", path });
       continue;
     }
     if (GALLERY_FILE.test(path)) {
