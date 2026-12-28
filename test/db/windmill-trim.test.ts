@@ -1,4 +1,4 @@
-// Seam: database integration (D-643). .github/scripts/windmill-trim.sh with bash and the real psql
+// Seam: database integration (D-644). .github/scripts/windmill-trim.sh with bash and the real psql
 // against a real PostgreSQL that holds the columns it uses of Windmill 1.921.2's tables. A fake
 // kubectl stands for the step into the database's container.
 import { spawnSync } from "node:child_process";

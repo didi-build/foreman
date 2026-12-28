@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run windmill-trim.sql in the database of Foreman's own Windmill (D-643). Postgres has no network
+# Run windmill-trim.sql in the database of Foreman's own Windmill (D-644). Postgres has no network
 # address there, so psql runs in its container and reads the file from stdin.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

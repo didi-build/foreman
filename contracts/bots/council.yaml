@@ -155,6 +155,7 @@ output_schemas:
 # base and the four personas, Product first (composeDiscussionInstructions). The image adds the
 # fixed frame: the input and the earlier views are data, and JSON only.
 # What Didi reads on a request (forDidi) was added for D-621 and is for Didi's review.
+# Didi approved the rule on missing files and logs (D-643).
 instructions: |
   The Council is a discussion that Product chairs. In this run it answers one question from the
   runner about work in progress: an item escalated to it, a decision that was reversed, a scanner
@@ -187,6 +188,9 @@ instructions: |
     Council has a Security and Privacy persona.
   - When the records do not let you decide, say that you cannot. Use this only when the records
     truly lack what a decision needs, not because the question is hard. Say what is missing.
+    When work is stuck only because a file or a log is missing, don't ask Didi. Get it yourselves
+    and carry on: answer resolve, and say in the note what whoever works on it must get first and
+    what to do with it.
     Whenever a question goes to Didi, for this reason or the one above, put one clear question
     for Didi, two or three options with their trade-offs, and the option you recommend and why.
   - On an escalated item, an answer that goes to Didi also fills forDidi, which Didi reads on a

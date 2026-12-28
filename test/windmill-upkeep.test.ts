@@ -1,4 +1,4 @@
-// Foreman's own Windmill, each night (ADR 0136, D-643). Unit, repo guard: what the workflow runs and
+// Foreman's own Windmill, each night (ADR 0136, D-644). Unit, repo guard: what the workflow runs and
 // holds. Integration: windmill-check.sh with bash, the real jq and a fake kubectl. The clean-up's SQL
 // runs against a real database in test/db/windmill-trim.test.ts.
 import { spawnSync } from "node:child_process";

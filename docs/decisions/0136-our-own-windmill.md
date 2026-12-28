@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-643).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-644).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -29,7 +29,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
    - Rejected: Windmill's all-in-one mode. It runs one job at a time.
    - A flow's code could reach Windmill's database through the socket. That is so in every layout where workers read the database themselves. All flows come from this repository through a reviewed pull request.
 3. **The data on a retained disk (D-642).** The claim uses DigitalOcean's class that keeps the disk when its claim is deleted. The pod is replaced by stopping the old one first, since the disk takes one pod at a time. Windmill is away for about a minute then. The services already live with that: the reconcile pass picks up a start that failed.
-4. **A look and a clean-up every night (D-643).** A GitHub Actions job checks that the pod is ready, that every worker answers and that the disk is at most 80% full. A failed check fails the run, and GitHub emails it. The job then empties script versions that a newer one replaced and that are more than 14 days old, as Windmill's own "delete script" does. It keeps a version that an unfinished job still uses. Every version's code stays in git. The same check runs after each change to the cluster.
+4. **A look and a clean-up every night (D-644).** A GitHub Actions job checks that the pod is ready, that every worker answers and that the disk is at most 80% full. A failed check fails the run, and GitHub emails it. The job then empties script versions that a newer one replaced and that are more than 14 days old, as Windmill's own "delete script" does. It keeps a version that an unfinished job still uses. Every version's code stays in git. The same check runs after each change to the cluster.
 5. **No way in yet.** The namespace accepts no traffic. Its first login is replaced before it gets an address.
 
 ## Constraints

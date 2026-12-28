@@ -1,6 +1,6 @@
 name: Windmill upkeep
 
-# Every night, for Foreman's own Windmill on its server (ADR 0136, D-643): check that it works
+# Every night, for Foreman's own Windmill on its server (ADR 0136, D-644): check that it works
 # (windmill-check.sh), then empty the script versions that newer ones replaced more than 14 days
 # ago (windmill-trim.sh).
 #
