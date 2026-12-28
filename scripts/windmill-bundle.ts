@@ -5,12 +5,12 @@
 //
 // It reads flows/windmill.yaml and bundles each script entry with esbuild as O-121's interface
 // says (CommonJS for Node 22, `pg-native` left out, and the files in `bundle_files` embedded with
-// `bundleFilesDefine`), into <out>/bundles/<name>.js. It then writes <out>/manifest.json, the one
+// `bundleFilesDefine`), and wraps each bundle as one ordinary Windmill script (D-637,
+// scripts/lib/windmill-script.ts), into <out>/bundles/<name>.ts. It then writes <out>/manifest.json, the one
 // file the deploy job's protected script reads (.github/scripts/windmill-deploy.sh):
 //
-//   - `scripts`: each entry's Windmill path, its TypeScript source (Windmill reads `main`'s
-//     arguments from it), its `job_token_scopes`, and its bundle's sha256 and size; and for an
-//     entry with a `form`, its `schema` (below);
+//   - `scripts`: each entry's Windmill path, its `job_token_scopes`, and its script's sha256 and
+//     size; and for an entry with a `form`, its `schema` (below);
 //   - `schedules`: each scheduled entry's cron, time zone and script, as the yaml gives them;
 //   - `values`: the plain values the deploy writes, by name (D-371: exact names, never a secret).
 //
@@ -42,7 +42,7 @@
 // takes a schema only on the Set project secret form and only in exactly this shape. The
 // approval flow (`trigger: approval_resume`) is not deployed: its `ask` step is not built (M4.1)
 // and the deploy token has no flows scope (D-371). The summary, printed on stdout in Markdown,
-// lists each script with its bundle's sha256 and size, each schedule, and each value by name with
+// lists each script with its sha256 and size, each schedule, and each value by name with
 // the sha256 of its text. The same checkout always gives the same bundles and manifest.
 import { createHash } from "node:crypto";
 import {
@@ -68,6 +68,7 @@ import {
   stateApiRunSettings,
   type PlatformSettings,
 } from "../infra/kubernetes/platform.ts";
+import { windmillScript } from "./lib/windmill-script.ts";
 
 export const DESCRIPTION_FILE = "flows/windmill.yaml";
 export const PLATFORM_SETTINGS_FILE = "infra/kubernetes/settings/production.json";
@@ -129,7 +130,6 @@ export interface FormSchema {
 }
 export interface ManifestScript {
   path: string;
-  content: string;
   job_token_scopes: string[];
   /** Only for an entry with a `form`. */
   schema?: FormSchema;
@@ -156,7 +156,7 @@ export interface Manifest {
 
 export interface BundleResult {
   manifest: Manifest;
-  /** Each script's bundle by its name (`<name>.js` under `bundles/`). */
+  /** Each script, its bundle inside, by its name (`<name>.ts` under `bundles/`). */
   bundles: Map<string, Uint8Array>;
   /** The entries not deployed and the values not written, each with why. */
   notDeployed: { path: string; reason: string }[];
@@ -593,7 +593,11 @@ export async function bundleForWindmill(options: BundleOptions): Promise<BundleR
     const file = result.outputFiles.find((f) => f.path === resolve(root, out));
     if (file === undefined)
       throw new Error(`esbuild wrote no bundle for ${entry.entry}`);
-    bundles.set(entry.name, file.contents);
+    const source = readFileSync(join(root, entry.entry), "utf8");
+    bundles.set(
+      entry.name,
+      Buffer.from(windmillScript(entry.entry, source, file.text), "utf8"),
+    );
   }
   for (const entry of scripts) {
     if (!bundles.has(entry.name))
@@ -631,7 +635,6 @@ export async function bundleForWindmill(options: BundleOptions): Promise<BundleR
       const bundle = bundles.get(e.name) as Uint8Array;
       return {
         path: e.path,
-        content: readFileSync(join(root, e.entry), "utf8"),
         job_token_scopes: e.job_token_scopes,
         ...(e.schema ? { schema: e.schema } : {}),
         sha256: sha256(bundle),
@@ -657,11 +660,11 @@ export function summary(result: BundleResult): string {
   const lines = [
     "## Windmill deploy: what the approved job uploads",
     "",
-    `Built from commit \`${manifest.commit}\`. The \`windmill-deploy\` job uploads exactly these once Didi approves it (D-371). Windmill keeps a script whose bundle and settings are unchanged as it is.`,
+    `Built from commit \`${manifest.commit}\`. The \`windmill-deploy\` job uploads exactly these once Didi approves it (D-371). Windmill keeps a script whose text and settings are unchanged as it is.`,
     "",
     "### Scripts",
     "",
-    "| Path | Bundle sha256 | Bytes | Job token scopes |",
+    "| Path | Script sha256 | Bytes | Job token scopes |",
     "| --- | --- | --- | --- |",
     ...manifest.scripts.map(
       (s) =>
@@ -732,7 +735,7 @@ export function writeBundleResult(result: BundleResult, out: string): void {
   }
   mkdirSync(join(out, "bundles"), { recursive: true });
   for (const [name, bundle] of result.bundles) {
-    writeFileSync(join(out, "bundles", `${name}.js`), bundle);
+    writeFileSync(join(out, "bundles", `${name}.ts`), bundle);
   }
   writeFileSync(
     join(out, "manifest.json"),

@@ -1593,6 +1593,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
           "package.json",
           "package-lock.json",
           "scripts/windmill-bundle.ts",
+          "scripts/lib/windmill-script.ts",
           "infra/kubernetes/platform.ts",
           PLATFORM_SETTINGS_FILE,
           AGENT_RUNS_FILE,
@@ -1725,26 +1726,24 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
     );
     expect(code.match(/--header @"\$work\/headers"/g)).toHaveLength(3);
     expect(code).not.toMatch(/-H "Authorization|--header "Authorization/);
-    expect(code.match(/--data\S* \S+/g)).toEqual(["--data-binary @-"]);
-    expect(code.match(/--form "[^"]+"/g)).toEqual([
-      '--form "script=<$work/script.json;type=application/json"',
-      '--form "file=@$dir/bundles/$name.js;type=application/javascript"',
+    expect(code.match(/--data\S* \S+/g)).toEqual([
+      "--data-binary @-",
+      '--data-binary @"$work/script.json"',
     ]);
+    expect(code).not.toContain("--form");
     // (`[ -L` tests for a symbolic link; a curl option would start its own line.)
     expect(code).not.toMatch(
       /--location|^\s+-L\s|--request (DELETE|PUT)|\/delete|archive/m,
     );
     expect(code).toMatch(/"\$api\/\$kind\/exists\/\$path" <\/dev\/null/);
-    expect(code).toMatch(
-      /"\$api\/scripts\/create_snapshot\?skip_if_noop=true" <\/dev\/null/,
-    );
+    expect(code).toMatch(/"\$api\/scripts\/create\?skip_if_noop=true" <\/dev\/null/);
     // The routes it calls, and no other: no resource, flow, job, user or workspace route.
     const routes = [...code.matchAll(/\$api\/([a-z_/$?=]+)/g)].map((m) => m[1]);
     expect([...new Set(routes)].sort()).toEqual([
       "$kind/exists/$path",
       "schedules/create",
       "schedules/update/$path",
-      "scripts/create_snapshot?skip_if_noop=true",
+      "scripts/create?skip_if_noop=true",
       "variables/create",
       "variables/update/$path",
     ]);
