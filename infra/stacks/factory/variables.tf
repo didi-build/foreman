@@ -109,3 +109,15 @@ variable "app_worker" {
   type        = string
   default     = "foreman-app-staging"
 }
+
+variable "publish_windmill" {
+  description = "Put Foreman's own Windmill online at windmill.didi.build: one DNS record and one route on the receiver's tunnel (D-645). False until its first login is replaced."
+  type        = bool
+  default     = false
+}
+
+variable "windmill_service_url" {
+  description = "Windmill's in-cluster Service. Must match infra/kubernetes/windmill.ts (test/infra-cluster.test.ts checks it)."
+  type        = string
+  default     = "http://windmill.foreman-windmill.svc.cluster.local:8000"
+}

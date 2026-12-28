@@ -58,6 +58,7 @@ import {
   type PlatformObject,
   type PlatformSettings,
 } from "../infra/kubernetes/platform.ts";
+import { WINDMILL, WINDMILL_NAMESPACE } from "../infra/kubernetes/windmill.ts";
 import { clusterObjects, forServerSideApply } from "../infra/kubernetes/render.ts";
 import { LOCAL_WITHOUT_TLS_ENV } from "../src/adapters/store-postgres/tls.ts";
 import { PLANNING_TOKEN_SHA256_PATH } from "../src/api/auth.ts";
@@ -554,7 +555,7 @@ describe("tunnel connector and receiver (unit: D-195)", () => {
     expect(ingressPorts(STATE_API.name, platformPod(RECEIVER.name))).toEqual([]);
   });
 
-  it("the connector takes no ingress, and reaches only DNS, the receiver, the state API's public port, the app's service, public 443 and the tunnel edge", () => {
+  it("the connector takes no ingress, and reaches only DNS, the receiver, the state API's public port, the app's service, Foreman's own Windmill, public 443 and the tunnel edge", () => {
     const policy = policyOf(CLOUDFLARED.name);
     expect(policy.spec.ingress).toEqual([]);
     const reachable = policy.spec.egress.map((rule) => ({
@@ -562,9 +563,12 @@ describe("tunnel connector and receiver (unit: D-195)", () => {
       to: rule.to.map((peer) =>
         peer.ipBlock
           ? `public:${peer.ipBlock.cidr}`
-          : peer.namespaceSelector
-            ? "cluster-dns"
-            : `pods:${JSON.stringify(peer.podSelector?.matchLabels)}`,
+          : peer.namespaceSelector?.matchLabels["kubernetes.io/metadata.name"] ===
+              WINDMILL_NAMESPACE
+            ? `windmill:${JSON.stringify(peer.podSelector?.matchLabels)}`
+            : peer.namespaceSelector
+              ? "cluster-dns"
+              : `pods:${JSON.stringify(peer.podSelector?.matchLabels)}`,
       ),
     }));
     expect(reachable).toEqual([
@@ -580,6 +584,10 @@ describe("tunnel connector and receiver (unit: D-195)", () => {
       {
         ports: [`TCP/${APP_SERVER.port}`],
         to: [`pods:${JSON.stringify(APP_SERVER.podLabels)}`],
+      },
+      {
+        ports: [`TCP/${WINDMILL.port}`],
+        to: [`windmill:${JSON.stringify(WINDMILL.podLabels)}`],
       },
       { ports: ["TCP/443"], to: ["public:0.0.0.0/0"] },
       { ports: ["TCP/7844", "UDP/7844"], to: ["public:0.0.0.0/0"] },

@@ -83,6 +83,12 @@ module "edge" {
     worker      = var.app_worker
   }
 
+  # ADR 0136, D-645: Foreman's own Windmill, once its first login is replaced.
+  windmill = var.publish_windmill ? {
+    hostname    = "windmill.${local.project_domain}"
+    service_url = var.windmill_service_url
+  } : null
+
   # D-357: a proxied record and a Workers route for each project. A project whose host name is the
   # receiver's gets neither (O-112).
   project_staging = {

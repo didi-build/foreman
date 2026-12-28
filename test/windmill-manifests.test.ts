@@ -1,6 +1,6 @@
 // Seam: Foreman's own Windmill as Kubernetes objects (unit: ADR 0136, D-640 to D-642). Nothing here
 // talks to a cluster. What these hold: the data outlives the pod, the server and the claim; the
-// database is reachable from its own pod only; and nothing reaches Windmill from outside yet.
+// database is reachable from its own pod only; and only the tunnel connector may call Windmill.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,6 +16,7 @@ import { NON_PUBLIC_IPV4 } from "../src/adapters/agent-runtime/kubernetes/manife
 const objects = windmillObjects({
   databasePort: 5432,
   clusterDns: { namespace: "kube-system", podLabels: { "k8s-app": "kube-dns" } },
+  connector: { namespace: "foreman-platform", podLabels: { app: "cloudflared" } },
 });
 const ofKind = <K extends WindmillObject["kind"]>(kind: K) =>
   objects.filter((o) => o.kind === kind) as Extract<WindmillObject, { kind: K }>[];
@@ -191,14 +192,28 @@ describe("Windmill's namespace (unit: ADR 0136)", () => {
       expect(o.metadata).toMatchObject({ namespace: WINDMILL_NAMESPACE });
   });
 
-  it("lets nothing in, and out only to cluster DNS and to 443 and the database port on public addresses", () => {
+  it("lets only the tunnel connector in, on Windmill's port, and out only to cluster DNS and to 443 and the database port on public addresses", () => {
     const policies = ofKind("NetworkPolicy");
     expect(policies.map((p) => p.metadata.name)).toEqual(["default-deny", "windmill"]);
-    for (const p of policies) {
-      expect(p.spec.policyTypes).toEqual(["Ingress", "Egress"]);
-      expect(p.spec.ingress, p.metadata.name).toEqual([]);
-    }
-    expect(policies[0]?.spec).toMatchObject({ podSelector: {}, egress: [] });
+    for (const p of policies) expect(p.spec.policyTypes).toEqual(["Ingress", "Egress"]);
+    expect(policies[0]?.spec).toMatchObject({
+      podSelector: {},
+      ingress: [],
+      egress: [],
+    });
+    expect(policies[1]?.spec.ingress).toEqual([
+      {
+        from: [
+          {
+            namespaceSelector: {
+              matchLabels: { "kubernetes.io/metadata.name": "foreman-platform" },
+            },
+            podSelector: { matchLabels: { app: "cloudflared" } },
+          },
+        ],
+        ports: [{ protocol: "TCP", port: 8000 }],
+      },
+    ]);
     expect(policies[1]?.spec.podSelector).toEqual({ matchLabels: { app: "windmill" } });
     const [dns, outside, ...rest] = policies[1]?.spec.egress ?? [];
     expect(rest).toEqual([]);

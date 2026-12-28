@@ -9,12 +9,22 @@ name: Windmill upkeep
 # nightly run needs no approval (D-604). It checks out `.github/` only. The repository is public,
 # so the log shows counts and sizes only.
 #
+# Started by hand with `set_login`, the job `setup` runs instead (windmill-setup.sh, D-645): it
+# replaces the login a new Windmill comes with by the `platform` environment's secret
+# WINDMILL_ADMIN_PASSWORD, before Windmill gets its address, and makes the workspace. Only a run
+# Didi started may do that.
+#
 # When a run fails, GitHub emails whoever last changed the schedule.
 
 on:
   schedule:
     - cron: "47 8 * * *"
   workflow_dispatch:
+    inputs:
+      set_login:
+        description: "Set Windmill's login, address and workspace, instead of the nightly upkeep"
+        type: boolean
+        default: false
 
 concurrency:
   group: windmill-upkeep
@@ -28,7 +38,7 @@ env:
 jobs:
   upkeep:
     name: windmill-upkeep
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.set_login
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: platform
@@ -59,6 +69,45 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/windmill-trim.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the credential
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig"
+
+  setup:
+    name: windmill-setup
+    if: github.ref == 'refs/heads/main' && inputs.set_login && github.actor == 'DiademShoukralla'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: platform
+    permissions:
+      contents: read
+    env:
+      CREDENTIAL_SECONDS: "900"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Install kubectl and doctl at pinned versions
+        run: |
+          set -euo pipefail
+          .github/scripts/install-cluster-tools.sh
+      - name: Fetch a short-lived cluster credential
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/scripts/cluster-credential.sh
+      - name: Set the login, the address and the workspace
+        env:
+          WINDMILL_ADMIN_PASSWORD: ${{ secrets.WINDMILL_ADMIN_PASSWORD }}
+          WINDMILL_HOST: windmill.didi.build
+          WINDMILL_WORKSPACE: foreman
+        run: |
+          set -euo pipefail
+          .github/scripts/windmill-setup.sh
       - name: Remove the credential
         if: always()
         run: |
