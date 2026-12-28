@@ -5,9 +5,12 @@
 //   days. A run with no recorded cost adds nothing.
 // - Daily reports: the newest saved daily check of each day.
 // - The use of the models and the fixed bills: ./app-usage.ts.
+// - How well the team works: ./app-team.ts.
 // - The log: the latest runs, moves, GitHub deliveries and scans, in one list. It names ids,
 //   titles, models, counts and outcomes. It never carries a run's own text, a move's reason or a
 //   delivery's content.
+import { personaOfBot } from "./app-personas.ts";
+import { appTeam, type AppTeam, type AppTeamRecords } from "./app-team.ts";
 import { appUsage, type AppUsage, type AppUsageRecords } from "./app-usage.ts";
 import type { PersonaId } from "./personas.ts";
 import type { DailyReportRecord, Run } from "./store.ts";
@@ -68,6 +71,7 @@ export interface AppInsightRecords {
   costs: AppCostRow[];
   reports: AppReportRow[];
   usage: AppUsageRecords;
+  team: AppTeamRecords;
   latest: {
     runs: AppRunRow[];
     moves: AppMoveRow[];
@@ -88,6 +92,9 @@ export interface AppDailyReport {
   day: string;
   movedForward: number;
   waitingForDidi: number;
+  /** Null in the reports from before these were counted (D-618). */
+  blockingForDidi: number | null;
+  longestWaitMinutes: number | null;
   spentUsd: number;
   scan: string;
 }
@@ -107,23 +114,10 @@ export interface AppInsights {
   /** Newest first. */
   reports: AppDailyReport[];
   usage: AppUsage;
+  team: AppTeam;
   /** Newest first. */
   log: AppLogEvent[];
 }
-
-const PERSONA_OF_BOT: Readonly<Record<string, PersonaId>> = {
-  triage: "product",
-  council: "product",
-  designer: "designer",
-  developer: "developer",
-  qa: "quality",
-  // A chat's calls are recorded by persona.
-  product: "product",
-  quality: "quality",
-};
-
-/** The persona a role shows as, or undefined for a role this module does not know. */
-export const personaOfBot = (bot: string): PersonaId | undefined => PERSONA_OF_BOT[bot];
 
 /** The Toronto day of a moment, as YYYY-MM-DD, which is how Canadian English writes a date. */
 export function torontoDay(at: Date): string {
@@ -186,6 +180,8 @@ function reportsOf(rows: AppReportRow[]): AppDailyReport[] {
     day,
     movedForward: row.movedForward,
     waitingForDidi: row.waitingForDidi,
+    blockingForDidi: row.blockingForDidi,
+    longestWaitMinutes: row.longestWaitMinutes,
     spentUsd: row.spentUsd,
     scan: scanText(row),
   }));
@@ -193,7 +189,7 @@ function reportsOf(rows: AppReportRow[]): AppDailyReport[] {
 
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   triage: "Triage",
-  council: "Council",
+  council: "The team",
   designer: "Designer",
   developer: "Developer",
   qa: "QA",
@@ -309,6 +305,7 @@ export function appInsights(records: AppInsightRecords, now: Date): AppInsights 
     costs: costsOf(records.costs, torontoDay(now)),
     reports: reportsOf(records.reports),
     usage: appUsage(records.usage, torontoDay(now)),
+    team: appTeam(records.team, torontoDay(now)),
     log: [
       ...runs.map(runEvent),
       ...moves.map(moveEvent),

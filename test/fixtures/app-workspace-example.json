@@ -73,13 +73,30 @@
           "text": "Decide how to go on",
           "since": "2026-12-22T12:00:00.000Z",
           "request": {
+            "card": {
+              "from": "team",
+              "readTitle": "What the team wrote",
+              "suggestion": null,
+              "question": "What should happen to the work built on the old decision?",
+              "why": "A decision was reversed, and the team can't tell if that work still stands.",
+              "choices": [
+                {
+                  "label": "Tell the team",
+                  "effect": "The team decides again with your answer.",
+                  "choice": "approve",
+                  "options": [],
+                  "hint": "What should they keep, and what should they redo?",
+                  "defaultWords": null
+                }
+              ]
+            },
             "answer": {
               "options": [],
               "approveNeedsWords": true
             },
             "about": [
               {
-                "title": "What the team said",
+                "title": "What the team wrote",
                 "text": "The Scanner no longer finds this."
               }
             ],
@@ -156,6 +173,39 @@
           "text": "Which design do you want? See https://github.com/example/notes/actions/runs/1",
           "since": "2026-12-21T12:00:00.000Z",
           "request": {
+            "card": {
+              "from": "designer",
+              "readTitle": "What the team wrote",
+              "suggestion": null,
+              "question": "Which design should the team build?",
+              "why": "The look of a new screen is yours to pick.",
+              "choices": [
+                {
+                  "label": "cards",
+                  "effect": "The team finishes this design and builds it.",
+                  "choice": "approve",
+                  "options": ["cards"],
+                  "hint": "Add a note, if you like",
+                  "defaultWords": "cards."
+                },
+                {
+                  "label": "rows",
+                  "effect": "The team finishes this design and builds it.",
+                  "choice": "approve",
+                  "options": ["rows"],
+                  "hint": "Add a note, if you like",
+                  "defaultWords": "rows."
+                },
+                {
+                  "label": "Ask for changes",
+                  "effect": "The designer draws again with your words.",
+                  "choice": "changes_requested",
+                  "options": [],
+                  "hint": "What should change?",
+                  "defaultWords": null
+                }
+              ]
+            },
             "answer": {
               "options": ["cards", "rows"],
               "approveNeedsWords": false
@@ -353,6 +403,8 @@
       "day": "2026-12-22",
       "movedForward": 2,
       "waitingForDidi": 1,
+      "blockingForDidi": 1,
+      "longestWaitMinutes": 2940,
       "spentUsd": 0.42,
       "scan": "3 findings, 1 new idea filed"
     },
@@ -360,6 +412,8 @@
       "day": "2026-12-21",
       "movedForward": 0,
       "waitingForDidi": 1,
+      "blockingForDidi": null,
+      "longestWaitMinutes": null,
       "spentUsd": 0,
       "scan": "No scan ran"
     }
@@ -388,6 +442,94 @@
         "name": "Supabase",
         "detail": "the database",
         "usdPerMonth": 25
+      }
+    ]
+  },
+  "team": {
+    "reviews": [
+      {
+        "week": "2026-10-04",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-10-11",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-10-18",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-10-25",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-11-01",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-11-08",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-11-15",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-11-22",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-11-29",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-12-06",
+        "passed": 0,
+        "sentBack": 0
+      },
+      {
+        "week": "2026-12-13",
+        "passed": 1,
+        "sentBack": 2
+      },
+      {
+        "week": "2026-12-20",
+        "passed": 3,
+        "sentBack": 1
+      }
+    ],
+    "runs": [
+      {
+        "persona": "developer",
+        "model": "maker/model-1",
+        "finished": 5,
+        "ended": 8,
+        "usd": 0.6
+      },
+      {
+        "persona": "quality",
+        "model": "maker/model-2",
+        "finished": 7,
+        "ended": 7,
+        "usd": 0.3
+      }
+    ],
+    "modelTest": [
+      {
+        "model": "maker/model-2",
+        "correct": 11,
+        "total": 12,
+        "usd": 0.02
       }
     ]
   },
