@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646, D-649). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646, D-649, D-650). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -86,9 +86,10 @@ Didi: "id like all these cards to expand in place", with a carousel of graphs un
 Didi created a token for DigitalOcean that can only read the bill, the servers and their use.
 
 1. **DigitalOcean's cost comes from its own bill,** tax included. Each day costs its month's bill, spread over the days the bill covers. A day no bill covers costs its share of the list price.
-2. **The daily check reads it** (`src/core/hosting.ts`, `src/adapters/hosting/digitalocean.ts`) and stores a row per month in `hosting_bills`. It also stores how much memory each server used, and the share of the time its processor was idle, for every three hours, in `server_use_days`. DigitalOcean forgets those once a server is replaced.
+2. **The daily check reads it** (`src/core/hosting.ts`, `src/adapters/hosting/digitalocean.ts`) and stores a row per month in `hosting_bills`. It also stores how much memory each server used, and the share of the time its processor was idle, for every three hours, in `server_use_days`. DigitalOcean forgets those after about two weeks.
 3. **The numbers are from the last morning,** not live. Reading them more often would cost Windmill runs and tells Didi little more.
 4. **The token stays with the runner,** at `f/foreman/digitalocean/read` in Windmill. The app's service gets only the stored numbers. When it cannot be read, the daily check still comes, and its result says why in `hostingError`. It expires on 2027-03-28.
+5. **A replaced server leaves no gap (D-650).** DigitalOcean replaces the cluster's servers in its weekly maintenance, under new ids, and lists the old ones no more. It still answers for an old id, for about two weeks. So each stored day keeps the ids it was read from (`hosts`, migration 0063), and the next daily check reads the old server's last hours too. The first reading goes back as far as DigitalOcean does, with the ids of the two servers that were replaced on 2026-12-27.
 
 ## How success is judged
 

@@ -478,15 +478,16 @@ One row per hosting provider and month: what it billed, for the app's Insights (
 
 Roles: the runner inserts, updates and reads. `factory_app` reads.
 
-## server_use_days (migration 0062)
+## server_use_days (migrations 0062 and 0063)
 
-One row per server and Toronto day: how busy it was (D-649). DigitalOcean forgets a server's numbers when the server is replaced.
+One row per server and Toronto day: how busy it was (D-649). DigitalOcean forgets a server's numbers about two weeks after they were made, so this is the lasting copy.
 
 | Column  | Type        | Notes                                                                                    |
 | ------- | ----------- | ---------------------------------------------------------------------------------------- |
 | server  | text        | The server's `id` in `src/core/app-servers.ts`. Primary key with `day`                   |
 | day     | date        | The Toronto day                                                                          |
 | steps   | jsonb       | Per three hours: the start, the most memory in use in GB, and the processor's idle share |
+| hosts   | text[]      | DigitalOcean's ids of the servers it was read from: two on a day it was replaced (D-650) |
 | read_at | timestamptz | When this reading was made. Today's row is replaced the next day                         |
 
 Roles: the runner inserts, updates and reads. `factory_app` reads.

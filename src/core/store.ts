@@ -435,11 +435,13 @@ export interface ServerUseStep {
   idle: number;
 }
 
-/** One server's Toronto day (`factory.server_use_days`, migration 0062). */
+/** One server's Toronto day (`factory.server_use_days`, migrations 0062 and 0063). */
 export interface ServerUseDay {
   server: string;
   day: string;
   steps: ServerUseStep[];
+  /** The provider's ids of the servers it was read from: two on a day the server was replaced. */
+  hosts: string[];
   readAt: Date;
 }
 

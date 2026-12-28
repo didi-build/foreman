@@ -204,7 +204,7 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     const [, { json }] = (await dailyCheck(f.deps)).render_all;
     expect(json.hostingError).toBeNull();
     const days = await f.store.listServerUseDays("2000-01-01");
-    expect(days).toHaveLength(7);
+    expect(days).toHaveLength(15);
     expect(days[0]).toMatchObject({
       server: "platform",
       steps: [{ memoryGb: 1.5, idle: 0.75 }],

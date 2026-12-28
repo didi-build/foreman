@@ -37,7 +37,9 @@ const ANSWERS: Record<string, unknown> = {
     amount: "38.93",
     taxes: { name: "Taxes", amount: "4.48" },
   },
-  "/v2/droplets": { droplets: [{ id: 7, name: "platform-3l1mjr" }] },
+  "/v2/droplets": {
+    droplets: [{ id: 7, name: "platform-3l1mjr", created_at: "2026-12-27T04:04:09Z" }],
+  },
   "/v2/monitoring/metrics/droplet/cpu": metrics(
     series(
       [
@@ -99,23 +101,24 @@ describe("DigitalOcean's bill and servers (adapter contract: ADR 0132, D-649)", 
     ]);
   });
 
-  it("reads each server's memory and processor time, with the token in the header only", async () => {
+  it("lists the servers there are now", async () => {
+    expect(await digitalOcean().hosting.servers()).toEqual([
+      { id: "7", name: "platform-3l1mjr", since: new Date("2026-12-27T04:04:09Z") },
+    ]);
+  });
+
+  it("reads a server's memory and processor time, with the token in the header only", async () => {
     const { asked, hosting } = digitalOcean();
-    expect(await hosting.servers(FROM, TO)).toEqual([
+    expect(await hosting.samples("7", FROM, TO)).toEqual([
+      { at: FROM, memoryUsedGb: 1.5, cpuSeconds: 100, idleSeconds: 90 },
       {
-        name: "platform-3l1mjr",
-        samples: [
-          { at: FROM, memoryUsedGb: 1.5, cpuSeconds: 100, idleSeconds: 90 },
-          {
-            at: new Date("2026-12-28T05:10:00Z"),
-            memoryUsedGb: 2,
-            cpuSeconds: 1100,
-            idleSeconds: 1000.5,
-          },
-        ],
+        at: new Date("2026-12-28T05:10:00Z"),
+        memoryUsedGb: 2,
+        cpuSeconds: 1100,
+        idleSeconds: 1000.5,
       },
     ]);
-    expect(asked[1]).toEqual({
+    expect(asked[0]).toEqual({
       url: "https://api.digitalocean.com/v2/monitoring/metrics/droplet/cpu?host_id=7&start=1798434000&end=1798437600",
       headers: { authorization: `Bearer ${TOKEN}` },
     });
@@ -125,9 +128,7 @@ describe("DigitalOcean's bill and servers (adapter contract: ADR 0132, D-649)", 
     const { hosting } = digitalOcean({
       "/v2/monitoring/metrics/droplet/memory_total": metrics(),
     });
-    expect(await hosting.servers(FROM, TO)).toEqual([
-      { name: "platform-3l1mjr", samples: [] },
-    ]);
+    expect(await hosting.samples("7", FROM, TO)).toEqual([]);
   });
 
   it("says what went wrong, without the token", async () => {
@@ -141,7 +142,7 @@ describe("DigitalOcean's bill and servers (adapter contract: ADR 0132, D-649)", 
       "DigitalOcean's invoice is not in the shape it describes",
     );
     const noServers = { "/v2/droplets": { message: "moved" } };
-    await expect(digitalOcean(noServers).hosting.servers(FROM, TO)).rejects.toThrow(
+    await expect(digitalOcean(noServers).hosting.servers()).rejects.toThrow(
       "DigitalOcean's list of servers is not in the shape it describes",
     );
   });

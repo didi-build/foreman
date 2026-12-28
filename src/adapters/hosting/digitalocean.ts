@@ -100,32 +100,28 @@ export function createDigitalOceanHosting(options: {
     });
   }
 
-  async function samplesOf(
-    host: string,
-    from: Date,
-    to: Date,
-  ): Promise<ServerSample[]> {
+  async function samples(host: string, from: Date, to: Date): Promise<ServerSample[]> {
     const [cpu, [total], [available]] = await Promise.all([
       metric("cpu", host, from, to),
       metric("memory_total", host, from, to),
       metric("memory_available", host, from, to),
     ]);
     const idle = cpu.find(({ labels }) => labels.mode === "idle");
-    // A new server has no numbers yet.
+    // A new server has no numbers yet, and one removed over two weeks ago none any more.
     if (idle === undefined || total === undefined || available === undefined) return [];
-    const samples: ServerSample[] = [];
+    const read: ServerSample[] = [];
     for (const [at, idleSeconds] of idle.values) {
       const has = total.values.get(at);
       const free = available.values.get(at);
       if (has === undefined || free === undefined) continue;
-      samples.push({
+      read.push({
         at: new Date(at * 1000),
         memoryUsedGb: Math.max(0, has - free) / GB,
         cpuSeconds: cpu.reduce((sum, { values }) => sum + (values.get(at) ?? 0), 0),
         idleSeconds,
       });
     }
-    return samples;
+    return read;
   }
 
   return {
@@ -164,20 +160,25 @@ export function createDigitalOceanHosting(options: {
       );
     },
 
-    async servers(from, to) {
+    async servers() {
       const { droplets } = await get("/v2/droplets", { per_page: "200" });
       if (!Array.isArray(droplets)) throw notAsDescribed("list of servers");
-      const servers: HostedServer[] = [];
-      for (const droplet of droplets as unknown[]) {
+      return droplets.map((droplet: unknown): HostedServer => {
         if (!isObject(droplet)) throw notAsDescribed("list of servers");
-        const { id, name } = droplet;
-        if (typeof id !== "number" || typeof name !== "string") {
+        const { id, name, created_at: created } = droplet;
+        const since = new Date(typeof created === "string" ? created : NaN);
+        if (
+          typeof id !== "number" ||
+          typeof name !== "string" ||
+          Number.isNaN(since.getTime())
+        ) {
           throw notAsDescribed("list of servers");
         }
-        servers.push({ name, samples: await samplesOf(String(id), from, to) });
-      }
-      return servers;
+        return { id: String(id), name, since };
+      });
     },
+
+    samples,
   };
 }
 

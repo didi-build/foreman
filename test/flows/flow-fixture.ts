@@ -309,14 +309,18 @@ export function flowDepsFor(
         },
       ];
     },
-    async servers(from) {
+    async servers() {
+      return [{ id: "1", name: "platform-abc", since: new Date(0) }];
+    },
+    async samples(id, from) {
+      if (id !== "1") return [];
       const sample = (minutes: number) => ({
         at: new Date(from.getTime() + minutes * 60_000),
         memoryUsedGb: 1.5,
         cpuSeconds: minutes * 120,
         idleSeconds: minutes * 90,
       });
-      return [{ name: "platform-abc", samples: [sample(0), sample(10)] }];
+      return [sample(0), sample(10)];
     },
   };
   const modelBill: ModelBill = {
