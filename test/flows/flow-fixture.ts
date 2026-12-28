@@ -51,6 +51,7 @@ import type {
 import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
+import type { AppAnswer } from "../../src/core/app-answers.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { SUBMITTABLE_STATES } from "../../src/core/plans.ts";
 import type { ReconcileDeps } from "../../src/core/reconcile.ts";
@@ -292,6 +293,8 @@ export function flowDepsFor(
   const modelEval = createFakeModelEval();
   /** The app's threads whose plan Didi tapped "Build it" on (ADR 0129). */
   const threads: ChatRecord[] = [];
+  /** Didi's answers from the app (ADR 0131). */
+  const appAnswers: AppAnswer[] = [];
   /** The summaries of code kept for the app's chat, by project (D-602). */
   const summaries = new Map<string, { commitSha: string; text: string; at: Date }>();
   const tasksFor: RunToStart[] = [];
@@ -323,6 +326,14 @@ export function flowDepsFor(
     projectSummaries: {
       async save(projectId, summary) {
         summaries.set(projectId, summary);
+      },
+    },
+    appAnswers: {
+      async waiting() {
+        const gates = await Promise.all(
+          appAnswers.map(({ requestId }) => base.store.getGateRequest(requestId)),
+        );
+        return appAnswers.filter((_, index) => gates[index]?.status === "open");
       },
     },
     threadBuilds: {
@@ -384,6 +395,7 @@ export function flowDepsFor(
     sentAlerts,
     alertControl,
     threads,
+    appAnswers,
     summaries,
     tasksFor,
     tokens,
@@ -422,6 +434,7 @@ export async function createFlowFixture(
     sentAlerts,
     alertControl,
     threads,
+    appAnswers,
     summaries,
     tasksFor,
     tokens,
@@ -471,6 +484,7 @@ export async function createFlowFixture(
     sentAlerts,
     alertControl,
     threads,
+    appAnswers,
     summaries,
     tasksFor,
     tokens,

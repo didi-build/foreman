@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AppStore } from "../adapters/store-postgres/app-store.ts";
 import { appMessages, NEWEST_MESSAGES, type ChatRecord } from "../core/app-chats.ts";
+import { readAppAnswer } from "../core/app-answers.ts";
 import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
@@ -55,6 +56,7 @@ export const APP_ROUTES = [
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
   "POST /api/app/works/build",
+  "POST /api/app/requests/answer",
   "POST /api/app/settings",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
@@ -102,7 +104,7 @@ export const WAIT_MS = 25_000;
 const LOOK_AGAIN_MS = 3_000;
 
 export interface AppHandlerOptions {
-  store: Pick<AppStore, "readRecords" | "changeSetting">;
+  store: Pick<AppStore, "readRecords" | "changeSetting" | "addAnswer">;
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
@@ -113,7 +115,7 @@ export interface AppHandlerOptions {
   ownerAccountId: string;
   /** The app's own address, for example https://foreman.didi.build. */
   origin: string;
-  /** Where Didi answers a request until the app can. */
+  /** Where Didi answers a request that the app cannot take. */
   answerPage: string;
   now: () => Date;
   logger: Logger;
@@ -470,6 +472,28 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     else sendNothing(response);
   };
 
+  /** Didi's answer to an open request (ADR 0131). The runner takes it from the store. */
+  const answerRequest: Route = async (request, response) => {
+    const answer = readAppAnswer(await readFields(request));
+    if (answer === null || !UUID.test(answer.requestId)) {
+      sendJson(response, 400, { error: "not an answer" });
+      return;
+    }
+    const result = await store.addAnswer(answer, now());
+    if (result.kept === "refused") {
+      sendJson(response, 422, { error: result.problem });
+      return;
+    }
+    if (result.kept === "closed") {
+      sendJson(response, 409, { error: "already answered" });
+      return;
+    }
+    logger.info("request answered", { requestId: answer.requestId });
+    sendNothing(response);
+    // Also after a repeat, since Didi may tap again because nothing moved.
+    await chat.startWaiting();
+  };
+
   /** Changes one setting (D-601). It works while Windmill is down, so a pause always takes. */
   const changeSetting: Route = async (request, response) => {
     const fields = await readFields(request);
@@ -527,6 +551,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),
     "POST /api/app/works/build": signedIn(buildWork),
+    "POST /api/app/requests/answer": signedIn(answerRequest),
     "POST /api/app/settings": signedIn(changeSetting),
   };
 

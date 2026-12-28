@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  createAppAnswers,
   createAppStore,
   type AppStore,
 } from "../../src/adapters/store-postgres/app-store.ts";
@@ -15,7 +16,9 @@ import {
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
+import type { AppAnswer } from "../../src/core/app-answers.ts";
 import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
+import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
 import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
@@ -240,11 +243,57 @@ describe.skipIf(!adminUrl)(
           projectId: ids.project,
           nodeId: ids.design,
           kind: "visual_approval",
-          question: "The question of ask",
+          payload: { question: "The question of ask" },
+          answered: false,
           createdAt: AT,
         },
       ]);
     });
+
+    it("keeps one answer to a request, which only the runner can take", async () => {
+      const answer: AppAnswer = {
+        requestId: ids.ask,
+        choice: "changes_requested",
+        options: [],
+        words: "Bigger titles",
+      };
+      const problem = ANSWER_PROBLEMS.changesNeedFeedback;
+      expect(await store.addAnswer({ ...answer, words: " " }, AT)).toEqual({
+        kept: "refused",
+        problem,
+      });
+      expect(await store.addAnswer(answer, AT)).toEqual({ kept: "added" });
+      expect(await store.addAnswer(answer, AT)).toEqual({ kept: "repeated" });
+      const other = { ...answer, words: "Smaller titles" };
+      expect(await store.addAnswer(other, AT)).toEqual({ kept: "closed" });
+      expect((await store.readRecords(AT)).requests).toMatchObject([
+        { id: ids.ask, answered: true },
+      ]);
+
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      try {
+        expect(await createAppAnswers(runner).waiting()).toEqual([answer]);
+        await expect(runner.query("delete from factory.app_answers")).rejects.toThrow(
+          /permission denied/,
+        );
+      } finally {
+        await runner.end();
+      }
+    });
+
+    it.each(["councils", "answered"] as const)(
+      "keeps no answer to a request that is not open for Didi: %s",
+      async (name) => {
+        const answer = { requestId: ids[name], options: [], words: "Yes" };
+        expect(await store.addAnswer({ ...answer, choice: "approve" }, AT)).toEqual({
+          kept: "closed",
+        });
+      },
+    );
 
     it("reads the app's settings and no other", async () => {
       const { settings } = await store.readRecords(AT);
@@ -471,6 +520,8 @@ describe.skipIf(!adminUrl)(
       ["move an item", "update factory.nodes set state = 'done'"],
       ["add an item", "insert into factory.nodes (id) values (gen_random_uuid())"],
       ["answer a request", "update factory.gate_requests set status = 'answered'"],
+      ["take back an answer", "delete from factory.app_answers"],
+      ["change an answer", "update factory.app_answers set words = ''"],
       ["change a setting", "update factory.settings set value = 'true'"],
       ["extend a session", "update factory.app_sessions set expires_at = now()"],
       ["swap a passkey's key", "update factory.app_passkeys set public_key = ''"],

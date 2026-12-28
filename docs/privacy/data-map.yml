@@ -103,13 +103,14 @@ other_items:
     whose: operator
     data: >-
       What the operator writes in the app's main chat and threads, word for word, what the personas
-      answer, each version of a thread's plan, the operator's tap that approves one, and for each model call its persona, model, tokens
-      and cost. The app asks for no personal data. It holds whatever the operator writes.
+      answer, each version of a thread's plan, the operator's tap that approves one, the operator's
+      answers to open requests, and for each model call its persona, model, tokens and cost. The app asks for no personal data. It holds whatever the operator writes.
     purpose: Planning work with the operator and answering questions about it.
     storage: >-
       Supabase Postgres, ca-central-1, tables factory.chats, factory.chat_messages,
-      factory.chat_plans, factory.chat_calls and factory.chat_builds. What the operator says in a
-      thread also goes with its plan when it is built, as the answers of any planned idea do. The
+      factory.chat_plans, factory.chat_calls, factory.chat_builds and factory.app_answers. What the
+      operator says in a thread also goes with its plan when it is built, as the answers of any
+      planned idea do. An answer to a request also becomes a decision, as one from Windmill does. The
       app's service logs no message.
     processors: [Supabase, Anthropic, DeepInfra]
     retention: >-

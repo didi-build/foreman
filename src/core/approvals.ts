@@ -87,7 +87,7 @@ export type ApprovalDecision = Omit<Decision, "id" | "recordedAt" | "projectId">
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 
 /** The option names a request lists (`payload.options`); only a visual approval lists any. */
-export function requestOptions(gate: GateRequest): string[] {
+export function requestOptions(gate: Pick<GateRequest, "payload">): string[] {
   const payload = gate.payload;
   const options =
     payload !== null && typeof payload === "object" && !Array.isArray(payload)
@@ -129,12 +129,16 @@ const QUESTION_KINDS: ReadonlySet<GateRequest["kind"]> = new Set([
   "council_question",
 ]);
 
+/** Whether Approve on this kind of request needs Didi's words too. */
+export const approveNeedsWords = (kind: GateRequest["kind"]): boolean =>
+  QUESTION_KINDS.has(kind);
+
 /**
  * Why an answer breaks the form's rules (D-254), as a one-line note, or null when it keeps them.
  * Fixed text only: it never quotes Didi's words or an option.
  */
 export function approvalAnswerProblem(
-  gate: GateRequest,
+  gate: Pick<GateRequest, "kind" | "payload">,
   answer: ApprovalPageAnswer,
 ): string | null {
   const listed = requestOptions(gate);
@@ -145,7 +149,7 @@ export function approvalAnswerProblem(
   if (answer.choice === "approve") {
     if (listed.length > 0 && named.length !== 1)
       return ANSWER_PROBLEMS.approveNeedsOneOption;
-    if (QUESTION_KINDS.has(gate.kind) && !hasFeedback) {
+    if (approveNeedsWords(gate.kind) && !hasFeedback) {
       return ANSWER_PROBLEMS.approveQuestionNeedsFeedback;
     }
     return null;
@@ -194,8 +198,8 @@ function guardScope(gate: GateRequest): { [key: string]: Json } {
 }
 
 /**
- * Where Didi's answer came from: an approval page, the Answer a request form (D-501), or "Build it"
- * in the app (ADR 0129).
+ * Where Didi's answer came from: an approval page, the Answer a request form (D-501), or the app:
+ * "Build it" (ADR 0129) or an answer to a request (ADR 0131).
  */
 export type ApprovalVia = "approval_page" | "answer_form" | "app";
 
