@@ -11,6 +11,7 @@
 #          server. It lands on its own pool.
 # pools:   platform pods run on platform nodes, Windmill's on Windmill's node, agent pods on agent
 #          nodes, and agent nodes carry the NoSchedule taint.
+# all:     the three, then windmill-check.sh: Foreman's own Windmill works (ADR 0136).
 # The checks read names and answers only, never a Secret or a pod's log beyond the probe's own.
 set -euo pipefail
 manifests="${1:?the rendered manifests}"
@@ -250,6 +251,7 @@ case "$which" in
     rbac
     network
     pools
+    "$(dirname "${BASH_SOURCE[0]}")/windmill-check.sh" || failures=$((failures + 1))
     ;;
   *)
     echo "usage: platform-checks.sh <manifests> [rbac|network|pools|all]" >&2
