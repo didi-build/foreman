@@ -3,9 +3,11 @@ import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import type { RequestTier } from "./served-tiers.ts";
+import type { UsedTokens } from "./served-use.ts";
 import {
-  readServedTier,
+  readServed,
   TIER_READ_LIMITS,
+  type ServedAnswer,
   type TierReadLimits,
 } from "./tier-reader.ts";
 
@@ -26,18 +28,18 @@ function pieces(body: Buffer, size: number): Buffer[] {
  * Feeds a body to a reader, finishes it, and returns its one report. A second finish, as the
  * proxy's `close` after `end` gives, must change nothing.
  */
-async function read(
+async function answer(
   headers: Record<string, string>,
   body: Buffer | string,
   options: { size?: number; complete?: boolean; limits?: Partial<TierReadLimits> } = {},
-): Promise<RequestTier> {
+): Promise<ServedAnswer> {
   const bytes = typeof body === "string" ? Buffer.from(body) : body;
-  const reports: RequestTier[] = [];
+  const reports: ServedAnswer[] = [];
   await new Promise<void>((resolve) => {
-    const reader = readServedTier(
+    const reader = readServed(
       headers,
-      (tier) => {
-        reports.push(tier);
+      (said) => {
+        reports.push(said);
         resolve();
       },
       { ...TIER_READ_LIMITS, ...options.limits },
@@ -49,8 +51,13 @@ async function read(
   });
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(reports).toHaveLength(1);
-  return reports[0] as RequestTier;
+  return reports[0] as ServedAnswer;
 }
+
+const read = async (...given: Parameters<typeof answer>): Promise<RequestTier> =>
+  (await answer(...given)).tier;
+const used = async (...given: Parameters<typeof answer>): Promise<UsedTokens | null> =>
+  (await answer(...given)).tokens;
 
 const completion = (fields: Record<string, unknown>) =>
   JSON.stringify({
@@ -301,9 +308,72 @@ describe("what is not read (unit: D-423)", () => {
   });
 });
 
+describe("the tokens an answer used (unit: D-619)", () => {
+  const openai = {
+    prompt_tokens: 5000,
+    completion_tokens: 40,
+    prompt_tokens_details: { cached_tokens: 4800 },
+  };
+  const tokens = {
+    uncachedInput: 200,
+    cachedInput: 4800,
+    cacheWriteInput: 0,
+    output: 40,
+  };
+  const event = (body: Record<string, unknown>) => `data: ${JSON.stringify(body)}\n\n`;
+
+  it("reads a JSON body, whose cached input is counted apart", async () => {
+    expect(await used(JSON_TYPE, completion({ usage: openai }))).toEqual(tokens);
+  });
+
+  it("reads the last event of a stream, beside empty ones", async () => {
+    const body = `${chunk("flex")}${event({ usage: null })}${event({ choices: [], usage: openai })}data: [DONE]\n\n`;
+    expect(await answer(EVENTS, body)).toEqual({ tier: "flex", tokens });
+  });
+
+  it("does not add up totals that a stream repeats", async () => {
+    const body = event({ usage: { ...openai, completion_tokens: 7 } });
+    expect(await used(EVENTS, body + event({ usage: openai }))).toEqual(tokens);
+  });
+
+  const anthropic = {
+    input_tokens: 200,
+    cache_read_input_tokens: 4800,
+    cache_creation_input_tokens: 0,
+    output_tokens: 40,
+  };
+
+  it("reads Anthropic's body, whose input leaves the cached tokens out", async () => {
+    expect(await used(JSON_TYPE, JSON.stringify({ usage: anthropic }))).toEqual(tokens);
+  });
+
+  it("joins Anthropic's stream: input at its start, output at its end", async () => {
+    const start = event({
+      type: "message_start",
+      message: { usage: { ...anthropic, output_tokens: 1 } },
+    });
+    const end = event({ type: "message_delta", usage: { output_tokens: 40 } });
+    expect(await used(EVENTS, start + end)).toEqual(tokens);
+    // Cut short, it keeps what it had.
+    expect(await used(EVENTS, start, { complete: false })).toEqual({
+      ...tokens,
+      output: 1,
+    });
+  });
+
+  it.each([
+    ["no usage", {}],
+    ["a usage of another shape", { usage: { total: 3 } }],
+    ["counts that are not whole numbers", { usage: { prompt_tokens: "5" } }],
+    ["negative counts", { usage: { prompt_tokens: -5, completion_tokens: 1 } }],
+  ])("gives none for %s", async (_label, fields) => {
+    expect(await used(JSON_TYPE, completion(fields))).toBeNull();
+  });
+});
+
 describe("the reader's contract with the proxy (unit: D-423)", () => {
   it("never throws out of push or finish, even when its report throws", () => {
-    const reader = readServedTier(JSON_TYPE, () => {
+    const reader = readServed(JSON_TYPE, () => {
       throw new Error("a broken counter");
     });
     expect(() => {
@@ -314,7 +384,7 @@ describe("the reader's contract with the proxy (unit: D-423)", () => {
 
   it("reports once, at the first finish, and ignores what comes after", async () => {
     const reports: RequestTier[] = [];
-    const reader = readServedTier(EVENTS, (tier) => reports.push(tier));
+    const reader = readServed(EVENTS, ({ tier }) => reports.push(tier));
     reader.push(Buffer.from(chunk("flex")));
     reader.finish(false);
     reader.push(Buffer.from(chunk("default")));
@@ -342,7 +412,7 @@ describe("the reader's contract with the proxy (unit: D-423)", () => {
     "keeps its own copy of %s, so a chunk's memory reused after push changes nothing",
     async (_label, headers: Record<string, string>, body) => {
       const reports: RequestTier[] = [];
-      const reader = readServedTier(headers, (tier) => reports.push(tier));
+      const reader = readServed(headers, ({ tier }) => reports.push(tier));
       // One buffer for every chunk, overwritten once each chunk is pushed, as a pool would.
       const shared = Buffer.alloc(16);
       for (const piece of pieces(body, 16)) {

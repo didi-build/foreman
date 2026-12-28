@@ -15,6 +15,7 @@ import {
   CEILING_MESSAGE,
   REJECTED_CEILING_MESSAGE,
 } from "../../../egress-proxy/proxy.ts";
+import type { ServedUse } from "../../../egress-proxy/served-use.ts";
 import { isFlexCapacityRejection } from "../../../agent-images/shared/provider-error.ts";
 import { runFailure } from "../run-failure.ts";
 import type { AgentRunResult } from "../runtime.ts";
@@ -347,6 +348,20 @@ export function withProxyServedTier(
 ): AgentRunResult {
   if (end.serviceTierServed !== undefined || proxyTier === null) return end;
   return { ...end, serviceTierServed: proxyTier };
+}
+
+/**
+ * The run's end with the use its egress proxy counted (D-619), only when the agent reported no
+ * tokens: a run cut off at its deadline or for lack of memory prints no result line. A served
+ * request counts as a turn. The agent's own dollar figure stays absent; the core prices the tokens.
+ */
+export function withProxyServedUse(
+  end: AgentRunResult,
+  use: ServedUse | null,
+): AgentRunResult {
+  if (end.tokens !== null || use === null || use.requests === 0) return end;
+  const { requests, ...tokens } = use;
+  return { ...end, turns: end.turns ?? requests, tokens };
 }
 
 /** The route measurements of a result, only those it has. */

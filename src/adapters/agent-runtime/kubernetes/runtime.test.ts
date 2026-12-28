@@ -7,6 +7,12 @@ import {
   servedTiersFields,
   type ServedTierTally,
 } from "../../../egress-proxy/served-tiers.ts";
+import {
+  emptyUse,
+  SERVED_USE_MESSAGE,
+  servedUseFields,
+  type ServedUse,
+} from "../../../egress-proxy/served-use.ts";
 import { createLogger } from "../../../service-kit/logger.ts";
 import { KubernetesApiError, type KubernetesClient } from "./client.ts";
 import { createFakeKubernetes, type FakeKubernetes } from "./fake.ts";
@@ -629,7 +635,7 @@ describe("poll (adapter contract: outcome mapping, ADR 0106 section 6)", () => {
       expect((await finished(handle)).failure).not.toHaveProperty("podReason");
     });
 
-    it("reads no pod for a run past its deadline", async () => {
+    it("reads no agent log or end reason for a run past its deadline", async () => {
       fake.finishJob(NS, n.agentJob, {
         condition: "Failed",
         reason: "DeadlineExceeded",
@@ -642,7 +648,7 @@ describe("poll (adapter contract: outcome mapping, ADR 0106 section 6)", () => {
       const end = await finished(handle);
       expect(end).toMatchObject({ outcome: "timeout", detail: "deadline_exceeded" });
       expect(end.failure).toBeUndefined();
-      expect(fake.calls).not.toContain("list Pod");
+      expect(fake.calls.filter((call) => call.startsWith("log Pod/"))).toEqual([]);
     });
   });
 
@@ -812,13 +818,60 @@ describe("the served tier from the proxy's tally (adapter contract: D-423, O-151
     );
   });
 
-  it("reads no proxy for a run past its deadline", async () => {
+  const useLine = (use: Partial<ServedUse>) =>
+    proxyLine(SERVED_USE_MESSAGE, servedUseFields({ ...emptyUse(), ...use }));
+  const USE = { requests: 62, uncachedInput: 90, cachedInput: 4000, output: 700 };
+  const TOKENS = {
+    uncachedInput: 90,
+    cachedInput: 4000,
+    cacheWriteInput: 0,
+    output: 700,
+  };
+
+  it.each([
+    ["past its deadline", "DeadlineExceeded", undefined, "timeout"],
+    ["that left no result line", "BackoffLimitExceeded", "Killed", "fail"],
+  ])(
+    "takes the use of a run %s from the proxy, with its tier (D-619)",
+    async (_label, reason, log, outcome) => {
+      fake.finishJob(NS, n.agentJob, {
+        condition: "Failed",
+        reason,
+        ...(log === undefined ? {} : { log }),
+      });
+      fake.startPod(NS, n.proxyJob, {
+        log: proxyLog(tallyLine({ flex: 62 }), useLine(USE)),
+      });
+      expect(await finished(handle)).toMatchObject({
+        outcome,
+        serviceTierServed: "flex",
+        turns: 62,
+        tokens: TOKENS,
+        costUsd: null,
+      });
+    },
+  );
+
+  it("never replaces the use the agent reported itself (D-619)", async () => {
+    agentEnds();
+    fake.startPod(NS, n.proxyJob, {
+      log: proxyLog(tallyLine({ flex: 62 }), useLine(USE)),
+    });
+    expect(await finished(handle)).toMatchObject({
+      serviceTierServed: "flex",
+      turns: 31,
+      tokens: { uncachedInput: 207379, cachedInput: 144880, output: 2016 },
+    });
+  });
+
+  it("leaves a cut-off run's use unknown behind a proxy that does not count it", async () => {
     fake.finishJob(NS, n.agentJob, { condition: "Failed", reason: "DeadlineExceeded" });
     fake.startPod(NS, n.proxyJob, { log: proxyLog(tallyLine({ flex: 31 })) });
-    const end = await finished(handle);
-    expect(end).toMatchObject({ outcome: "timeout" });
-    expect(end).not.toHaveProperty("serviceTierServed");
-    expect(fake.calls).not.toContain(`log Pod/${proxyPod}`);
+    expect(await finished(handle)).toMatchObject({
+      outcome: "timeout",
+      turns: null,
+      tokens: null,
+    });
   });
 
   it("fills the tier of an end that did not succeed too", async () => {

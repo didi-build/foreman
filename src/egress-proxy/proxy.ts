@@ -21,8 +21,9 @@
 // It also counts the tier the provider says it served each model request (D-423, O-151): it
 // reads `service_tier` from a copy of each served model response, after each chunk is passed on
 // (./tier-reader.ts), and logs the run's tally as one fixed line (./served-tiers.ts) that the
-// runtime adapter reads at the run's end. GitHub, state API and lookup traffic is never read.
-// Logs carry the run id, host names, durations, outcomes, byte counts and served tier counts.
+// runtime adapter reads at the run's end. From the same copy it adds up the tokens each answer
+// says it used (D-619, ./served-use.ts), for a run that is cut off before it reports its own. GitHub, state API and lookup traffic is never read.
+// Logs carry the run id, host names, durations, outcomes, byte counts, and served tier and token counts.
 // Never a payload, path, query, header value or credential.
 import { lookup } from "node:dns/promises";
 import {
@@ -66,7 +67,14 @@ import {
   type RequestTier,
 } from "./served-tiers.ts";
 import { stateApiPath, type StateApiUpstream } from "./state-api.ts";
-import { MAX_CONCURRENT_TIER_READS, readServedTier } from "./tier-reader.ts";
+import {
+  addUse,
+  emptyUse,
+  SERVED_USE_MESSAGE,
+  servedUseFields,
+  type UsedTokens,
+} from "./served-use.ts";
+import { MAX_CONCURRENT_TIER_READS, readServed } from "./tier-reader.ts";
 
 export const CEILING_MESSAGE = "This run has reached its model request ceiling.";
 /** The 403 past the ceiling on requests the upstream rejected with 429 (ADR 0114 section 9). */
@@ -160,6 +168,8 @@ export function createEgressProxy(options: EgressProxyOptions): EgressProxy {
   let lookupRequests = 0;
   // Served model requests by the tier the provider named (D-423), and the reads under way.
   const servedTiers = emptyTally();
+  // What they used, for a run that is cut off before it reports its own (D-619).
+  let servedUse = emptyUse();
   let tierReads = 0;
 
   const info = (message: string, fields: LogFields): void =>
@@ -167,28 +177,30 @@ export function createEgressProxy(options: EgressProxyOptions): EgressProxy {
   const warn = (message: string, fields: LogFields): void =>
     logger.warn(message, { runId, ...fields });
 
-  /** Counts one served request and logs the run's whole tally, the line the runtime reads. */
-  function countServed(tier: RequestTier): void {
+  /** Counts one served request and logs the run's whole tallies, the lines the runtime reads. */
+  function countServed(tier: RequestTier, tokens: UsedTokens | null): void {
     servedTiers[tier] += 1;
+    servedUse = addUse(servedUse, tokens);
     info(SERVED_TIERS_MESSAGE, servedTiersFields(servedTiers));
+    info(SERVED_USE_MESSAGE, servedUseFields(servedUse));
   }
 
   /**
-   * Reads the tier a served (2xx) model response names, from a copy of its body (D-423). Called
+   * Reads the tier and use a served (2xx) model response names, from a copy of its body. Called
    * once the body is piped to the agent, so each chunk is passed on before it is read, and the
    * reader never throws. Other answers were not served and are not counted.
    */
-  function readServed(status: number, upstreamResponse: IncomingMessage): void {
+  function countAnswer(status: number, upstreamResponse: IncomingMessage): void {
     if (status < 200 || status > 299) return;
     try {
       if (tierReads >= MAX_CONCURRENT_TIER_READS) {
-        countServed("unknown");
+        countServed("unknown", null);
         return;
       }
       tierReads += 1;
-      const reader = readServedTier(upstreamResponse.headers, (tier) => {
+      const reader = readServed(upstreamResponse.headers, ({ tier, tokens }) => {
         tierReads -= 1;
-        countServed(tier);
+        countServed(tier, tokens);
       });
       upstreamResponse.on("data", (chunk: Buffer) => reader.push(chunk));
       upstreamResponse.once("end", () => reader.finish(true));
@@ -640,7 +652,7 @@ export function createEgressProxy(options: EgressProxyOptions): EgressProxy {
     });
     relay(request, response, upstreamRequest, done, "model provider unreachable", {
       answered,
-      read: readServed,
+      read: countAnswer,
     });
   }
 

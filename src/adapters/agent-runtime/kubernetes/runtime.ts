@@ -17,6 +17,7 @@ import {
   parseServedTiersLog,
   servedTierOf,
 } from "../../../egress-proxy/served-tiers.ts";
+import { parseServedUseLog, type ServedUse } from "../../../egress-proxy/served-use.ts";
 import type { AgentRunStatus, AgentRuntime, RunLimits } from "../runtime.ts";
 import {
   KubernetesApiError,
@@ -47,6 +48,7 @@ import {
   mapRunEnd,
   parseAgentResult,
   withProxyServedTier,
+  withProxyServedUse,
   type AgentResult,
 } from "./result.ts";
 import type { AgentTaskFile } from "./task.ts";
@@ -205,16 +207,17 @@ export function createKubernetesRuntime(options: {
   }
 
   /**
-   * The tier the run's egress proxy counted its served model requests at (D-423, O-151), from
-   * the newest tally line in the tail of its log: it logs one after each served request, so the
-   * newest covers every request once the agent has ended. Null when there is not exactly one
-   * proxy pod (its Job never retries, so a second one means the count may be split), when its log
-   * is gone or reached the byte limit (it may be cut), when no well-formed tally line is found, or
-   * when any read fails: the end is then recorded as before, priced at Standard. Never throws.
+   * What the run's egress proxy counted of its served model requests: the tier they were served
+   * at (D-423, O-151) and the tokens they used (D-619), from the newest tally lines in the tail of
+   * its log. It logs them after each served request, so the newest cover every request once the
+   * agent has ended. Null when there is not exactly one proxy pod (its Job never retries, so a
+   * second one means the counts may be split), when its log is gone or reached the byte limit (it
+   * may be cut), or when any read fails: the end is then recorded with what the agent reported.
+   * Never throws.
    */
-  async function proxyServedTier(
+  async function proxyCounts(
     handle: KubernetesRunHandle,
-  ): Promise<ServedTier | null> {
+  ): Promise<{ tier: ServedTier | null; use: ServedUse | null } | null> {
     try {
       const pods = await client.listPods(handle.namespace, {
         ...runSelector(handle.runId),
@@ -231,7 +234,10 @@ export function createKubernetesRuntime(options: {
         return null;
       }
       const tally = parseServedTiersLog(log, handle.runId);
-      return tally === null ? null : servedTierOf(tally);
+      return {
+        tier: tally === null ? null : servedTierOf(tally),
+        use: parseServedUseLog(log, handle.runId),
+      };
     } catch {
       return null;
     }
@@ -400,13 +406,19 @@ export function createKubernetesRuntime(options: {
         handle.spec.serviceTier,
         read?.pod ?? null,
       );
-      // The proxy's tally is read only for an end that was read and names no tier, and before
-      // `finish` deletes the proxy (D-423).
-      const proxyTier =
-        read === null || end.serviceTierServed !== undefined
+      // The proxy's counts are read only for an end that names no tier or no tokens, and before
+      // `finish` deletes the proxy, which outlives the agent's deadline by a margin (D-423, D-619).
+      const counts =
+        end.serviceTierServed !== undefined && end.tokens !== null
           ? null
-          : await proxyServedTier(handle);
-      return finish(handle, withProxyServedTier(end, proxyTier));
+          : await proxyCounts(handle);
+      return finish(
+        handle,
+        withProxyServedUse(
+          withProxyServedTier(end, counts?.tier ?? null),
+          counts?.use ?? null,
+        ),
+      );
     },
 
     async cancel(handle) {
