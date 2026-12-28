@@ -1,6 +1,6 @@
 # 0132. Show what the models use, as graphs in Insights
 
-- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646, D-648). Didi picked the look and approved the merge.
+- **Status:** accepted on 2026-12-28 (D-614 to D-616, D-618, D-622 to D-624, D-639, D-646, D-649). Didi picked the look and approved the merge.
 - **Date:** 2026-12-28
 - **Related:** D-184, D-430, D-453, D-583, D-609, [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0126](./0126-app-server.md), [ADR 0128](./0128-live-planning.md)
 
@@ -81,7 +81,7 @@ Didi: "id like all these cards to expand in place", with a carousel of graphs un
 3. **It is always Foreman's own count,** also on days that DeepInfra has billed, because the bill names no project. So a filtered graph can show less than the whole. The weekly model test belongs to no project and is left out.
 4. **The service sends 45 daily reports instead of 20,** so that the lines over time can cover a month.
 
-## Added on 2026-12-28: DigitalOcean's real bill, memory and idle time (D-648)
+## Added on 2026-12-28: DigitalOcean's real bill, memory and idle time (D-649)
 
 Didi created a token for DigitalOcean that can only read the bill, the servers and their use.
 

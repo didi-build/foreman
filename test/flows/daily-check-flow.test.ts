@@ -199,7 +199,7 @@ describe("the daily check flow (flow: fake adapters, M4.4)", () => {
     expect(json.billError).toBe("DeepInfra answered 503");
   });
 
-  it("stores DigitalOcean's bill and its servers' use for the app (ADR 0132, D-648)", async () => {
+  it("stores DigitalOcean's bill and its servers' use for the app (ADR 0132, D-649)", async () => {
     const f = await createFlowFixture();
     const [, { json }] = (await dailyCheck(f.deps)).render_all;
     expect(json.hostingError).toBeNull();

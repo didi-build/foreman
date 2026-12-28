@@ -1,5 +1,5 @@
 // Seam: which of DigitalOcean's numbers are stored, and how a server's day is summed up (ADR 0132,
-// D-648), with the memory store and a fake provider. Made-up data only.
+// D-649), with the memory store and a fake provider. Made-up data only.
 import { describe, expect, it } from "vitest";
 
 import { saveHosting, stepsOf, type Hosting, type ServerSample } from "./hosting.ts";

@@ -552,7 +552,7 @@ describe.skipIf(!adminUrl)(
       ]);
     });
 
-    it("reads DigitalOcean's newest bills and the servers' last week (D-648)", async () => {
+    it("reads DigitalOcean's newest bills and the servers' last week (D-649)", async () => {
       const runner = new pg.Pool({
         connectionString: databaseUrl,
         max: 1,

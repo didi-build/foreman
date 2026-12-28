@@ -81,7 +81,7 @@ function digitalOcean(over: Record<string, unknown> = {}, status = 200) {
   return { asked, hosting };
 }
 
-describe("DigitalOcean's bill and servers (adapter contract: ADR 0132, D-648)", () => {
+describe("DigitalOcean's bill and servers (adapter contract: ADR 0132, D-649)", () => {
   it("reads this month's bill so far and last month's, tax included", async () => {
     expect(await digitalOcean().hosting.bills()).toEqual([
       {

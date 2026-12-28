@@ -219,7 +219,7 @@ describe.skipIf(!adminUrl)(
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
       // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131), 0059 the closures
       // (ADR 0134), 0060 the early starts (ADR 0135), 0061 the days of DeepInfra's bill
-      // (D-623) and 0062 DigitalOcean's bill and the servers' use (D-648).
+      // (D-623) and 0062 DigitalOcean's bill and the servers' use (D-649).
       expect(Number(count.out)).toBe(37);
     });
 

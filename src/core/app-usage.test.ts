@@ -135,7 +135,7 @@ describe("what hosting costs", () => {
     billedThrough: new Date("2026-12-28T00:00:00Z"),
   };
 
-  it("spreads each month's own bill over the days it covers (D-648)", () => {
+  it("spreads each month's own bill over the days it covers (D-649)", () => {
     // Two days of November at a dollar and 28 of December at two.
     expect(costOn("2026-12-28", [december, november])).toBe(58);
   });

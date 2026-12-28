@@ -465,7 +465,7 @@ Roles: the runner inserts, updates and reads. `factory_app` reads.
 
 ## hosting_bills (migration 0062)
 
-One row per hosting provider and month: what it billed, for the app's Insights (ADR 0132, D-648). The daily check replaces the running month's row, and the last month's.
+One row per hosting provider and month: what it billed, for the app's Insights (ADR 0132, D-649). The daily check replaces the running month's row, and the last month's.
 
 | Column         | Type        | Notes                                                         |
 | -------------- | ----------- | ------------------------------------------------------------- |
@@ -480,7 +480,7 @@ Roles: the runner inserts, updates and reads. `factory_app` reads.
 
 ## server_use_days (migration 0062)
 
-One row per server and Toronto day: how busy it was (D-648). DigitalOcean forgets a server's numbers when the server is replaced.
+One row per server and Toronto day: how busy it was (D-649). DigitalOcean forgets a server's numbers when the server is replaced.
 
 | Column  | Type        | Notes                                                                                    |
 | ------- | ----------- | ---------------------------------------------------------------------------------------- |

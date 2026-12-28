@@ -1,5 +1,5 @@
 -- 0062: what DigitalOcean billed and how busy its servers are, for the app's Insights (ADR 0132,
--- D-648). Never edit an earlier migration; add a new one instead. A privileged change for Didi's
+-- D-649). Never edit an earlier migration; add a new one instead. A privileged change for Didi's
 -- review.
 --
 -- The daily check writes both. `hosting_bills` has one row per provider and month; the running

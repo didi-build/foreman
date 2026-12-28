@@ -78,7 +78,7 @@ export const SECRET_PATHS = {
   evalDeepinfraKey: "eval/models/deepinfra",
   evalAnthropicKey: "eval/models/anthropic",
   /**
-   * DigitalOcean's token for the daily check (D-648), which can only read the bill, the servers and
+   * DigitalOcean's token for the daily check (D-649), which can only read the bill, the servers and
    * their use. It expires on 2027-03-28.
    */
   digitalOceanReadToken: "digitalocean/read",

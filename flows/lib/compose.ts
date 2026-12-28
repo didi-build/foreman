@@ -362,7 +362,7 @@ export interface FlowDeps extends ReconcileDeps {
   modelEval: ModelEvalPorts;
   /** What DeepInfra billed, read with the weekly model test's key (ADR 0132, D-623). */
   modelBill: ModelBill;
-  /** DigitalOcean's bill and how busy its servers are, with a read-only token (D-648). */
+  /** DigitalOcean's bill and how busy its servers are, with a read-only token (D-649). */
   hosting: Hosting;
   /**
    * Didi's push alerts (ADR 0124, D-570): ntfy, with the topic read from its secret path on each
