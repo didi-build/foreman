@@ -2,7 +2,7 @@
 
 - **Status:** proposed on 2026-12-28 (D-625 to D-628). Didi asked for it and agreed to the drawings; merging its pull request accepts how it is done.
 - **Date:** 2026-12-28
-- **Related:** D-308, D-411, D-580, D-599, D-601, D-606, [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0129](./0129-build-it-and-settings.md), [ADR 0131](./0131-answer-requests-in-the-app.md)
+- **Related:** D-308, D-411, D-580, D-599, D-601, D-606, [ADR 0125](./0125-chat-first-app.md), [ADR 0126](./0126-app-server.md), [ADR 0129](./0129-build-it-and-settings.md), [ADR 0131](./0131-answer-requests-in-the-app.md), [ADR 0133](./0133-request-cards-that-say-what-happens.md)
 
 ## Summary for Didi
 
@@ -23,7 +23,7 @@ Foreman's Cancelled state does not fit. It is final, and a step that waits on a 
 ## Decision
 
 1. **Closing is a mark beside Foreman's records, not a move (D-625).** `POST /closures` adds one row to the new table `factory.app_closures`: the plan or the project, the mark, Didi's reason and the time. The newest row counts, and `reopened` takes back the one before. No item changes its state.
-   - Rejected: the cancel (`src/core/cancel.ts`). It stays on Windmill for work that must end for good.
+   - Rejected: the cancel (`src/core/cancel.ts`). It stays for work that must end for good, as "Stop this work" on a request (D-620) and on Windmill.
    - Rejected: a list in a setting, as `paused_projects` is. A mark has a reason and a time, and the lists grow.
 2. **Didi closes a whole plan, never one step of it (D-626).** Steps wait on each other only inside one plan, so closing the whole plan leaves nothing waiting on it. "Already done" and "Won't do" stop the same work. They are kept apart because a plan that waits on another one needs to know the difference, once plans can do that (planned as ADR 0135).
 3. **The runner leaves closed and archived work alone (D-627).**

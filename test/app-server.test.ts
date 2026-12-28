@@ -593,6 +593,7 @@ describe("the workspace", () => {
           projectId: "p1",
           nodeId: "design",
           kind: "visual_approval",
+          topicKey: "visual-approval:design",
           payload: {
             question:
               "Which design do you want? See https://github.com/example/notes/actions/runs/1",
@@ -607,6 +608,7 @@ describe("the workspace", () => {
           projectId: "p2",
           nodeId: null,
           kind: "escalation",
+          topicKey: "decision-reversed:d1",
           payload: { councilNote: "The Scanner no longer finds this." },
           answered: true,
           createdAt: new Date("2026-12-22T12:00:00Z"),

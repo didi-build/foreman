@@ -244,6 +244,7 @@ describe.skipIf(!adminUrl)(
           projectId: ids.project,
           nodeId: ids.design,
           kind: "visual_approval",
+          topicKey: "topic:ask",
           payload: { question: "The question of ask" },
           answered: false,
           createdAt: AT,
@@ -357,6 +358,27 @@ describe.skipIf(!adminUrl)(
         });
       },
     );
+
+    it.each([
+      ["stop", true],
+      ["cancel", false],
+    ])("knows the answer %s: %s", async (choice, known) => {
+      const client = await app.connect();
+      try {
+        await client.query("begin");
+        const added = client.query(
+          `insert into factory.app_answers (gate_request_id, choice, options, words, at)
+           values ($1, $2, '{}', 'Not worth it', $3)`,
+          [ids.councils, choice, AT],
+        );
+        await (known
+          ? expect(added).resolves.toMatchObject({ rowCount: 1 })
+          : expect(added).rejects.toThrow(/app_answers_choice_check/));
+      } finally {
+        await client.query("rollback");
+        client.release();
+      }
+    });
 
     it("reads the app's settings and no other", async () => {
       const { settings } = await store.readRecords(AT);

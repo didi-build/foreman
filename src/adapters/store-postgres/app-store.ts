@@ -42,7 +42,8 @@ import {
   type AppRequest,
   type AppRunGroup,
 } from "../../core/app-workspace.ts";
-import type { GateRequest, Json } from "../../core/store.ts";
+import type { AskedRequest } from "../../core/app-request-card.ts";
+import type { Json } from "../../core/store.ts";
 import { readClosures } from "./closures.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
 
@@ -298,7 +299,8 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     [ids],
   );
   const requests = await rows<AppRequest>(
-    `select g.id, g.project_id as "projectId", g.node_id as "nodeId", g.kind, g.payload,
+    `select g.id, g.project_id as "projectId", g.node_id as "nodeId", g.kind,
+            g.topic_key as "topicKey", g.payload,
             g.created_at as "createdAt", a.gate_request_id is not null as answered
      from factory.gate_requests g
      left join factory.app_answers a on a.gate_request_id = g.id
@@ -345,8 +347,8 @@ export function createAppStore(pool: pg.Pool): AppStore {
 
     async addAnswer(answer, at) {
       const { requestId, choice, options, words } = answer;
-      const { rows: open } = await pool.query<Pick<GateRequest, "kind" | "payload">>(
-        `select kind, payload from factory.gate_requests
+      const { rows: open } = await pool.query<AskedRequest>(
+        `select kind, payload, topic_key as "topicKey" from factory.gate_requests
          where id = $1 and owner = 'didi' and status = 'open'`,
         [requestId],
       );

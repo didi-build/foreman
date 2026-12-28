@@ -38,6 +38,7 @@ function request(id: string, over: Partial<AppRequest> = {}): AppRequest {
     projectId: "p1",
     nodeId: null,
     kind: "escalation",
+    topicKey: `escalation:${id}`,
     payload: { question: "How should this go on?" },
     answered: false,
     createdAt: later(),

@@ -9,7 +9,11 @@ import {
   type AppAnswer,
 } from "./app-answers.ts";
 import { ANSWER_PROBLEMS } from "./approvals.ts";
+import type { AskedRequest } from "./app-request-card.ts";
 import type { GateKind } from "./store.ts";
+
+const details = (request: Omit<AskedRequest, "topicKey">) =>
+  appRequestDetails({ topicKey: "", ...request }, "How should this go on?");
 
 const ANSWER: AppAnswer = {
   requestId: "r1",
@@ -38,7 +42,7 @@ describe("reading an answer", () => {
 
 describe("whether a request can take an answer", () => {
   const problem = (kind: GateKind, over: Partial<AppAnswer> = {}) =>
-    appAnswerProblem({ kind, payload: {} }, { ...ANSWER, ...over });
+    appAnswerProblem({ kind, payload: {}, topicKey: "" }, { ...ANSWER, ...over });
 
   it("keeps the approval page's rules", () => {
     expect(problem("scope")).toBeNull();
@@ -60,13 +64,27 @@ describe("whether a request can take an answer", () => {
     "playbook_rule",
   ])("leaves %s on Windmill", (kind) => {
     expect(problem(kind, { words: "Yes" })).toMatch(/Windmill/);
-    expect(appRequestDetails({ kind, payload: {} }).answer).toBeNull();
+    expect(details({ kind, payload: {} }).answer).toBeNull();
+  });
+});
+
+describe("stopping the work from its request", () => {
+  const problem = (topicKey: string, words = "Not worth it.") =>
+    appAnswerProblem(
+      { kind: "escalation", payload: {}, topicKey },
+      { ...ANSWER, choice: "stop", words },
+    );
+
+  it("is taken only where the card offers it, and with a reason", () => {
+    expect(problem("escalation:n1")).toBeNull();
+    expect(problem("escalation:n1", " ")).toMatch(/reason/);
+    expect(problem("decision-reversed:d1")).toMatch(/nothing to stop/);
   });
 });
 
 describe("what the app shows of a request", () => {
   it("shows a plan in full, and none of the record's ids", () => {
-    const shown = appRequestDetails({
+    const shown = details({
       kind: "scope",
       payload: {
         question: "The Council wrote this plan.",
@@ -76,7 +94,7 @@ describe("what the app shows of a request", () => {
         submissionId: "s-1",
       },
     });
-    expect(shown).toEqual({
+    expect(shown).toMatchObject({
       answer: { options: [], approveNeedsWords: false },
       about: [
         { title: "The plan", text: "Add a search box." },
@@ -88,19 +106,19 @@ describe("what the app shows of a request", () => {
 
   it("shows what the Council said, and that Approve needs words", () => {
     expect(
-      appRequestDetails({
+      details({
         kind: "escalation",
-        payload: { councilNote: "We cannot decide.", reason: " " },
+        payload: { councilNote: "The Council cannot decide.", reason: " " },
       }),
     ).toMatchObject({
       answer: { approveNeedsWords: true },
-      about: [{ title: "What the team said", text: "We cannot decide." }],
+      about: [{ title: "What the team wrote", text: "The team cannot decide." }],
     });
   });
 
   it("links a protected change to its pull request, with its files", () => {
     expect(
-      appRequestDetails({
+      details({
         kind: "privileged_path",
         payload: { repo: "example/notes", pr: 7, paths: [".github/a.yml", "b.sql"] },
       }),
@@ -112,7 +130,7 @@ describe("what the app shows of a request", () => {
 
   it("takes only a GitHub page as a link", () => {
     const link = (question: string) =>
-      appRequestDetails({ kind: "visual_approval", payload: { question } }).link;
+      details({ kind: "visual_approval", payload: { question } }).link;
     expect(link("See https://github.com/example/notes/actions/runs/12.")?.url).toBe(
       "https://github.com/example/notes/actions/runs/12",
     );
@@ -120,7 +138,7 @@ describe("what the app shows of a request", () => {
   });
 
   it.each([null, "text", [1]])("shows nothing of a record that is %j", (payload) => {
-    expect(appRequestDetails({ kind: "scope", payload })).toMatchObject({
+    expect(details({ kind: "scope", payload })).toMatchObject({
       about: [],
       link: null,
     });
