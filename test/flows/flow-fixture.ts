@@ -47,6 +47,7 @@ import type {
   ClusterReleases,
   ImagesBuild,
   PlatformApplied,
+  ServicesDown,
 } from "../../src/core/cluster-release.ts";
 import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
@@ -189,6 +190,7 @@ function createFakeQaSites(): FakeQaSites {
 export interface FakeClusterReleases extends ClusterReleases {
   build: ImagesBuild | null;
   applied: PlatformApplied | null;
+  down: ServicesDown | null;
   /** Makes each read throw, as a refused token or a failed call would. */
   fail: boolean;
   /** The repositories each read was asked for. */
@@ -199,6 +201,7 @@ function createFakeClusterReleases(): FakeClusterReleases {
   const fake: FakeClusterReleases = {
     build: null,
     applied: null,
+    down: null,
     fail: false,
     reads: [],
     async latestBuild(repo) {
@@ -210,6 +213,11 @@ function createFakeClusterReleases(): FakeClusterReleases {
       fake.reads.push(repo);
       if (fake.fail) throw new Error("the fake GitHub refused the read");
       return fake.applied;
+    },
+    async servicesDown(repo) {
+      fake.reads.push(repo);
+      if (fake.fail) throw new Error("the fake GitHub refused the read");
+      return fake.down;
     },
   };
   return fake;

@@ -248,6 +248,7 @@ function main() {
           .map(([key, pod]) => ({
             metadata: { name: key.split("/")[1] },
             spec: { nodeName: pod.nodeName ?? null },
+            status: pod.status ?? {},
           })),
       }),
     );

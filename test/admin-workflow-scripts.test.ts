@@ -3035,7 +3035,23 @@ describe.skipIf(process.platform === "win32")(
         expect(waited).toEqual(deployed);
         expect(waited).toContain("deployment/state-api");
 
-        const broken = sandbox({ failRollouts: ["state-api"] });
+        expect(healthy.calls().some((c) => c.args[1] === "pods")).toBe(false);
+
+        const broken = sandbox({
+          failRollouts: ["state-api", "run-watcher"],
+          pods: {
+            "foreman-platform/state-api-6f7-abcde": {
+              status: {
+                containerStatuses: [
+                  { state: { waiting: { reason: "ImagePullBackOff" } } },
+                ],
+              },
+            },
+            "foreman-platform/app-server-5d4-abcde": {
+              status: { containerStatuses: [{ state: { running: {} } }] },
+            },
+          },
+        });
         const failed = run(broken, "platform-checks.sh", [
           manifestsFile(broken),
           "services",
@@ -3046,6 +3062,15 @@ describe.skipIf(process.platform === "win32")(
         );
         expect(failed.stdout).toContain(
           "| `app-server` runs its new version | yes | yes | ok |",
+        );
+        // What Foreman reads to start an item for Platform (cluster-releases.ts).
+        expect(
+          failed.stderr.split("\n").filter((l) => l.startsWith("::error")),
+        ).toEqual(
+          expect.arrayContaining([
+            "::error title=Service did not start::state-api: ImagePullBackOff",
+            "::error title=Service did not start::run-watcher: Unknown",
+          ]),
         );
       });
 

@@ -178,6 +178,7 @@ import { countsAsFailedDeploy, readQaVerdict } from "./guards/evidence.ts";
 import { outputProblem, type OutputSchema } from "./output-schema.ts";
 import type { BotProfile } from "./reconcile.ts";
 import { quoted } from "./task-input.ts";
+import { isDeployCheckIdea } from "./deploy-check.ts";
 import { FINDING_SOURCE } from "./finding-ideas.ts";
 import { forDidiJson, readForDidi, type ForDidi } from "./for-didi.ts";
 import { isScannerIdea, SCANNER_GONE_PREFIX } from "./scan-ideas.ts";
@@ -334,14 +335,15 @@ export interface CouncilPlanQuestion {
   replan: { answerId: string; planId: string } | null;
 }
 
-/** The ideas the Council plans (D-307, D-316 (1)), by their recorded `body.source`. */
-export type CouncilPlanSource = "scanner" | "run_finding";
+/** The ideas the Council plans (D-307, D-316 (1), D-655), by their recorded `body.source`. */
+export type CouncilPlanSource = "scanner" | "run_finding" | "deploy_check";
 
 /** Who filed the idea, when the Council plans ideas from that source; else null. */
 export function councilPlanSource(
   node: Pick<Node, "type" | "body">,
 ): CouncilPlanSource | null {
   if (isScannerIdea(node)) return "scanner";
+  if (isDeployCheckIdea(node)) return "deploy_check";
   return node.type === "idea" && field(node.body, "source") === FINDING_SOURCE
     ? "run_finding"
     : null;
@@ -764,6 +766,17 @@ export const COUNCIL_PLAN_NO_ANSWER =
 /** The same for an idea filed from a bot's out-of-scope finding (D-316 (1), (2)). */
 export const COUNCIL_FINDING_PLAN_NO_ANSWER =
   "The team gave no usable plan for this idea a bot found outside its own item. You can plan it in the planning chat.";
+
+/** The same for an idea filed because a service did not start after a deploy (D-655). */
+export const COUNCIL_DEPLOY_PLAN_NO_ANSWER =
+  "The team gave no usable plan for a service that did not start after a deploy. You can plan it in the planning chat.";
+
+/** What Didi is told when the Council gave no usable plan, by who filed the idea. */
+const NO_PLAN_ANSWER: Readonly<Record<CouncilPlanSource, string>> = {
+  scanner: COUNCIL_PLAN_NO_ANSWER,
+  run_finding: COUNCIL_FINDING_PLAN_NO_ANSWER,
+  deploy_check: COUNCIL_DEPLOY_PLAN_NO_ANSWER,
+};
 
 /** The same for a replan after Didi sent the Council's plan back (D-316 (2), (3)). */
 export const COUNCIL_REPLAN_NO_ANSWER =
@@ -2518,11 +2531,7 @@ export function createCouncil(options: CouncilOptions) {
             owner: "didi",
             blocking: false,
             payload: {
-              question: q.replan
-                ? COUNCIL_REPLAN_NO_ANSWER
-                : q.source === "run_finding"
-                  ? COUNCIL_FINDING_PLAN_NO_ANSWER
-                  : COUNCIL_PLAN_NO_ANSWER,
+              question: q.replan ? COUNCIL_REPLAN_NO_ANSWER : NO_PLAN_ANSWER[q.source],
               reason,
               lastCouncilRunId: lastRunId,
               ...(q.replan ? { replanOf: q.replan.answerId } : {}),

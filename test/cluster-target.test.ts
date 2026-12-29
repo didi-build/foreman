@@ -293,6 +293,9 @@ function releases(
       if (applied === "throw") throw new Error("the fake GitHub refused");
       return applied;
     },
+    async servicesDown() {
+      throw new Error("the daily check does not read this");
+    },
   };
   return { port, reads };
 }

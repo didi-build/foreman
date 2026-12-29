@@ -25,6 +25,7 @@ ADR 0119 planned a "Platform engineer" for later and kept `developer:infra` for 
    - The app shows this work as Platform's. The store sends `developer:infra` in place of the role, and `src/core/app-personas.ts` maps it. The app's database role may read that one more column of a run, `task_type` (migration 0064).
 3. **It speaks in planning (D-654).** In a thread, Product brings it in when servers, databases, deploys or the cost of hosting change. In the Council it is the builder of an infrastructure item, and it joins a plan whose paths are infrastructure.
 4. **It looks after what is live (D-655).** After an apply, plain code waits for each service to come up. When one does not, the job fails with the service's name, and Foreman starts an item for Platform.
+   - The check leaves the name and Kubernetes' reason as an annotation on the job. The reconcile pass reads it with the runner App's read tokens, files one idea, and the Council plans it with Platform in the discussion (`src/core/deploy-check.ts`). The pass runs every two hours, so that is the longest it takes to start.
 
 ## Constraints
 
