@@ -6,7 +6,9 @@
 #   platform-checks.sh <rendered manifests JSON> [services|rbac|network|pools|all]
 #
 # services: each of Foreman's own services runs its new version and answers its readiness check
-#          (N-115, D-655).
+#          (N-115, D-655). One that does not also gets an error annotation, its name and the
+#          reason Kubernetes gives, which Foreman reads to start an item for Platform
+#          (src/adapters/github/cluster-releases.ts).
 # rbac:    `kubectl auth can-i` as the run watcher and as the runner, the runbook's list.
 # network: default deny holds: a probe pod with no allow policy, in the platform namespace and in
 #          each agent namespace, reaches neither cluster DNS, a public address on 443, nor the API
@@ -51,6 +53,17 @@ table_head() {
 # For all of them together: they start side by side.
 service_seconds=300
 
+# Why a deployment's pods are not ready: the first reason Kubernetes gives, or Unknown.
+service_reason() {
+  local reason
+  reason="$(kubectl get pods -n "$platform_ns" --output json 2>/dev/null |
+    jq -r --arg prefix "$1-" '[.items[] | select(.metadata.name | startswith($prefix)) | .status
+      | ((.initContainerStatuses // []) + (.containerStatuses // []))[].state
+      | (.waiting.reason // .terminated.reason // empty)
+      | select(test("^[A-Za-z]{1,40}$"))] | first // "Unknown"')" || reason="Unknown"
+  echo "${reason:-Unknown}"
+}
+
 services() {
   table_head "Services (N-115)"
   local name state left
@@ -63,6 +76,9 @@ services() {
       state="yes"
     fi
     row "\`$name\` runs its new version" "yes" "$state"
+    if [ "$state" = "no" ]; then
+      echo "::error title=Service did not start::$name: $(service_reason "$name")" >&2
+    fi
   done < <(jq -r --arg ns "$platform_ns" '.items[] | select(.kind == "Deployment" and .metadata.namespace == $ns) | .metadata.name' "$manifests")
 }
 

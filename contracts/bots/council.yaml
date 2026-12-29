@@ -39,9 +39,10 @@ providers:
 
 # The Council as a discussion that Product chairs (ADR 0119, D-462, D-463, D-482 to D-487). Each
 # question kind starts with a fixed cast, and the discussion may pull in at most two more personas
-# (D-464). Rule tokens: builder is the Designer for a design item, else the Developer, for every
-# escalation (D-466); stale_builders comes from the tracks of the items a reversal made stale, and
-# may name nobody (D-486); designer_if_ui is the Designer when the plan touches the UI (D-487).
+# (D-464). Rule tokens: builder is the Designer for a design item, Platform for an infrastructure
+# item (D-654), else the Developer, for every escalation (D-466); stale_builders comes from the tracks of the items a reversal made stale, and
+# may name nobody (D-486); designer_if_ui is the Designer when the plan touches the UI (D-487), and platform_if_infra
+# is Platform when it touches infrastructure (D-654).
 # scanner_gone gets the Developer, as still_needed does (D-466). Since slice 6e every Council run is
 # a discussion: the runner sends each question's cast in its task file and checks the run's
 # discussion against it, and the Council's file needs this table (O-181).
@@ -51,7 +52,7 @@ discussion:
   casts:
     escalation: [builder, quality]
     reversal: [stale_builders]
-    plan: [developer, designer_if_ui]
+    plan: [developer, designer_if_ui, platform_if_infra]
     still_needed: [developer]
     visual_call: [designer, quality]
     scanner_gone: [developer]

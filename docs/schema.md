@@ -87,6 +87,19 @@ Decided with D-244 (O-65). When a Developer, Designer or QA run reports a bug ou
 
 No column, kind or edge type was added. `foundBy.runId` is how the runner finds the ideas a run already made, so a run's findings become ideas once (`src/core/finding-ideas.ts`).
 
+### Idea body from a deploy's check
+
+Decided with D-655 (ADR 0138). When a service of Foreman's own did not start after a Platform apply, the reconcile pass creates an idea in the same way, whose `title` names the services and whose `body` is:
+
+| Field         | Type   | Notes                                                                                         |
+| ------------- | ------ | --------------------------------------------------------------------------------------------- |
+| `source`      | text   | `deploy_check`                                                                                |
+| `description` | text   | The runner's own words: the run, the commit, and each service with the reason Kubernetes gave |
+| `services`    | list   | `name` and `reason` of each service                                                           |
+| `foundBy`     | object | `workflow` (`platform`), `runId`, `runNumber` and `commitSha` of the GitHub run               |
+
+A run gets one idea, and none while an earlier one about the same service is open (`src/core/deploy-check.ts`).
+
 ## edges
 
 | Column     | Type        | Notes                                                                                                                                                                                   |

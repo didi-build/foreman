@@ -40,7 +40,7 @@
 //   held scan folds and cleans up nothing either; a failed scan only records its failure.
 // Plain logic over an injected store, clock, id source, the contracts and guards (D-162).
 import { isTerminalState, type Contracts, type GuardRegistry } from "./contracts.ts";
-import { insertIdea, switchesHolding } from "./finding-ideas.ts";
+import { ideaIsOpen, insertIdea, switchesHolding } from "./finding-ideas.ts";
 import { IDEA_ENTRY } from "./ideas.ts";
 import {
   createLibrary,
@@ -280,7 +280,6 @@ export function createScanIdeas({
   /** The project's scanner ideas, each with its keys and whether it is open. */
   async function scannerIdeas(tx: StoreOps, projectId: string): Promise<ScannerIdea[]> {
     const nodes = await tx.listNodes({ projectId });
-    const byId = new Map(nodes.map((n): [string, Node] => [n.id, n]));
     const found: ScannerIdea[] = [];
     for (const node of nodes) {
       if (!isScannerIdea(node)) continue;
@@ -295,14 +294,7 @@ export function createScanIdeas({
           .map((e) => field(e.payload, "dedupeKey"))
           .filter((k): k is string => typeof k === "string"),
       ];
-      let open = !terminal(node.state);
-      if (!open) {
-        const items = await tx.listEdges({ fromNode: node.id, type: "split_into" });
-        open = items.some((edge) => {
-          const item = byId.get(edge.toNode);
-          return item !== undefined && !terminal(item.state);
-        });
-      }
+      const open = await ideaIsOpen(tx, node, nodes, terminal);
       found.push({ node, dedupeKeys, keys: scannerIdeaKeys(node, updates), open });
     }
     // Oldest first, so a fold-in picks the oldest matching idea.

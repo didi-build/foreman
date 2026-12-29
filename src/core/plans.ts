@@ -56,6 +56,7 @@ import {
   type IdSource,
   type TransitionOutcome,
 } from "./library.ts";
+import { isDeployCheckIdea } from "./deploy-check.ts";
 import { FINDING_SOURCE } from "./finding-ideas.ts";
 import type {
   CurrentDecision,
@@ -100,6 +101,10 @@ export const COUNCIL_PLAN_APPROVAL_QUESTION =
 /** The same question for an idea filed from a bot's out-of-scope finding (D-244, D-316 (1)). */
 export const COUNCIL_FINDING_PLAN_APPROVAL_QUESTION =
   "The team wrote this plan for an idea a bot found outside its own item and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
+
+/** The same for a service that did not start after a deploy (D-655). */
+export const COUNCIL_DEPLOY_PLAN_APPROVAL_QUESTION =
+  "The team wrote this plan for a service that did not start after a deploy and says Didi is needed. Approve to accept it and start Triage; Request changes or Reject, with feedback, to send it back to planning.";
 
 /** The topic of the Council's planning question on a scanner idea, and its answer (D-307). */
 export const COUNCIL_PLAN_PREFIX = "council-plan:";
@@ -613,6 +618,14 @@ export const PLAN_RETURNED_TRIGGER = "plan_returned:";
 export const COUNCIL_ACCEPTED_TRIGGER = "council_plan_accepted:";
 
 /** The runner's side: the request, and the moves on Didi's answer (D-266). */
+/** What Didi is asked about a plan the Council wrote, by who filed the idea. */
+function councilPlanApprovalQuestion(idea: Pick<Node, "type" | "body">): string {
+  if (isDeployCheckIdea(idea)) return COUNCIL_DEPLOY_PLAN_APPROVAL_QUESTION;
+  return isObject(idea.body) && idea.body.source === FINDING_SOURCE
+    ? COUNCIL_FINDING_PLAN_APPROVAL_QUESTION
+    : COUNCIL_PLAN_APPROVAL_QUESTION;
+}
+
 export function createPlanApprovals(options: PlanApprovalOptions) {
   const { store, ids, clock } = options;
   const library = createLibrary(options);
@@ -652,9 +665,7 @@ export function createPlanApprovals(options: PlanApprovalOptions) {
           question:
             plan.source !== "council_run"
               ? PLAN_APPROVAL_QUESTION
-              : isObject(idea.body) && idea.body.source === FINDING_SOURCE
-                ? COUNCIL_FINDING_PLAN_APPROVAL_QUESTION
-                : COUNCIL_PLAN_APPROVAL_QUESTION,
+              : councilPlanApprovalQuestion(idea),
           title: plan.title ?? idea.title,
           plan: plan.plan,
           productDirection: plan.productDirection,

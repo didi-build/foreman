@@ -1245,7 +1245,7 @@ describe("the Council's discussion table (unit: contracts-file adapter, ADR 0119
         visual_call: ["designer", "quality"],
         scanner_gone: ["developer"],
         still_needed: ["developer"],
-        plan: ["developer", "designer_if_ui"],
+        plan: ["developer", "designer_if_ui", "platform_if_infra"],
       },
     });
     // The Council's profile carries it: the runner sends each question's cast from it (slice 6e)
@@ -1420,10 +1420,10 @@ describe("the Council's discussion table (unit: contracts-file adapter, ADR 0119
       casts.scanner_gone = ["designer_if_ui"];
     });
     expect(problems).toEqual([
-      "council.yaml: discussion.casts.escalation[1] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui)",
+      "council.yaml: discussion.casts.escalation[1] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui, platform_if_infra)",
       "council.yaml: discussion.casts.visual_call[1] is a rule token for the escalation cast only",
       "council.yaml: discussion.casts.scanner_gone[0] is a rule token for the plan cast only",
-      "council.yaml: discussion.casts.still_needed[0] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui)",
+      "council.yaml: discussion.casts.still_needed[0] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui, platform_if_infra)",
       "council.yaml: discussion.casts.plan[1] is a rule token for the reversal cast only",
     ]);
     expect(problems.join("\n")).not.toContain("analyst");

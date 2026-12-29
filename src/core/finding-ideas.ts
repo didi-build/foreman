@@ -17,7 +17,8 @@
 // injected store, clock and id source (D-162).
 //
 // The Scanner's stage 1 files its findings through the same two steps (./scan-ideas.ts, D-300,
-// O-92): `switchesHolding` and `insertIdea`.
+// O-92): `switchesHolding` and `insertIdea`. So does a deploy whose service did not start
+// (./deploy-check.ts, D-655).
 import type { Clock, IdSource } from "./library.ts";
 import { IDEA_ENTRY } from "./ideas.ts";
 import {
@@ -100,6 +101,24 @@ export async function insertIdea(
     version: 0,
     createdAt: idea.at,
     updatedAt: idea.at,
+  });
+}
+
+/**
+ * Whether an idea still has work ahead: it is not at an end state, or a work item it was split
+ * into is not (O-92). `nodes` holds the project's nodes.
+ */
+export async function ideaIsOpen(
+  tx: Pick<StoreOps, "listEdges">,
+  idea: Pick<Node, "id" | "state">,
+  nodes: readonly Node[],
+  terminal: (state: string) => boolean,
+): Promise<boolean> {
+  if (!terminal(idea.state)) return true;
+  const items = await tx.listEdges({ fromNode: idea.id, type: "split_into" });
+  return items.some((edge) => {
+    const item = nodes.find((n) => n.id === edge.toNode);
+    return item !== undefined && !terminal(item.state);
   });
 }
 

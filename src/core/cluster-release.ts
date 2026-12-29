@@ -89,6 +89,25 @@ export interface ClusterReleases {
    * Throws when it cannot be read.
    */
   latestApplied(repo: string): Promise<PlatformApplied | null>;
+  /**
+   * The services that did not start in the newest Platform run on main that applied something
+   * (D-655, ./deploy-check.ts). Null when all did, or when no recent run applied anything. Throws
+   * when it cannot be read.
+   */
+  servicesDown(repo: string): Promise<ServicesDown | null>;
+}
+
+/** A service that did not start, with the reason Kubernetes gave (`ImagePullBackOff`). */
+export interface ServiceDown {
+  name: string;
+  reason: string;
+}
+
+export interface ServicesDown {
+  runId: number;
+  runNumber: number;
+  commitSha: string;
+  services: ServiceDown[];
 }
 
 /** One cluster-target project's release, as the check shows it. */

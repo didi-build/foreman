@@ -460,12 +460,13 @@ describe("the cast the check expects, read from the store (unit: D-463, D-486, D
     (await asked.council.recordAnswer(asked.runId, asked.answer, discussionOf(cast)))
       .recorded;
 
-  it("gives an escalation the item's builder: the Designer for a design item, else the Developer", async () => {
+  it("gives an escalation the item's builder: the Designer for design, Platform for infrastructure, else the Developer", async () => {
     expect(await takes(await escalation("design"), ["designer", "quality"])).toBe(true);
     expect(await takes(await escalation("design"), ["developer", "quality"])).toBe(
       false,
     );
-    for (const track of ["code", "infra", "docs"] as const) {
+    expect(await takes(await escalation("infra"), ["platform", "quality"])).toBe(true);
+    for (const track of ["code", "docs"] as const) {
       expect(
         await takes(await escalation(track), ["developer", "quality"]),
         track,

@@ -75,10 +75,12 @@ members:
       - Give a view on plans that change servers, databases, deploys or their cost
       - Build the steps about servers and deploys, in place of the Developer
       - Say what a change costs and how to undo it
+      - Plan and build the fix when a service does not start after a deploy
     limits_of: "developer:infra"
     instructions:
       - { when: When building, text: "developer:infra" }
       - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
 
 # In order. `who` is a member, or `you` for Didi. `states` are the states of contracts/machine-1/
 # and contracts/machine-2/ that the step stands for.

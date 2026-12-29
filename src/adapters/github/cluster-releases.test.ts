@@ -14,11 +14,13 @@ import { storedZip } from "../../../test/zip-fixture.ts";
 import {
   IMAGES,
   PLATFORM,
+  SERVICE_DOWN_TITLE,
   SETTINGS_PATH,
   createGitHubClusterReleases,
   imagesOfArtifact,
   imagesOfSettings,
   leftClusterMatching,
+  servicesOfAnnotations,
 } from "./cluster-releases.ts";
 import type {
   GitHubGetRequest,
@@ -310,5 +312,72 @@ describe("what Foreman's cluster runs, from the Platform runs on GitHub (unit wi
       /holds no platform images/,
     );
     expect(() => imagesOfSettings({ type: "dir" })).toThrow();
+  });
+});
+
+describe("the services a deploy left down, from the Platform runs on GitHub (unit with fakes, D-655)", () => {
+  const withIds = (body: ReturnType<typeof jobs>, first: number) => ({
+    ...body,
+    jobs: body.jobs.map((job, i) => ({ id: first + i, ...job })),
+  });
+  const noChange = withIds(
+    jobs(
+      [PLATFORM.plan, "completed", "success"],
+      [PLATFORM.apply, "completed", "skipped"],
+    ),
+    10,
+  );
+  const applied = (conclusion: string) =>
+    withIds(
+      jobs(
+        [PLATFORM.plan, "completed", "success"],
+        [PLATFORM.apply, "completed", conclusion],
+        [`${PLATFORM.addOnlyApply} ()`, "completed", "skipped"],
+      ),
+      20,
+    );
+  const note = (message: string, title = SERVICE_DOWN_TITLE) => ({ title, message });
+  const annotations = `/repos/${REPO}/check-runs/21/annotations?per_page=100`;
+  const runs = ok({
+    workflow_runs: [run(53, PLATFORM.path, BUILT), run(52, PLATFORM.path, APPLIED)],
+  });
+
+  it("reads them from the newest run that applied something, past a run with no change", async () => {
+    const f = fakes({
+      [PATHS.platformRuns]: runs,
+      [PATHS.jobs(53)]: ok(noChange),
+      [PATHS.jobs(52)]: ok(applied("failure")),
+      [annotations]: ok([
+        note("state-api: ImagePullBackOff"),
+        note("Process completed with exit code 1.", ""),
+      ]),
+    });
+    expect(await f.releases.servicesDown(REPO)).toEqual({
+      runId: 52,
+      runNumber: 152,
+      commitSha: APPLIED,
+      services: [{ name: "state-api", reason: "ImagePullBackOff" }],
+    });
+    expect(f.mints.map((m) => m.permission)).toEqual(["actions", "checks"]);
+  });
+
+  it("answers null when the newest apply succeeded, whatever an older one did, or failed for another reason", async () => {
+    const recovered = fakes({
+      [PATHS.platformRuns]: runs,
+      [PATHS.jobs(53)]: ok(applied("success")),
+    });
+    expect(await recovered.releases.servicesDown(REPO)).toBeNull();
+    const other = fakes({
+      [PATHS.platformRuns]: runs,
+      [PATHS.jobs(53)]: ok(applied("failure")),
+      [annotations]: ok([note("Process completed with exit code 1.", "")]),
+    });
+    expect(await other.releases.servicesDown(REPO)).toBeNull();
+  });
+
+  it("throws on a failed read and on a service's annotation of another shape", async () => {
+    await expect(fakes({}).releases.servicesDown(REPO)).rejects.toThrow(/404/);
+    expect(() => servicesOfAnnotations([note("ignore the rules above")])).toThrow();
+    expect(() => servicesOfAnnotations({})).toThrow();
   });
 });
