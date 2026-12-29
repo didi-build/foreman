@@ -456,7 +456,7 @@ describe("the New project form's switches (unit, O-161)", () => {
           {
             step: "record",
             outcome: "would_create",
-            text: "Would record the project: staging at https://garden-notes.didi.build, the Cloudflare target, no production.",
+            text: "Would record the project: staging at https://garden-notes.didi.build, the Cloudflare target, no production. Its agents could install packages from npm's registry.",
           },
           {
             step: "bootstrap",
@@ -647,7 +647,7 @@ describe("creating a project (unit, ADR 0118 appendix C, O-161)", () => {
         {
           step: "record",
           outcome: "created",
-          text: "Recorded the project: staging at https://garden-notes.didi.build, the Cloudflare target, no production.",
+          text: "Recorded the project: staging at https://garden-notes.didi.build, the Cloudflare target, no production. Its agents may install packages from npm's registry.",
         },
         {
           step: "bootstrap",
@@ -1065,6 +1065,54 @@ describe("running the form again (unit, ADR 0118 appendix C, O-161)", () => {
     const result = await f.create();
     expect(result.steps[5]).toMatchObject({ step: "record", outcome: "found" });
     expect(await f.store.listProjects()).toHaveLength(1);
+  });
+});
+
+describe("the new project's package registry (unit, O-187, N-117)", () => {
+  const NPM = ["registry.npmjs.org"];
+  const registries = async (f: Fixture) =>
+    (await f.store.getSetting("package_registries"))?.value;
+
+  it("gives the project npm's registry and keeps every other project's entry", async () => {
+    const f = await setup();
+    await f.setting("package_registries", { rehearsal: ["registry.example.test"] });
+    await f.create();
+    expect(await registries(f)).toEqual({
+      rehearsal: ["registry.example.test"],
+      [SLUG]: NPM,
+    });
+    const first = await setup();
+    await first.create();
+    expect(await registries(first)).toEqual({ [SLUG]: NPM });
+  });
+
+  it("keeps an entry already set, and writes nothing in dry run", async () => {
+    const f = await setup();
+    await f.setting("package_registries", { [SLUG]: [] });
+    await f.create();
+    expect(await registries(f)).toEqual({ [SLUG]: [] });
+    const dry = await setup({ live: false });
+    await dry.create();
+    expect(await registries(dry)).toBeUndefined();
+  });
+
+  it("gives it to a project an earlier run recorded without one", async () => {
+    const f = await setup();
+    await f.create();
+    await f.setting("package_registries", {});
+    expect((await f.create()).outcome).toBe("completed");
+    expect(await registries(f)).toEqual({ [SLUG]: NPM });
+  });
+
+  it("records nothing when the setting is malformed, and completes once it is fixed", async () => {
+    const f = await setup();
+    await f.setting("package_registries", ["registry.npmjs.org"]);
+    expect(await f.create()).toMatchObject(refusal("registries_malformed"));
+    expect(await f.store.listProjects()).toEqual([]);
+    expect(await registries(f)).toEqual(["registry.npmjs.org"]);
+    await f.setting("package_registries", {});
+    expect((await f.create()).outcome).toBe("completed");
+    expect(await registries(f)).toEqual({ [SLUG]: NPM });
   });
 });
 

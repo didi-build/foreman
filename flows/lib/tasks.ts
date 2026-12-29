@@ -51,15 +51,13 @@ import {
   readSharedModelKeys,
   SHARED_MODEL_KEYS,
 } from "../../src/core/model-keys.ts";
+import { PACKAGE_REGISTRIES_SETTING } from "../../src/core/package-registries.ts";
 import type { AgentRole, Store } from "../../src/core/store.ts";
 import { PUSHING_ROLES } from "../../src/core/task-input.ts";
 import { isCloseTaskType } from "../../src/core/task-types.ts";
 import { VISUAL_CALL_TASK_TYPE } from "../../src/core/visual-call.ts";
 import type { RunToStart, TaskSource } from "./compose.ts";
 import { isSecretMissing } from "./environment.ts";
-
-/** The setting that lists each project's package registries (D-187), by project slug. */
-export const PACKAGE_REGISTRIES_SETTING = "package_registries";
 
 export interface TaskSourceOptions {
   bots: BotFiles;

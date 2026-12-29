@@ -66,6 +66,7 @@ import {
 } from "./deploy-target.ts";
 import type { DeployTargetName } from "./project-entry.ts";
 import type { Clock, IdSource } from "./library.ts";
+import { giveLaunchpadRegistries } from "./package-registries.ts";
 import {
   DISPLAY_NAME_MAX_CHARS,
   PROJECTS_FOLDER,
@@ -305,6 +306,8 @@ export const NEW_PROJECT_REFUSALS = {
     "GitHub answered that it created the repository, but its answer does not show a public repository named didi-build/<slug>: nothing after it was done. Check the repository on GitHub before running the form again.",
   switch_turned_on:
     "The kill switch or dry run was turned on while the form ran: it stopped before the next step. Run the form again once both are off: it picks up where it stopped.",
+  registries_malformed:
+    "The setting package_registries is not an object of project slugs, so the project's agents could not be given the npm registry: the project was not recorded and nothing after it was done. Fix the setting, then run the form again: it picks up where it stopped.",
   grant_token_refused:
     "The project is recorded, but the token to give its repository access to BOOTSTRAP_TOKEN was not minted (GitHub refused it, or the runner App is not registered yet): nothing was granted and Bootstrap was not started. Run the form again: it picks up where it stopped.",
   secret_not_selected:
@@ -400,10 +403,11 @@ const STEP_TEXTS: Record<
   },
   record: {
     created: (s) =>
-      `Recorded the project: staging at ${projectStagingUrl(s)}, the Cloudflare target, no production.`,
-    found: () => "The store already records the project as this form does: kept.",
+      `Recorded the project: staging at ${projectStagingUrl(s)}, the Cloudflare target, no production. Its agents may install packages from npm's registry.`,
+    found: () =>
+      "The store already records the project as this form does: kept. If its agents had no package registry, they get npm's.",
     would_create: (s) =>
-      `Would record the project: staging at ${projectStagingUrl(s)}, the Cloudflare target, no production.`,
+      `Would record the project: staging at ${projectStagingUrl(s)}, the Cloudflare target, no production. Its agents could install packages from npm's registry.`,
   },
   bootstrap: {
     started: (s) =>
@@ -655,7 +659,10 @@ export function createNewProjectForm(deps: NewProjectDeps) {
     return reuse === null ? "found" : { refusal: reuse };
   }
 
-  /** Step 6: the row, in one transaction that reads both switches again. */
+  /**
+   * Step 6: the row and its agents' package registry (O-187), in one transaction that reads both
+   * switches again. A row an earlier run recorded gets the registry too, if it has none.
+   */
   async function record(
     slug: string,
     displayName: string,
@@ -678,6 +685,9 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         if ((await tx.getSetting("dry_run"))?.value !== false)
           return { refusal: "switch_turned_on" };
         const there = await existing(tx);
+        if (typeof there === "object" && there !== null) return there;
+        if (!(await giveLaunchpadRegistries(tx, slug, clock.now())))
+          return { refusal: "registries_malformed" };
         if (there !== null) return there;
         await tx.insertProject({
           id: ids.next(),
