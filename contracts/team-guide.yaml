@@ -79,7 +79,6 @@ members:
     instructions:
       - { when: When building, text: "developer:infra" }
       - { when: When a plan is talked through, text: "chat:thread" }
-      - { when: When work is stuck, text: council }
 
 # In order. `who` is a member, or `you` for Didi. `states` are the states of contracts/machine-1/
 # and contracts/machine-2/ that the step stands for.
