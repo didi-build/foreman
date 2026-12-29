@@ -412,6 +412,39 @@ export interface ModelBillDay {
   readAt: Date;
 }
 
+/** One month of a hosting provider's bill (`factory.hosting_bills`, migration 0062). */
+export interface HostingBill {
+  provider: string;
+  /** As YYYY-MM. */
+  month: string;
+  /** Tax included. */
+  usd: number;
+  taxUsd: number;
+  /** What the amount covers: up to this moment, or the month's end. */
+  billedThrough: Date;
+  readAt: Date;
+}
+
+/** How busy a server was in one step of a day (../core/hosting.ts, `STEP_MS`). */
+export interface ServerUseStep {
+  /** The start of the step, in ISO 8601. */
+  at: string;
+  /** The most memory in use. */
+  memoryGb: number;
+  /** The share of the processor's time with nothing to do, from 0 to 1. */
+  idle: number;
+}
+
+/** One server's Toronto day (`factory.server_use_days`, migrations 0062 and 0063). */
+export interface ServerUseDay {
+  server: string;
+  day: string;
+  steps: ServerUseStep[];
+  /** The provider's ids of the servers it was read from: two on a day the server was replaced. */
+  hosts: string[];
+  readAt: Date;
+}
+
 /** One saved daily check (`factory.daily_checks`, migration 0047). Append-only. */
 export interface DailyReportRecord {
   id: string;
@@ -729,6 +762,13 @@ export interface StoreOps {
   saveModelBillDay(bill: ModelBillDay): Promise<void>;
   /** A provider's stored days from `since` on, oldest first. */
   listModelBillDays(provider: string, since: string): Promise<ModelBillDay[]>;
+
+  /** Stores one month of a hosting bill, in place of an earlier reading (migration 0062). */
+  saveHostingBill(bill: HostingBill): Promise<void>;
+  /** Stores one server's day, in place of an earlier reading (migration 0062). */
+  saveServerUseDay(use: ServerUseDay): Promise<void>;
+  /** Every server's stored days from `since` on, oldest first. */
+  listServerUseDays(since: string): Promise<ServerUseDay[]>;
 
   /** Records a weekly model test Job as started, with no end (migration 0027). */
   insertModelEvalJob(job: ModelEvalJob): Promise<void>;

@@ -20,6 +20,11 @@
 //   succeeded or were skipped. Then `GET /repos/{repo}/contents/infra/kubernetes/settings/
 //   production.json?ref={its head commit}` and its `platform.images`. None of the 20 is null.
 //
+// - `servicesDown` (D-655): the same run list, then each run's jobs until one ran an apply job.
+//   When that job failed, its annotations (`GET /repos/{repo}/check-runs/{job id}/annotations?
+//   per_page=100`, `checks: read`; a job's id is its check run's), of which only the ones
+//   .github/scripts/platform-checks.sh writes for a service count.
+//
 // A failed call, an answer of another shape, or a value the core's rules refuse throws a
 // `GitHubReadError` naming the step, never a token or GitHub's words; the core then says the
 // release could not be read. The runner mints each token with its App's key
@@ -30,6 +35,8 @@ import {
   type ImagesBuild,
   type PlatformApplied,
   type PlatformImages,
+  type ServiceDown,
+  type ServicesDown,
 } from "../../core/cluster-release.ts";
 import {
   downloadArtifact,
@@ -63,6 +70,10 @@ export const PLATFORM = {
 
 /** Foreman's settings file, whose `platform.images` a Platform run applies. */
 export const SETTINGS_PATH = "infra/kubernetes/settings/production.json";
+
+/** The annotation .github/scripts/platform-checks.sh writes for a service that did not start. */
+export const SERVICE_DOWN_TITLE = "Service did not start";
+const SERVICE_DOWN = /^([a-z0-9][a-z0-9-]{0,62}): ([A-Za-z]{1,40})$/;
 
 /** The newest Platform runs read, newest first. */
 export const PLATFORM_RUNS_READ = 20;
@@ -123,11 +134,15 @@ function runList(body: unknown): unknown[] {
   return body.workflow_runs;
 }
 
-/**
- * Whether a run's jobs show the cluster left matching the run's commit: the plan succeeded, and
- * each apply job succeeded or was skipped. Throws when the job list is not one.
- */
-export function leftClusterMatching(body: unknown): boolean {
+interface Job {
+  id: unknown;
+  name: string;
+  status: unknown;
+  conclusion: unknown;
+}
+
+/** A run's jobs. Throws when the job list is not one. */
+function jobList(body: unknown): Job[] {
   if (
     !isObject(body) ||
     !Array.isArray(body.jobs) ||
@@ -138,27 +153,67 @@ export function leftClusterMatching(body: unknown): boolean {
   if (body.total_count > body.jobs.length) {
     throw new GitHubReadError("the run has more jobs than the check reads");
   }
-  const jobs = (body.jobs as unknown[]).map((job) => {
+  return (body.jobs as unknown[]).map((job) => {
     if (!isObject(job) || typeof job.name !== "string") {
       throw new GitHubReadError("a job is not one");
     }
-    return { name: job.name, status: job.status, conclusion: job.conclusion };
+    return {
+      id: job.id,
+      name: job.name,
+      status: job.status,
+      conclusion: job.conclusion,
+    };
   });
+}
+
+const isApply = (job: Job): boolean =>
+  job.name === PLATFORM.apply ||
+  job.name === PLATFORM.addOnlyApply ||
+  job.name.startsWith(`${PLATFORM.addOnlyApply} `);
+
+/** The apply job a run ran, or null when it skipped both (a plan with no change). */
+export function applyJobOf(
+  body: unknown,
+): { id: number; conclusion: string | null } | null {
+  const job = jobList(body).find((j) => isApply(j) && j.conclusion !== "skipped");
+  if (!job) return null;
+  if (!isRunId(job.id)) throw new GitHubReadError("a job has no id");
+  return {
+    id: job.id,
+    conclusion: typeof job.conclusion === "string" ? job.conclusion : null,
+  };
+}
+
+/** The services a job's annotations name as not started, each once. */
+export function servicesOfAnnotations(body: unknown): ServiceDown[] {
+  if (!Array.isArray(body)) throw new GitHubReadError("the annotations are not a list");
+  const services = new Map<string, ServiceDown>();
+  for (const note of body as unknown[]) {
+    if (!isObject(note) || note.title !== SERVICE_DOWN_TITLE) continue;
+    const match = typeof note.message === "string" && SERVICE_DOWN.exec(note.message);
+    if (!match) throw new GitHubReadError("a service's annotation is not one");
+    const [, name = "", reason = ""] = match;
+    services.set(name, { name, reason });
+  }
+  return [...services.values()];
+}
+
+/**
+ * Whether a run's jobs show the cluster left matching the run's commit: the plan succeeded, and
+ * each apply job succeeded or was skipped. Throws when the job list is not one.
+ */
+export function leftClusterMatching(body: unknown): boolean {
+  const jobs = jobList(body);
   const done = (j: { status: unknown; conclusion: unknown }, ok: string[]) =>
     j.status === "completed" &&
     typeof j.conclusion === "string" &&
     ok.includes(j.conclusion);
   const plan = jobs.filter((j) => j.name === PLATFORM.plan);
-  const applies = jobs.filter(
-    (j) =>
-      j.name === PLATFORM.apply ||
-      j.name === PLATFORM.addOnlyApply ||
-      j.name.startsWith(`${PLATFORM.addOnlyApply} `),
-  );
+  const applies = jobs.filter(isApply);
   // A plan with no change skips both applies; one with changes runs exactly one of them.
   return (
     plan.length === 1 &&
-    done(plan[0] as (typeof jobs)[number], ["success"]) &&
+    done(plan[0] as Job, ["success"]) &&
     applies.every((j) => done(j, ["success", "skipped"]))
   );
 }
@@ -232,6 +287,27 @@ export function createGitHubClusterReleases({
     if (!REPOSITORY.test(repo)) throw new GitHubReadError("not a repository name");
   };
 
+  /** The newest completed Platform runs on main, newest first, each with its jobs. */
+  async function* platformRuns(repo: string, token: string) {
+    const listed = runList(
+      await get(
+        `/repos/${repo}/actions/workflows/${PLATFORM.file}/runs?branch=main&status=completed&per_page=${PLATFORM_RUNS_READ}`,
+        token,
+        "the Platform runs",
+      ),
+    );
+    for (const raw of listed.slice(0, PLATFORM_RUNS_READ)) {
+      const run = runOf(raw, repo, PLATFORM.path);
+      if (!run) continue;
+      const jobs = await get(
+        `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
+        token,
+        "a Platform run's jobs",
+      );
+      yield { run, jobs };
+    }
+  }
+
   return {
     async latestBuild(repo): Promise<ImagesBuild | null> {
       checked(repo);
@@ -275,21 +351,7 @@ export function createGitHubClusterReleases({
     async latestApplied(repo): Promise<PlatformApplied | null> {
       checked(repo);
       const actions = await tokens.mint({ repository: repo, permission: "actions" });
-      const listed = runList(
-        await get(
-          `/repos/${repo}/actions/workflows/${PLATFORM.file}/runs?branch=main&status=completed&per_page=${PLATFORM_RUNS_READ}`,
-          actions,
-          "the Platform runs",
-        ),
-      );
-      for (const raw of listed.slice(0, PLATFORM_RUNS_READ)) {
-        const run = runOf(raw, repo, PLATFORM.path);
-        if (!run) continue;
-        const jobs = await get(
-          `/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
-          actions,
-          "a Platform run's jobs",
-        );
+      for await (const { run, jobs } of platformRuns(repo, actions)) {
         if (!leftClusterMatching(jobs)) continue;
         const contents = await tokens.mint({
           repository: repo,
@@ -305,6 +367,32 @@ export function createGitHubClusterReleases({
           runNumber: run.runNumber,
           commitSha: run.headSha,
           images: imagesOfSettings(answer),
+        };
+      }
+      return null;
+    },
+
+    async servicesDown(repo): Promise<ServicesDown | null> {
+      checked(repo);
+      const actions = await tokens.mint({ repository: repo, permission: "actions" });
+      for await (const { run, jobs } of platformRuns(repo, actions)) {
+        const job = applyJobOf(jobs);
+        if (!job) continue;
+        if (job.conclusion === "success") return null;
+        const checks = await tokens.mint({ repository: repo, permission: "checks" });
+        const services = servicesOfAnnotations(
+          await get(
+            `/repos/${repo}/check-runs/${job.id}/annotations?per_page=100`,
+            checks,
+            "the apply job's annotations",
+          ),
+        );
+        if (services.length === 0) return null;
+        return {
+          runId: run.id,
+          runNumber: run.runNumber,
+          commitSha: run.headSha,
+          services,
         };
       }
       return null;

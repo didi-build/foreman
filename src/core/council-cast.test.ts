@@ -34,7 +34,7 @@ const TABLE: CouncilDiscussion = {
   casts: {
     escalation: ["builder", "quality"],
     reversal: ["stale_builders"],
-    plan: ["developer", "designer_if_ui"],
+    plan: ["developer", "designer_if_ui", "platform_if_infra"],
     still_needed: ["developer"],
     visual_call: ["designer", "quality"],
     scanner_gone: ["developer"],
@@ -128,6 +128,7 @@ describe("the Council's question kinds and rule tokens (unit, ADR 0119 slice 6a)
       builder: "escalation",
       stale_builders: "reversal",
       designer_if_ui: "plan",
+      platform_if_infra: "plan",
     });
     expect(isCastToken("builder")).toBe(true);
     expect(isCastToken("developer")).toBe(false);
@@ -136,9 +137,10 @@ describe("the Council's question kinds and rule tokens (unit, ADR 0119 slice 6a)
 });
 
 describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
-  it("gives an escalation its builder and Quality: the Designer for a design item, else the Developer (D-463, D-466)", () => {
+  it("gives an escalation its builder and Quality: the Designer for design, Platform for infrastructure, else the Developer (D-463, D-466, D-654)", () => {
     expect(councilCast(TABLE, escalation("design"))).toEqual(["designer", "quality"]);
-    for (const track of ["code", "infra", "docs", null] as const) {
+    expect(councilCast(TABLE, escalation("infra"))).toEqual(["platform", "quality"]);
+    for (const track of ["code", "docs", null] as const) {
       expect(councilCast(TABLE, escalation(track)), String(track)).toEqual([
         "developer",
         "quality",
@@ -148,7 +150,7 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
 
   it("gives a reversal the builders of its stale items, the Developer first, or nobody (D-486)", () => {
     expect(councilCast(TABLE, reversal())).toEqual([]);
-    for (const track of ["code", "infra", "docs", null] as const) {
+    for (const track of ["code", "docs", null] as const) {
       expect(councilCast(TABLE, reversal(track)), String(track)).toEqual(["developer"]);
     }
     expect(councilCast(TABLE, reversal("design", "design"))).toEqual(["designer"]);
@@ -156,9 +158,10 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
       "developer",
       "designer",
     ]);
-    expect(councilCast(TABLE, reversal("docs", "design", "infra"))).toEqual([
+    expect(councilCast(TABLE, reversal("infra", "docs", "design"))).toEqual([
       "developer",
       "designer",
+      "platform",
     ]);
   });
 
@@ -193,6 +196,20 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
         ["docs/components.md"],
       ),
     ).toEqual(onlyDeveloper);
+    // Infrastructure brings Platform, with the Designer when both are touched (D-654).
+    expect(scanner(["infra/kubernetes/platform.ts"])).toEqual([
+      "developer",
+      "platform",
+    ]);
+    expect(scanner(["src/core/plans.ts"], ["wrangler.jsonc"])).toEqual([
+      "developer",
+      "platform",
+    ]);
+    expect(scanner(["infra/README.md", "components/Card.tsx"])).toEqual([
+      "developer",
+      "designer",
+      "platform",
+    ]);
     // An idea with no evidence and no updates.
     expect(scanner([])).toEqual(onlyDeveloper);
   });
@@ -210,7 +227,7 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
     expect(finding("designer", null)).toEqual(["developer", "designer"]);
     expect(finding("qa", { track: "design" })).toEqual(["developer", "designer"]);
     expect(finding("qa", { track: "code" })).toEqual(["developer"]);
-    expect(finding("developer", { track: "infra" })).toEqual(["developer"]);
+    expect(finding("developer", { track: "infra" })).toEqual(["developer", "platform"]);
     expect(finding("developer", null)).toEqual(["developer"]);
     // A scanner idea's finder is the Scanner: its foundBy names no role, and its body's role
     // field, if one were there, is not read.
@@ -235,6 +252,11 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
         }),
       ),
     ).toEqual(["developer"]);
+  });
+
+  it("adds Platform to a plan for a service that did not start after a deploy (D-655)", () => {
+    const question = plan({ source: "deploy_check", body: {}, scopeUpdates: [] });
+    expect(councilCast(TABLE, question)).toEqual(["developer", "platform"]);
   });
 
   it("gives the other kinds their fixed personas: still needed and scanner gone the Developer, a visual call the Designer and Quality", () => {
@@ -289,6 +311,8 @@ describe("a question's base cast (unit, ADR 0119 slice 6a)", () => {
     const questions: CastQuestion[] = [
       escalation("design"),
       escalation(null),
+      escalation("infra"),
+      plan({ source: "scanner", body: scannerBody("infra/a.tf"), scopeUpdates: [] }),
       reversal("design", "code", null),
       plan({ source: "scanner", body: scannerBody("design/a.md"), scopeUpdates: [] }),
       plan({ source: "run_finding", body: findingBody("designer"), scopeUpdates: [] }),

@@ -3015,6 +3015,65 @@ describe.skipIf(process.platform === "win32")(
     });
 
     describe("platform-checks.sh", () => {
+      it("waits for each of Foreman's services, and names the one that does not start (N-115)", () => {
+        const healthy = sandbox();
+        const passed = run(healthy, "platform-checks.sh", [
+          manifestsFile(healthy),
+          "services",
+        ]);
+        expect(passed.status).toBe(0);
+        const waited = healthy
+          .calls()
+          .filter((c) => c.args[0] === "rollout")
+          .map((c) => c.args[2]);
+        const deployed = renderedObjects()
+          .items.filter(
+            (o) =>
+              o.kind === "Deployment" && o.metadata.namespace === "foreman-platform",
+          )
+          .map((o) => `deployment/${o.metadata.name}`);
+        expect(waited).toEqual(deployed);
+        expect(waited).toContain("deployment/state-api");
+
+        expect(healthy.calls().some((c) => c.args[1] === "pods")).toBe(false);
+
+        const broken = sandbox({
+          failRollouts: ["state-api", "run-watcher"],
+          pods: {
+            "foreman-platform/state-api-6f7-abcde": {
+              status: {
+                containerStatuses: [
+                  { state: { waiting: { reason: "ImagePullBackOff" } } },
+                ],
+              },
+            },
+            "foreman-platform/app-server-5d4-abcde": {
+              status: { containerStatuses: [{ state: { running: {} } }] },
+            },
+          },
+        });
+        const failed = run(broken, "platform-checks.sh", [
+          manifestsFile(broken),
+          "services",
+        ]);
+        expect(failed.status).toBe(1);
+        expect(failed.stdout).toContain(
+          "| `state-api` runs its new version | yes | no | **FAILED** |",
+        );
+        expect(failed.stdout).toContain(
+          "| `app-server` runs its new version | yes | yes | ok |",
+        );
+        // What Foreman reads to start an item for Platform (cluster-releases.ts).
+        expect(
+          failed.stderr.split("\n").filter((l) => l.startsWith("::error")),
+        ).toEqual(
+          expect.arrayContaining([
+            "::error title=Service did not start::state-api: ImagePullBackOff",
+            "::error title=Service did not start::run-watcher: Unknown",
+          ]),
+        );
+      });
+
       it("passes the runbook's RBAC list on the rendered Roles", () => {
         const box = sandbox({ cluster: renderedObjects().items });
         const result = run(box, "platform-checks.sh", [manifestsFile(box), "rbac"]);

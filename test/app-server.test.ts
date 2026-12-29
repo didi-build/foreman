@@ -7,6 +7,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { format } from "prettier";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { readTeamGuide } from "../src/adapters/contracts-file/team-guide.ts";
 import type { AppSession } from "../src/adapters/store-postgres/app-store.ts";
 import {
   createGoogleSignIn,
@@ -40,7 +41,7 @@ let records: AppRecords;
 const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
-  usage: { counted: [], deepInfraDays: [] },
+  usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
   team: { reviews: [], runs: [], modelTest: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
@@ -139,6 +140,7 @@ beforeAll(async () => {
         changed: noChat,
       },
       readChat: noChat,
+      teamGuide: readTeamGuide(),
       ownerAccountId: OWNER,
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",
@@ -671,6 +673,27 @@ describe("the workspace", () => {
               outputTokens: 40,
             },
           ],
+          hostingBills: [
+            {
+              month: "2026-12",
+              usd: 42.5,
+              taxUsd: 4.89,
+              billedThrough: new Date("2026-12-22T06:42:11Z"),
+            },
+          ],
+          serverUse: [
+            {
+              server: "platform",
+              steps: [
+                { at: "2026-12-22T05:00:00.000Z", memoryGb: 1.61, idle: 0.9 },
+                { at: "2026-12-22T08:00:00.000Z", memoryGb: 1.93, idle: 0.92 },
+              ],
+            },
+            {
+              server: "agents",
+              steps: [{ at: "2026-12-22T05:00:00.000Z", memoryGb: 1.22, idle: 0.93 }],
+            },
+          ],
           deepInfraDays: [
             {
               day: "2026-12-21",
@@ -803,5 +826,14 @@ describe("the workspace", () => {
       headers: { origin: ORIGIN },
     });
     expect(post.status).toBe(404);
+  });
+});
+
+describe("the team guide (ADR 0137)", () => {
+  it("shows Didi the team, and nobody else", async () => {
+    expect((await call("/team-guide")).status).toBe(401);
+    const response = await call("/team-guide", { cookie: await signedInCookie() });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(readTeamGuide());
   });
 });

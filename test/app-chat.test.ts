@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnswerKept } from "../src/adapters/store-postgres/app-store.ts";
 import { readChatInstructions } from "../src/adapters/contracts-file/chat.ts";
+import { readTeamGuide } from "../src/adapters/contracts-file/team-guide.ts";
 import { createChatModel } from "../src/app-server/chat-model.ts";
 import { createChat, type Chat } from "../src/app-server/chat.ts";
 import type { GoogleSignIn } from "../src/app-server/google.ts";
@@ -127,7 +128,7 @@ async function start(): Promise<void> {
     insights: {
       costs: [],
       reports: [],
-      usage: { counted: [], deepInfraDays: [] },
+      usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
@@ -181,6 +182,7 @@ async function start(): Promise<void> {
       passkeys: {} as Passkeys,
       chat,
       readChat: (id) => store.readChat(id),
+      teamGuide: readTeamGuide(),
       ownerAccountId: "1",
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",

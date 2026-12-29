@@ -269,7 +269,7 @@ describe("windmill-check.sh (integration: bash, jq, a fake kubectl)", () => {
   it("is part of the checks after each Platform apply", () => {
     const script = readFileSync(".github/scripts/platform-checks.sh", "utf8");
     expect(script).toMatch(
-      /\n {2}all\)\n {4}rbac\n {4}network\n {4}pools\n.*windmill-check\.sh" \|\| failures=/,
+      /\n {2}all\)\n {4}services\n {4}rbac\n {4}network\n {4}pools\n.*windmill-check\.sh" \|\| failures=/,
     );
   });
 });

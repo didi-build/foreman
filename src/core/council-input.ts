@@ -133,9 +133,9 @@ export interface CouncilPlanInput {
   node: Pick<Node, "id" | "title" | "body">;
   /**
    * Who filed the idea: the Scanner (D-307), or the runner from a bot's out-of-scope finding
-   * (D-244, D-316 (1)).
+   * (D-244, D-316 (1)), or because a service did not start after a deploy (D-655).
    */
-  source: "scanner" | "run_finding";
+  source: "scanner" | "run_finding" | "deploy_check";
   /** The findings folded into a scanner idea, oldest first. */
   scopeUpdates: ScopeUpdateView[];
   /** A replan after Didi sent the Council's plan back (D-316 (3)): that plan and Didi's answer. */
@@ -580,6 +580,13 @@ function foundBySection(body: unknown): string {
   );
 }
 
+/** Who found that a service did not start (D-655): the runner's own words, no outside text. */
+const deployCheckSection = (): string =>
+  section(
+    "Found by",
+    "The checks after a deploy of Foreman itself. The title and the description below are the runner's, with the service names and reasons the checks gave.",
+  );
+
 /** What Didi's Reject or Request changes on the earlier plan said (D-316 (3)), quoted as data. */
 function sentBackSection(sentBack: NonNullable<CouncilPlanInput["sentBack"]>): string {
   return section(
@@ -599,6 +606,14 @@ const PLAN_ASK: Record<CouncilPlanInput["source"], string> = {
     "The Scanner filed the idea below from its fixed checks. Write the plan for its work: what to change and how to check it, grounded in the finding. Put the plan in `plan` and the product direction it keeps in `productDirection`.",
   run_finding:
     "A bot's run noticed the bug below outside its own item, and the runner filed it as an idea (D-244). Write the plan for its work: what to change and how to check it, grounded in what the run saw. Put the plan in `plan` and the product direction it keeps in `productDirection`.",
+  deploy_check:
+    "A service of Foreman's own did not start after a deploy, and the runner filed it as an idea (D-655). Write the plan for one infrastructure item that makes it start: what to change and how to check it, grounded in the reason given. The item changes files only; Didi's merge deploys the fix. Put the plan in `plan` and the product direction it keeps in `productDirection`.",
+};
+
+const FOUND_BY: Record<CouncilPlanInput["source"], (body: Node["body"]) => string> = {
+  scanner: findingSection,
+  run_finding: foundBySection,
+  deploy_check: deployCheckSection,
 };
 
 const REPLAN_ASK =
@@ -621,7 +636,7 @@ export function councilPlanInput(input: CouncilPlanInput): string {
   parts.push(
     section("Idea id", node.id),
     section("Title", quoted(cut(oneLine(node.title), L.titleChars))),
-    input.source === "scanner" ? findingSection(node.body) : foundBySection(node.body),
+    FOUND_BY[input.source](node.body),
     ...itemSections(node),
     ...(input.source === "scanner" ? [scopeUpdatesSection(input.scopeUpdates)] : []),
     ...(input.sentBack ? [sentBackSection(input.sentBack)] : []),

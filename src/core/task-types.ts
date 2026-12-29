@@ -4,7 +4,7 @@
 // default. The contracts-file adapter parses both; this module only checks the plain objects and
 // picks a run's task type.
 import { LibraryError } from "./library.ts";
-import type { AgentRole } from "./store.ts";
+import type { AgentRole, Node } from "./store.ts";
 
 export interface RoleTaskTypes {
   allowed: string[];
@@ -133,20 +133,30 @@ export function validateTaskTypes(
   return { taskTypes: { version, meanings, roles: checked }, problems };
 }
 
+/** The task type of an infrastructure item's build, which Platform does (D-653). */
+export const INFRA_TASK_TYPE = "developer:infra";
+
+/** The role's task type for an item on `track`: its default, but for infrastructure's builder. */
+function ownTaskType({ allowed, default: usual }: RoleTaskTypes, track: Node["track"]) {
+  return track === "infra" && allowed.includes(INFRA_TASK_TYPE)
+    ? INFRA_TASK_TYPE
+    : usual;
+}
+
 /**
- * The task type a run of `role` gets: the role's default (ADR 0114 section 1), or the task type
- * the dispatch asked for, which must be one the role's bot file allows. Only the runner asks for
- * one today: the close-only run's close task type (D-318) and the Council's visual call,
- * `council:visual` (D-270). An item's own task class is read here once M3.6 settles who sets it;
- * until then every Developer run is `developer:code`.
+ * The task type a run of `role` gets: the one for the item's track (D-653, ADR 0114 section 1), or
+ * the task type the dispatch asked for, which must be one the role's bot file allows. Only the
+ * runner asks for one today: the close-only run's close task type (D-318) and the Council's visual
+ * call, `council:visual` (D-270).
  */
 export function taskTypeFor(
   taskTypes: TaskTypes,
   role: AgentRole,
+  track: Node["track"],
   requested?: string | null,
 ): string {
   const entry = taskTypes.roles[role];
-  if (requested === undefined || requested === null) return entry.default;
+  if (requested === undefined || requested === null) return ownTaskType(entry, track);
   if (!entry.allowed.includes(requested)) {
     throw new LibraryError(
       `The ${role} bot file does not allow the requested task type`,

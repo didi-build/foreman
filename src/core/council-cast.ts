@@ -10,22 +10,25 @@
 // tasks with it too (src/eval/inputs.ts).
 //
 // The rule tokens, each valid for one question kind only:
-// - `builder` (escalation, D-463, D-466): the Designer when the item's track is design, else the
-//   Developer (a code, infra or docs item, or an item with no track).
+// - `builder` (escalation, D-463, D-466): who builds the item's track: the Designer for design,
+//   Platform for infra (D-654), else the Developer (a code or docs item, or one with no track).
 // - `stale_builders` (reversal, D-486): from the tracks of the items the reversal made stale: the
-//   Developer for a code, infra or docs item (or one with no track), the Designer for a design
-//   item, both when both are stale, in the personas' own order (the Developer first), and nobody
-//   when no item is stale, so Product decides alone.
+//   builder of each, as above, in the personas' own order (the Developer first), and nobody when no
+//   item is stale, so Product decides alone.
 // - `designer_if_ui` (plan, D-487): the Designer when a path of the idea's finding or of a scope
 //   update is under `design/` or `components/` (it starts with that folder, from the repository's
 //   root), when a Designer run found the idea, or when the item it was found on is a design item;
 //   else nobody.
+// - `platform_if_infra` (plan, D-654): Platform when such a path is infrastructure
+//   (./track-paths.ts), when the item the idea was found on is an infra item, or when a service
+//   did not start after a deploy (D-655); else nobody.
 //
-// A persona is in a cast at most once, at its first place. Plain logic, with type imports only.
+// A persona is in a cast at most once, at its first place. Plain logic.
 import type { CouncilPlanSource, CouncilQuestion } from "./council.ts";
 import type { ScopeUpdateView } from "./council-input.ts";
-import type { PersonaId } from "./personas.ts";
+import { PERSONAS, type PersonaId } from "./personas.ts";
 import type { Json, Node } from "./store.ts";
+import { isInfraPath } from "./track-paths.ts";
 
 export type CouncilQuestionKind = CouncilQuestion["kind"];
 
@@ -47,9 +50,10 @@ export { MAX_PULL_INS } from "./discussion-record.ts";
 
 /** Each rule token: the one question kind whose cast may hold it, and every persona it may name. */
 export const CAST_TOKENS = {
-  builder: { kind: "escalation", mayName: ["developer", "designer"] },
-  stale_builders: { kind: "reversal", mayName: ["developer", "designer"] },
+  builder: { kind: "escalation", mayName: ["developer", "designer", "platform"] },
+  stale_builders: { kind: "reversal", mayName: ["developer", "designer", "platform"] },
   designer_if_ui: { kind: "plan", mayName: ["designer"] },
+  platform_if_infra: { kind: "plan", mayName: ["platform"] },
 } as const satisfies Readonly<
   Record<string, { kind: CouncilQuestionKind; mayName: readonly PersonaId[] }>
 >;
@@ -117,25 +121,37 @@ function evidencePaths(body: Json): string[] {
     .filter((path): path is string => typeof path === "string");
 }
 
+type PlanQuestion = Extract<CastQuestion, { kind: "plan" }>;
+
+/** The paths of a plan's finding and of its scope updates. */
+const planPaths = (question: PlanQuestion): string[] => [
+  ...(question.source === "scanner" ? evidencePaths(question.node.body) : []),
+  ...question.scopeUpdates.map((update) => update.path),
+];
+
+/** Whether the plan touches infrastructure (D-654). */
+const touchesInfra = (question: PlanQuestion): boolean =>
+  question.source === "deploy_check" ||
+  planPaths(question).some(isInfraPath) ||
+  question.foundOn?.track === "infra";
+
 /** Whether the plan touches the UI (D-487). */
-function touchesUi(question: Extract<CastQuestion, { kind: "plan" }>): boolean {
-  const paths = [
-    ...(question.source === "scanner" ? evidencePaths(question.node.body) : []),
-    ...question.scopeUpdates.map((update) => update.path),
-  ];
+function touchesUi(question: PlanQuestion): boolean {
   const foundByDesigner =
     question.source === "run_finding" &&
     field(field(question.node.body, "foundBy"), "role") === "designer";
   return (
-    paths.some(isUnderUiFolder) ||
+    planPaths(question).some(isUnderUiFolder) ||
     foundByDesigner ||
     question.foundOn?.track === "design"
   );
 }
 
-/** The builder of an item (D-463): the Designer for a design item, else the Developer. */
-const builderOf = (track: Node["track"]): PersonaId =>
-  track === "design" ? "designer" : "developer";
+/** The builder of an item (D-463, D-653). */
+function builderOf(track: Node["track"]): PersonaId {
+  if (track === "design") return "designer";
+  return track === "infra" ? "platform" : "developer";
+}
 
 /** The personas a token names for this question. Throws for a token of another kind. */
 function resolveToken(token: CastToken, question: CastQuestion): PersonaId[] {
@@ -147,9 +163,13 @@ function resolveToken(token: CastToken, question: CastQuestion): PersonaId[] {
   if (question.kind === "escalation") return [builderOf(question.node.track)];
   if (question.kind === "reversal") {
     const builders = new Set(question.staleItems.map((item) => builderOf(item.track)));
-    return (["developer", "designer"] as const).filter((id) => builders.has(id));
+    return PERSONAS.filter((id) => builders.has(id));
   }
-  if (question.kind === "plan") return touchesUi(question) ? ["designer"] : [];
+  if (question.kind === "plan") {
+    const named: PersonaId = token === "platform_if_infra" ? "platform" : "designer";
+    const touches = named === "platform" ? touchesInfra : touchesUi;
+    return touches(question) ? [named] : [];
+  }
   return [];
 }
 

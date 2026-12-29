@@ -24,6 +24,9 @@
 //    Didi with a gate request. An item back in a ready state gets its first run at once.
 // 6. The follow-up pass opens the follow-up Council question on each reversal whose gate request
 //    Didi has answered (D-234, ./council-runs.ts).
+//    Then the deploy check pass files an idea for each project on Foreman's own cluster whose
+//    newest Platform apply left a service not started (D-655, src/core/deploy-check.ts), so the
+//    Council pass plans it in the same pass.
 // 7. The Council pass starts a Council run for each open question that has none, or sends a
 //    question whose runs gave no usable answer to Didi (D-228, D-229, ./council-runs.ts).
 // 8. The redo pass sends each stale item whose Council redo stands back to the start of its
@@ -87,6 +90,10 @@ import {
   bootstrapAccessPass,
   type BootstrapAccessPass,
 } from "../../src/core/bootstrap-access.ts";
+import {
+  createDeployChecks,
+  type DeployCheckStep,
+} from "../../src/core/deploy-check.ts";
 import { createDocsSites, type DocsSiteAdd } from "../../src/core/docs-sites.ts";
 import { createEscalations, type EscalationStep } from "../../src/core/escalations.ts";
 import {
@@ -172,6 +179,8 @@ export interface LivePasses {
   escalations: EscalationStep[] | null;
   /** The follow-up Council questions opened after Didi's answers to reversals (D-234). */
   followUps: FollowUpStep[] | null;
+  /** The ideas filed for services that did not start after a deploy (D-655). */
+  deployChecks: DeployCheckStep[] | null;
   /** What the Council pass did for each open Council question (D-228, D-229). */
   councilRuns: CouncilPassStep[] | null;
   /** What the redo pass did for each stale item with a Council redo standing (D-231). */
@@ -294,6 +303,7 @@ export async function runLivePasses(
       stagingWaits: null,
       escalations: null,
       followUps: null,
+      deployChecks: null,
       councilRuns: null,
       redos: null,
       stillNeeded: null,
@@ -340,6 +350,7 @@ export async function runLivePasses(
     )),
   );
   const followUps = await followUpPass(deps);
+  const servicesDown = await createDeployChecks(deps).pass();
   const councilRuns = await councilPass(deps);
   const redos = await redoPass(deps);
   const cancels = await cancelPass(deps);
@@ -384,6 +395,7 @@ export async function runLivePasses(
     stagingWaits: waits,
     escalations,
     followUps,
+    deployChecks: servicesDown,
     councilRuns,
     redos,
     stillNeeded,
@@ -405,6 +417,9 @@ export async function runLivePasses(
     problems: [
       ...(problem ? [problem] : []),
       ...access.problems,
+      ...servicesDown
+        .filter((s) => s.step === "unreadable")
+        .map((s) => `whether ${s.slug}'s last deploy came up could not be read`),
       ...(alerts.outcome === "not_sent"
         ? [`the push alert was not sent: ${alerts.problem}`]
         : []),

@@ -542,7 +542,7 @@ async function routeInput(
   const value = async (key: string): Promise<Json> =>
     (await store.getSetting(key))?.value ?? null;
   const earlierRuns = await store.listRuns({ nodeId: node.id });
-  const taskType = taskTypeFor(taskTypes, role, requestedTaskType);
+  const taskType = taskTypeFor(taskTypes, role, node.track, requestedTaskType);
   const latest = earlierRuns.at(-1);
   const capacityEnd: CapacityEnd | null =
     latest?.outcome === "usage_exhausted" &&
@@ -638,12 +638,9 @@ export function createRuns({
   taskLimits,
   taskTypes,
 }: RunsOptions) {
-  const budgetOf = (request: DispatchRequest): RunLimits =>
-    limitsFor(
-      { limits, ...(taskLimits ? { taskLimits } : {}) },
-      request.role,
-      taskTypeFor(taskTypes, request.role, request.taskType),
-    );
+  /** The limits of the task type the run's route was chosen for. */
+  const budgetOf = (role: AgentRole, { taskType }: Route): RunLimits =>
+    limitsFor({ limits, ...(taskLimits ? { taskLimits } : {}) }, role, taskType);
   /**
    * Records how a run ended and revokes its state API token, in one transaction (ADR 0102:
    * ending a run revokes its token). Returns false, changing nothing, if the run had already
@@ -692,13 +689,13 @@ export function createRuns({
       if (!RUN_TOKEN_HASH.test(credential.tokenHash)) {
         throw new LibraryError("tokenHash must be a hex SHA-256");
       }
-      const budget = budgetOf(request);
       return store.transaction(async (tx) => {
         await tx.lockRunAdmission();
         const now = clock.now();
         const admitted = await admission(tx, request, taskTypes, now, []);
         if (!admitted.admitted) return admitted;
         const { node, route } = admitted;
+        const budget = budgetOf(request.role, route);
         const run = newRun(ids.next(), node, request, route, budget, now);
         await tx.insertRun(run);
         await tx.insertRunToken({
@@ -743,7 +740,7 @@ export function createRuns({
       const id = plannedRunId(node.id, request.role);
       return {
         admitted: true,
-        run: newRun(id, node, request, route, budgetOf(request), now),
+        run: newRun(id, node, request, route, budgetOf(request.role, route), now),
       };
     },
 

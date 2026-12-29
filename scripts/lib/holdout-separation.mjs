@@ -19,6 +19,7 @@ export const SET_READS = [
   "src/agent-images/claude-api/",
   "src/core/task-input.ts",
   "src/core/triage.ts",
+  "src/core/track-paths.ts",
   "src/core/council.ts",
   "src/core/council-input.ts",
   "src/core/council-cast.ts",

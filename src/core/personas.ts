@@ -16,8 +16,14 @@
 // base, every persona with the chair first, then the discussion's task. Every Council run gets it
 // since slice 6e, through the bot file loader as well.
 
-/** The first four personas (D-456). Adding one is a change to this list and a new file. */
-export const PERSONAS = ["product", "developer", "designer", "quality"] as const;
+/** The personas (D-456, D-652). Adding one is a change to this list and a new file. */
+export const PERSONAS = [
+  "product",
+  "developer",
+  "designer",
+  "quality",
+  "platform",
+] as const;
 export type PersonaId = (typeof PERSONAS)[number];
 
 /** The persona parts that are lists. `cares_most_about` is ranked, most important first. */
@@ -207,7 +213,7 @@ export const isPersonaId = (value: unknown): value is PersonaId =>
 /** The persona a task type runs with (D-458), and another persona's craft standards it also holds. */
 export interface TaskPersona {
   persona: PersonaId;
-  /** The Designer holds the Developer's standards for its code. */
+  /** The Designer and Platform hold the Developer's standards for their code. */
   withCraftStandardsOf?: PersonaId;
 }
 
@@ -223,6 +229,7 @@ export const PERSONA_NAMES: Readonly<Record<PersonaId, string>> = {
   developer: "the Developer",
   designer: "the Designer",
   quality: "Quality",
+  platform: "Platform",
 };
 
 /** The three sections of a composed text, in order. */

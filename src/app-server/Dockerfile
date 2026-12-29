@@ -20,6 +20,10 @@ COPY src/adapters/bundle-files/files.ts ./src/adapters/bundle-files/files.ts
 # The chat's instructions, with their reader, and the Messages API loop it runs on (ADR 0128).
 COPY contracts/personas ./contracts/personas
 COPY contracts/chat.yaml ./contracts/chat.yaml
+# The Team page: its words, and the bot files whose instructions and limits it shows (ADR 0137).
+COPY contracts/bots ./contracts/bots
+COPY contracts/team-guide.yaml ./contracts/team-guide.yaml
+COPY src/adapters/contracts-file/team-guide.ts ./src/adapters/contracts-file/team-guide.ts
 COPY src/adapters/contracts-file/chat.ts ./src/adapters/contracts-file/chat.ts
 COPY src/adapters/windmill/app-flows.ts ./src/adapters/windmill/app-flows.ts
 COPY src/adapters/windmill/client.ts ./src/adapters/windmill/client.ts

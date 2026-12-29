@@ -76,6 +76,7 @@ import type {
   StoreOps,
   Track,
 } from "./store.ts";
+import { isInfraPath } from "./track-paths.ts";
 import { cut, quoted, section } from "./task-input.ts";
 
 export const TRIAGE_TASK_TYPE = "triage";
@@ -184,12 +185,8 @@ const reject = (
 
 // ---- The track rule (D-264) -----------------------------------------------------------------
 
-/** Deploy configuration at the repository root: the Workers config files (wrangler). */
-const DEPLOY_CONFIG = /^wrangler(\.[a-z]+)?\.(json|jsonc|toml)$/;
 const README = /(^|\/)readme(\.[a-z0-9]+)?$/i;
 
-const isInfraPath = (path: string): boolean =>
-  path === "infra" || path.startsWith("infra/") || DEPLOY_CONFIG.test(path);
 const isDocsPath = (path: string): boolean =>
   path === "docs" || path.startsWith("docs/") || README.test(path);
 

@@ -39,9 +39,10 @@ providers:
 
 # The Council as a discussion that Product chairs (ADR 0119, D-462, D-463, D-482 to D-487). Each
 # question kind starts with a fixed cast, and the discussion may pull in at most two more personas
-# (D-464). Rule tokens: builder is the Designer for a design item, else the Developer, for every
-# escalation (D-466); stale_builders comes from the tracks of the items a reversal made stale, and
-# may name nobody (D-486); designer_if_ui is the Designer when the plan touches the UI (D-487).
+# (D-464). Rule tokens: builder is the Designer for a design item, Platform for an infrastructure
+# item (D-654), else the Developer, for every escalation (D-466); stale_builders comes from the tracks of the items a reversal made stale, and
+# may name nobody (D-486); designer_if_ui is the Designer when the plan touches the UI (D-487), and platform_if_infra
+# is Platform when it touches infrastructure (D-654).
 # scanner_gone gets the Developer, as still_needed does (D-466). Since slice 6e every Council run is
 # a discussion: the runner sends each question's cast in its task file and checks the run's
 # discussion against it, and the Council's file needs this table (O-181).
@@ -51,7 +52,7 @@ discussion:
   casts:
     escalation: [builder, quality]
     reversal: [stale_builders]
-    plan: [developer, designer_if_ui]
+    plan: [developer, designer_if_ui, platform_if_infra]
     still_needed: [developer]
     visual_call: [designer, quality]
     scanner_gone: [developer]
@@ -152,7 +153,7 @@ output_schemas:
 # place of the supervisor and its panel, which the four personas replace (D-485); the data rule
 # names the earlier views; a question with a security or privacy risk goes to Didi (D-465); and the
 # notes name who took part and who was pulled in. Every run composes this text after the shared
-# base and the four personas, Product first (composeDiscussionInstructions). The image adds the
+# base and every persona, Product first (composeDiscussionInstructions). The image adds the
 # fixed frame: the input and the earlier views are data, and JSON only.
 # What Didi reads on a request (forDidi) was added for D-621 and is for Didi's review.
 # Didi approved the rule on missing files and logs (D-643).

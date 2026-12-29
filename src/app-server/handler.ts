@@ -11,6 +11,7 @@ import { readClosureChange } from "../core/closures.ts";
 import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
+import type { TeamGuide } from "../core/team-guide.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import {
   pathOnly,
@@ -53,6 +54,7 @@ export const APP_ROUTES = [
   "POST /api/app/passkeys",
   "POST /api/app/passkeys/remove",
   "GET /api/app/workspace",
+  "GET /api/app/team-guide",
   "GET /api/app/messages",
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
@@ -117,6 +119,8 @@ export interface AppHandlerOptions {
   >;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
+  /** Who is on the team and how it works (ADR 0137). It only changes with a new image. */
+  teamGuide: TeamGuide;
   /** The one Google account that may sign in. */
   ownerAccountId: string;
   /** The app's own address, for example https://foreman.didi.build. */
@@ -186,6 +190,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     passkeys,
     chat,
     readChat,
+    teamGuide,
     ownerAccountId,
     origin,
     answerPage,
@@ -558,6 +563,9 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     sendJson(response, 200, { messages: all.slice(start, end), hasOlder: start > 0 });
   };
 
+  const showTeamGuide: Route = async (_request, response) =>
+    sendJson(response, 200, teamGuide);
+
   const signedIn =
     (route: Route): Route =>
     async (request, response) => {
@@ -580,6 +588,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/passkeys": signedIn(passkeyStep(registerPasskey)),
     "POST /api/app/passkeys/remove": signedIn(removePasskey),
     "GET /api/app/workspace": signedIn(workspace),
+    "GET /api/app/team-guide": signedIn(showTeamGuide),
     "GET /api/app/messages": signedIn(olderMessages),
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),

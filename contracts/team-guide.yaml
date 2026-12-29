@@ -1,0 +1,166 @@
+# The plain words of the app's Team page (ADR 0137): what each member of the team does, and how a
+# plan gets built. No model reads this file. Everything else on the page comes from the files that
+# runs read: what a persona cares about and never does (contracts/personas/), the limits and the
+# full instructions (contracts/bots/, contracts/chat.yaml).
+#
+# test/team-guide.test.ts keeps it true: every persona has an entry, and every state that someone
+# owns in the two state machines belongs to one step here, with that owner. So a new persona, a new
+# state or a new owner fails CI until this page says it too.
+#
+# - `limits_of`: the task type whose limits the page shows.
+# - `instructions`: each text a model gets as this member, with when it gets it. `text` is a task
+#   type of a bot file, or `chat:main` or `chat:thread`.
+
+members:
+  foreman:
+    role: Runs the work and answers in the chat
+    does:
+      - Start each step when it is ready, and move it on once its checks pass
+      - Merge the work that Quality passed
+      - Bring you the questions that only you can answer
+    instructions:
+      - { when: When you write in the main chat, text: "chat:main" }
+
+  product:
+    role: Leads the planning and splits the plan into steps
+    does:
+      - Ask you what a plan still needs, and write the plan
+      - Split the plan into steps small enough to check
+      - Lead the talk when work is stuck, and decide
+    limits_of: triage
+    instructions:
+      - { when: When a plan is split into steps, text: triage }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
+  designer:
+    role: Designs everything you see
+    does:
+      - Make two designs for you to choose from
+      - Finish the one you picked, without changing how it looks
+      - Give a view on plans that change what you see
+    limits_of: designer
+    instructions:
+      - { when: When designing, text: designer }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
+  developer:
+    role: Writes the code and the docs
+    does:
+      - Give a view on every plan
+      - Build one step at a time, and run its checks
+      - Fix what Quality sends back
+    limits_of: "developer:code"
+    instructions:
+      - { when: When building, text: "developer:code" }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
+  quality:
+    role: Checks the work before it goes on
+    does:
+      - Check each step against what it had to do
+      - Try the change in a browser when you would see it
+      - Send it back with what is wrong and how to see it
+    limits_of: "qa:review"
+    instructions:
+      - { when: When reviewing, text: "qa:review" }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
+  platform:
+    role: Looks after the servers and the deploys
+    does:
+      - Give a view on plans that change servers, databases, deploys or their cost
+      - Build the steps about servers and deploys, in place of the Developer
+      - Say what a change costs and how to undo it
+      - Plan and build the fix when a service does not start after a deploy
+    limits_of: "developer:infra"
+    instructions:
+      - { when: When building, text: "developer:infra" }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
+# In order. `who` is a member, or `you` for Didi. `states` are the states of contracts/machine-1/
+# and contracts/machine-2/ that the step stands for.
+path:
+  - who: product
+    with: [designer, developer, quality, platform]
+    title: Talk it through
+    detail: Product leads, the others give their view
+    starts_with: Your idea
+    hands_over: A plan that says what gets built, and what does not
+    goes_wrong: The plan stays a draft until nothing is open.
+    states: [interview, council_planning]
+
+  - who: you
+    title: You tap “Build it”
+    detail: Nothing you plan gets built before that
+    states: [needs_didi]
+
+  - who: product
+    title: Split it into steps
+    detail: Each one small enough to check
+    starts_with: The plan you approved
+    hands_over: The steps, in the order they have to happen
+    goes_wrong: Foreman refuses steps that do not fit the plan's rules, and Product tries again.
+    states: [triage]
+
+  - who: designer
+    title: Explore designs
+    detail: Two designs to choose from
+    only_when: Only when something you see changes
+    starts_with: The plan and the project's look
+    hands_over: Two designs, built as real screens
+    goes_wrong: They try again. After too many tries, the team talks it over.
+    states: [ready_for_design_exploration, in_design_exploration]
+
+  - who: you
+    title: You pick one
+    detail: The work waits until you do
+    only_when: Only when something you see changes
+    states: [waiting_for_didi]
+
+  - who: designer
+    title: Finish the design
+    detail: Exactly as you picked it
+    only_when: Only when something you see changes
+    starts_with: The design you picked
+    hands_over: The finished screens, with every state they can be in
+    goes_wrong: They try again. After too many tries, the team talks it over.
+    states: [finishing_design]
+
+  - who: developer
+    with: [platform]
+    title: Build it
+    detail: Platform does it for servers and deploys
+    starts_with: The step, and the finished design when there is one
+    hands_over: The change, with its checks passed
+    goes_wrong: They try again. After too many tries, the team talks it over.
+    states: [ready_for_dev, in_development]
+
+  - who: quality
+    title: Review it
+    detail: Sends it back when something is wrong
+    starts_with: The change, with its checks passed
+    hands_over: A pass, or a list of what is wrong
+    goes_wrong: Whoever made it fixes it. When it keeps coming back, the team talks it over.
+    states: [in_qa_review]
+
+  - who: foreman
+    title: Put it on staging
+    detail: Then check that it works there
+    starts_with: The change that Quality passed
+    hands_over: Work that is done, and the next step can start
+    goes_wrong: The step goes back to whoever made it.
+    states: [verifying_on_staging]
+
+stuck:
+  who: [product, developer, quality]
+  title: When something gets stuck
+  text: The team talks it over and Product decides. You are asked when it changes what gets built, or needs money or access.
+  states: [escalated_to_council, escalated_to_didi]
+
+# States where the work is over, so no step stands for them.
+over: [parked, rejected]

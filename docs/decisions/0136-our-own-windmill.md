@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-649).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-656).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -36,7 +36,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
    - Rejected: copying by hand. It is slow, and one slip breaks a flow after the switch-over.
    - Rejected: exporting Windmill Cloud's workspace to a file. The file would hold every key.
    - The job and its token go away with Windmill Cloud.
-8. **Until the switch-over, each deploy goes to both (D-649).** The deploy uploads the same scripts to Windmill Cloud and then to our own Windmill, where new schedules are paused. So nothing runs twice, and both hold the same code on the day of the switch-over. Our own takes a deploy token with the same narrow limits as the other's.
+8. **Until the switch-over, each deploy goes to both (D-656).** The deploy uploads the same scripts to Windmill Cloud and then to our own Windmill, where new schedules are paused. So nothing runs twice, and both hold the same code on the day of the switch-over. Our own takes a deploy token with the same narrow limits as the other's.
 
 ## Constraints
 

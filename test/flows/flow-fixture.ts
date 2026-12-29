@@ -47,11 +47,13 @@ import type {
   ClusterReleases,
   ImagesBuild,
   PlatformApplied,
+  ServicesDown,
 } from "../../src/core/cluster-release.ts";
 import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
+import type { Hosting } from "../../src/core/hosting.ts";
 import type { ModelBill } from "../../src/core/model-bills.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
 import { SUBMITTABLE_STATES } from "../../src/core/plans.ts";
@@ -188,6 +190,7 @@ function createFakeQaSites(): FakeQaSites {
 export interface FakeClusterReleases extends ClusterReleases {
   build: ImagesBuild | null;
   applied: PlatformApplied | null;
+  down: ServicesDown | null;
   /** Makes each read throw, as a refused token or a failed call would. */
   fail: boolean;
   /** The repositories each read was asked for. */
@@ -198,6 +201,7 @@ function createFakeClusterReleases(): FakeClusterReleases {
   const fake: FakeClusterReleases = {
     build: null,
     applied: null,
+    down: null,
     fail: false,
     reads: [],
     async latestBuild(repo) {
@@ -209,6 +213,11 @@ function createFakeClusterReleases(): FakeClusterReleases {
       fake.reads.push(repo);
       if (fake.fail) throw new Error("the fake GitHub refused the read");
       return fake.applied;
+    },
+    async servicesDown(repo) {
+      fake.reads.push(repo);
+      if (fake.fail) throw new Error("the fake GitHub refused the read");
+      return fake.down;
     },
   };
   return fake;
@@ -294,6 +303,34 @@ export function flowDepsFor(
   const modelEval = createFakeModelEval();
   /** DeepInfra's bill: the same use every day, until a test makes it fail. */
   const billControl = { fail: false };
+  /** DigitalOcean: one month's bill and one server, until a test makes it fail. */
+  const hostingControl = { fail: false };
+  const hosting: Hosting = {
+    async bills() {
+      if (hostingControl.fail) throw new Error("DigitalOcean answered 503");
+      return [
+        {
+          month: "2026-12",
+          usd: 42.5,
+          taxUsd: 4.89,
+          billedThrough: new Date("2026-12-22T06:00:00Z"),
+        },
+      ];
+    },
+    async servers() {
+      return [{ id: "1", name: "platform-abc", since: new Date(0) }];
+    },
+    async samples(id, from) {
+      if (id !== "1") return [];
+      const sample = (minutes: number) => ({
+        at: new Date(from.getTime() + minutes * 60_000),
+        memoryUsedGb: 1.5,
+        cpuSeconds: minutes * 120,
+        idleSeconds: minutes * 90,
+      });
+      return [sample(0), sample(10)];
+    },
+  };
   const modelBill: ModelBill = {
     async read() {
       if (billControl.fail) throw new Error("DeepInfra answered 503");
@@ -342,6 +379,7 @@ export function flowDepsFor(
     addOnlyApplies,
     modelEval,
     modelBill,
+    hosting,
     projectSummaries: {
       async save(projectId, summary) {
         summaries.set(projectId, summary);
@@ -412,6 +450,7 @@ export function flowDepsFor(
     addOnlyApplies,
     modelEval,
     billControl,
+    hostingControl,
     sentAlerts,
     alertControl,
     threads,
@@ -452,6 +491,7 @@ export async function createFlowFixture(
     addOnlyApplies,
     modelEval,
     billControl,
+    hostingControl,
     sentAlerts,
     alertControl,
     threads,
@@ -503,6 +543,7 @@ export async function createFlowFixture(
     addOnlyApplies,
     modelEval,
     billControl,
+    hostingControl,
     sentAlerts,
     alertControl,
     threads,

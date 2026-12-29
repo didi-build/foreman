@@ -1,5 +1,5 @@
 // Reads the chat's own instructions (ADR 0128), contracts/chat.yaml, and composes them with the
-// personas: Product alone for the main chat, and all four for a thread, Product first. The two
+// personas: Product alone for the main chat, and every persona for a thread, Product first. The two
 // texts never change while the service runs, so they stay in the prompt cache.
 import { parse } from "yaml";
 

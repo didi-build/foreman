@@ -70,7 +70,7 @@ function show(over: Partial<AppRecords>) {
     insights: {
       costs: [],
       reports: [],
-      usage: { counted: [], deepInfraDays: [] },
+      usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
       team: { reviews: [], runs: [], modelTest: [] },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
@@ -275,6 +275,13 @@ describe("the tasks of a step", () => {
     ["verifying_on_staging", "quality", "done done active"],
   ])("follow a code item in %s", (state, persona, tasks) => {
     expect(tasksOf({ state })).toEqual([persona, tasks]);
+  });
+
+  it("name Platform as the builder of an infrastructure item (D-653)", () => {
+    expect(tasksOf({ track: "infra", state: "in_development" })).toEqual([
+      "platform",
+      "active todo todo",
+    ]);
   });
 
   it.each([
