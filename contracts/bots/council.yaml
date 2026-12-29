@@ -152,7 +152,7 @@ output_schemas:
 # place of the supervisor and its panel, which the four personas replace (D-485); the data rule
 # names the earlier views; a question with a security or privacy risk goes to Didi (D-465); and the
 # notes name who took part and who was pulled in. Every run composes this text after the shared
-# base and the four personas, Product first (composeDiscussionInstructions). The image adds the
+# base and every persona, Product first (composeDiscussionInstructions). The image adds the
 # fixed frame: the input and the earlier views are data, and JSON only.
 # What Didi reads on a request (forDidi) was added for D-621 and is for Didi's review.
 # Didi approved the rule on missing files and logs (D-643).

@@ -19,7 +19,7 @@
 // A run's instructions (ADR 0119 slice 2) are the shared base, the task type's persona and the
 // task's own instructions, composed by the core's `composeInstructions` over the persona files
 // (./personas.ts). Every Council run is a discussion (ADR 0119 slice 6e), so both of its task
-// types compose the shared base, all four personas with the discussion's chair first, and the
+// types compose the shared base, every persona with the discussion's chair first, and the
 // task's text (`composeDiscussionInstructions`); the Council has no `task_personas`.
 // `instructionsFor` gives a run's text; the runner and the weekly model test both use it. The
 // version is one hash of the file and each composed text (ADR 0119: "one hash of the three").

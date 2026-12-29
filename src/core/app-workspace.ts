@@ -213,10 +213,12 @@ const QA_AND_STAGING: readonly TaskOfTrack[] = [
   { text: "Review it", persona: "quality", states: ["in_qa_review"] },
   { text: "Check it on staging", persona: "quality", states: ["verifying_on_staging"] },
 ];
-const CODE_TASKS: readonly TaskOfTrack[] = [
-  { text: "Build it", persona: "developer", states: ["in_development"] },
+const buildTasks = (persona: PersonaId): readonly TaskOfTrack[] => [
+  { text: "Build it", persona, states: ["in_development"] },
   ...QA_AND_STAGING,
 ];
+const CODE_TASKS = buildTasks("developer");
+const INFRA_TASKS = buildTasks("platform");
 const DESIGN_TASKS: readonly TaskOfTrack[] = [
   {
     text: "Explore designs",
@@ -227,6 +229,10 @@ const DESIGN_TASKS: readonly TaskOfTrack[] = [
   { text: "Finish the design", persona: "designer", states: ["finishing_design"] },
   ...QA_AND_STAGING,
 ];
+const tasksOf = (track: AppNode["track"]): readonly TaskOfTrack[] => {
+  if (track === "design") return DESIGN_TASKS;
+  return track === "infra" ? INFRA_TASKS : CODE_TASKS;
+};
 /** The states in which an item has not started. */
 const WAITING_STATES = new Set([
   "blocked",
@@ -279,7 +285,7 @@ function inBuildOrder(items: AppNode[], edges: AppEdge[]): AppNode[] {
 }
 
 function stepOf(item: AppNode): AppStep | null {
-  const tasks = item.track === "design" ? DESIGN_TASKS : CODE_TASKS;
+  const tasks = tasksOf(item.track);
   const state = effectiveState(item);
   const current =
     state === "done"

@@ -849,12 +849,12 @@ function personasFolder(edit: (text: string) => string): string {
 }
 
 describe("each task type's persona and composed instructions (unit: contracts-file adapter, ADR 0119 slice 2)", () => {
-  it("map each task type that runs a model to D-458's persona, and give the Council none: its runs compose every persona", () => {
+  it("map each task type that runs a model to its persona (D-458, D-653), and give the Council none: its runs compose every persona", () => {
     const bots = readBotFiles();
     expect(bots.triage.taskPersonas).toEqual({ triage: { persona: "product" } });
     expect(bots.developer.taskPersonas).toEqual({
       "developer:code": { persona: "developer" },
-      "developer:infra": { persona: "developer" },
+      "developer:infra": { persona: "platform", withCraftStandardsOf: "developer" },
     });
     expect(bots.designer.taskPersonas).toEqual({
       designer: { persona: "designer", withCraftStandardsOf: "developer" },
@@ -1040,7 +1040,7 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
     ).problems;
     expect(qa).toEqual([
       "qa.yaml: task_personas.qa:review: unknown field extra",
-      "qa.yaml: task_personas.qa:review.persona must be one of: product, developer, designer, quality",
+      "qa.yaml: task_personas.qa:review.persona must be one of: product, developer, designer, quality, platform",
       "qa.yaml: task_personas.qa:visual must be one of the role's allowed task types",
     ]);
     const designer = check(
@@ -1059,7 +1059,7 @@ describe("each task type's persona and composed instructions (unit: contracts-fi
       }),
     ).problems;
     expect(other).toEqual([
-      "designer.yaml: task_personas.designer.with_craft_standards_of must be one of: product, developer, designer, quality, other than its persona",
+      "designer.yaml: task_personas.designer.with_craft_standards_of must be one of: product, developer, designer, quality, platform, other than its persona",
     ]);
     for (const problems of [developer, qa, other]) {
       expect(problems.join("\n")).not.toContain("sk-ant");
@@ -1344,7 +1344,7 @@ describe("the Council's discussion table (unit: contracts-file adapter, ADR 0119
         d.chair = chair;
       });
       expect(problems, String(chair)).toEqual([
-        "council.yaml: discussion.chair must be one of: product, developer, designer, quality",
+        "council.yaml: discussion.chair must be one of: product, developer, designer, quality, platform",
       ]);
       expect(problems.join("\n")).not.toContain("sk-ant");
     }
@@ -1420,10 +1420,10 @@ describe("the Council's discussion table (unit: contracts-file adapter, ADR 0119
       casts.scanner_gone = ["designer_if_ui"];
     });
     expect(problems).toEqual([
-      "council.yaml: discussion.casts.escalation[1] must be a persona (product, developer, designer, quality) or a rule token (builder, stale_builders, designer_if_ui)",
+      "council.yaml: discussion.casts.escalation[1] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui)",
       "council.yaml: discussion.casts.visual_call[1] is a rule token for the escalation cast only",
       "council.yaml: discussion.casts.scanner_gone[0] is a rule token for the plan cast only",
-      "council.yaml: discussion.casts.still_needed[0] must be a persona (product, developer, designer, quality) or a rule token (builder, stale_builders, designer_if_ui)",
+      "council.yaml: discussion.casts.still_needed[0] must be a persona (product, developer, designer, quality, platform) or a rule token (builder, stale_builders, designer_if_ui)",
       "council.yaml: discussion.casts.plan[1] is a rule token for the reversal cast only",
     ]);
     expect(problems.join("\n")).not.toContain("analyst");

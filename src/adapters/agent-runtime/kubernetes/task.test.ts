@@ -100,12 +100,15 @@ describe("a Council task's discussion (unit: task file, ADR 0119 slice 6)", () =
     [
       "a cast that is not a list",
       { ...DISCUSSION, cast: "developer" },
-      /cast must be a list of at most 3 personas$/,
+      /cast must be a list of at most 4 personas$/,
     ],
     [
-      "a cast of four",
-      { ...DISCUSSION, cast: ["developer", "designer", "quality", "developer"] },
-      /cast must be a list of at most 3 personas$/,
+      "a cast of five",
+      {
+        ...DISCUSSION,
+        cast: ["developer", "designer", "quality", "platform", "developer"],
+      },
+      /cast must be a list of at most 4 personas$/,
     ],
     [
       "the chair in the cast",
