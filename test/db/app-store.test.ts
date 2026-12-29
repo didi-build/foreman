@@ -733,6 +733,23 @@ describe.skipIf(!adminUrl)(
         { model: "maker/tested", correct: 1, total: 1, usd: 0 },
         { model, correct: 0, total: 1, usd: 0.25 },
       ]);
+      // By week and job, with Claude's baseline to compare with, and still never the holdout.
+      const tested = { job: "qa", baseline: false, total: 1 };
+      expect(team.modelTestWeeks).toEqual([
+        {
+          week: "2026-12-20",
+          results: [
+            { ...tested, model: "maker/tested", correct: 1, usd: 0 },
+            { ...tested, model: "maker/tested", baseline: true, correct: 0, usd: 0 },
+            { ...tested, model, correct: 0, usd: 0.25 },
+          ],
+        },
+      ]);
+      expect(team.modelsInUse).toEqual([
+        { job: "council", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "qa", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "triage", model: "moonshotai/Kimi-K2.6" },
+      ]);
       const of = (
         projectId: string | null,
         isModelTest: boolean,
@@ -877,6 +894,7 @@ describe.skipIf(!adminUrl)(
       ["read what a scan found", "select summary from factory.scans"],
       ["read why an item moved", "select reason from factory.transitions"],
       ["read the model test's cases", "select case_id from factory.model_eval_results"],
+      ["read the model test's plan", "select plan from factory.model_eval_jobs"],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
       ["change a bill", "update factory.model_bill_days set models = '[]'"],
       ["change what hosting cost", "update factory.hosting_bills set usd = 0"],
