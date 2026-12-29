@@ -28,7 +28,13 @@ const NO_USE: AppInsightRecords["usage"] = {
   hostingBills: [],
   serverUse: [],
 };
-const NO_TEAM: AppInsightRecords["team"] = { reviews: [], runs: [], modelTest: [] };
+const NO_TEAM: AppInsightRecords["team"] = {
+  reviews: [],
+  runs: [],
+  modelTest: [],
+  modelTestWeeks: [],
+  modelsInUse: [],
+};
 function show(over: Partial<Omit<AppInsightRecords, "latest">>) {
   return appInsights(
     { costs: [], reports: [], usage: NO_USE, team: NO_TEAM, latest: NONE, ...over },

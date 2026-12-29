@@ -126,6 +126,19 @@ describe.skipIf(!adminUrl)(
       ]);
     });
 
+    it("keeps both projects' package registries when two projects are made at once (O-187)", async () => {
+      const made = await Promise.all([
+        form().create(input("bird-log")),
+        form().create(input("seed-list")),
+      ]);
+      expect(made.map((r) => r.outcome)).toEqual(["created", "created"]);
+      expect((await store.getSetting("package_registries"))?.value).toMatchObject({
+        "bird-log": ["registry.npmjs.org"],
+        "seed-list": ["registry.npmjs.org"],
+        "foreman-app": ["registry.npmjs.org"],
+      });
+    });
+
     it("gives one row and no refusal for two runs at once", async () => {
       const shared = form();
       const results = await Promise.all([

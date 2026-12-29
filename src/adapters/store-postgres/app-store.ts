@@ -26,8 +26,10 @@ import {
   PASSED_TO,
   SENT_BACK_TO,
   firstTeamDay,
+  type AppModelInUse,
   type AppModelTest,
   type AppReviewRow,
+  type AppTeamRecords,
   type AppTeamRunRow,
 } from "../../core/app-team.ts";
 import {
@@ -49,6 +51,7 @@ import {
 } from "../../core/app-workspace.ts";
 import type { AskedRequest } from "../../core/app-request-card.ts";
 import { firstServerDay, HOSTING_PROVIDER } from "../../core/hosting.ts";
+import { EVAL_TASK_TYPES } from "../../core/model-eval.ts";
 import { BILLED_PROVIDER } from "../../core/model-bills.ts";
 import type { Json } from "../../core/store.ts";
 import { INFRA_TASK_TYPE } from "../../core/task-types.ts";
@@ -234,6 +237,33 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
          group by model
          order by (count(*) filter (where outcome = 'correct'))::numeric / count(*) desc, usd, model`,
         [now, MODEL_TEST_DAYS],
+      ),
+      modelTestWeeks: await rows<AppTeamRecords["modelTestWeeks"][number]>(
+        `select to_char(week_start, 'YYYY-MM-DD') as week,
+                jsonb_agg(jsonb_build_object('job', role, 'model', model, 'baseline', baseline,
+                  'correct', correct, 'total', total, 'usd', usd)
+                  order by role, correct::numeric / total desc, usd, model) as results
+         from (
+           select j.week_start, r.role, r.model, r.baseline,
+                  (count(*) filter (where r.outcome = 'correct'))::int as correct,
+                  count(*)::int as total, sum(r.cost_usd)::float8 as usd
+           from factory.model_eval_results r
+           join factory.model_eval_jobs j on j.id = r.job_id
+           where r.case_set = 'open' and r.outcome <> 'skipped' and j.week_start >= $1::date
+           group by 1, 2, 3, 4
+         ) tested
+         group by week_start order by week_start`,
+        [firstTeamDay(torontoDay(now))],
+      ),
+      modelsInUse: await rows<AppModelInUse>(
+        `select job, model from (
+           select job, value #>> array['taskTypes', task_type, 'candidates', '0', 'model'] as model
+           from factory.settings,
+                (values ('qa', $1), ('triage', $2), ('council', $3)) as tested (job, task_type)
+           where key = 'model_routing_policy'
+         ) used
+         where model is not null order by job`,
+        [EVAL_TASK_TYPES.qa, EVAL_TASK_TYPES.triage, EVAL_TASK_TYPES.council],
       ),
     },
     latest: {

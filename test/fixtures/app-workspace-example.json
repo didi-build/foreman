@@ -696,6 +696,44 @@
         "total": 12,
         "usd": 0.02
       }
+    ],
+    "modelTestWeeks": [
+      {
+        "week": "2026-12-06",
+        "results": [
+          {
+            "job": "qa",
+            "model": "anthropic-model",
+            "baseline": true,
+            "correct": 7,
+            "total": 7,
+            "usd": 0.9
+          }
+        ]
+      },
+      {
+        "week": "2026-12-13",
+        "results": []
+      },
+      {
+        "week": "2026-12-20",
+        "results": [
+          {
+            "job": "qa",
+            "model": "maker/model-2",
+            "baseline": false,
+            "correct": 11,
+            "total": 12,
+            "usd": 0.02
+          }
+        ]
+      }
+    ],
+    "modelsInUse": [
+      {
+        "job": "qa",
+        "model": "maker/model-1"
+      }
     ]
   },
   "log": [
