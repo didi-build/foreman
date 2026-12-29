@@ -3,15 +3,17 @@
 # (step 7, ADR 0106 checks 1, 4 and 15; D-330), as a table on stdout for the job summary. Exit 1
 # if any answer is not the expected one.
 #
-#   platform-checks.sh <rendered manifests JSON> [rbac|network|pools|all]
+#   platform-checks.sh <rendered manifests JSON> [services|rbac|network|pools|all]
 #
+# services: each of Foreman's own services runs its new version and answers its readiness check
+#          (N-115, D-655).
 # rbac:    `kubectl auth can-i` as the run watcher and as the runner, the runbook's list.
 # network: default deny holds: a probe pod with no allow policy, in the platform namespace and in
 #          each agent namespace, reaches neither cluster DNS, a public address on 443, nor the API
 #          server. It lands on its own pool.
 # pools:   platform pods run on platform nodes, Windmill's on Windmill's node, agent pods on agent
 #          nodes, and agent nodes carry the NoSchedule taint.
-# all:     the three, then windmill-check.sh: Foreman's own Windmill works (ADR 0136).
+# all:     the four, then windmill-check.sh: Foreman's own Windmill works (ADR 0136).
 # The checks read names and answers only, never a Secret or a pod's log beyond the probe's own.
 set -euo pipefail
 manifests="${1:?the rendered manifests}"
@@ -43,6 +45,25 @@ table_head() {
   echo
   echo "| Check | Expected | Answer | |"
   echo "| --- | --- | --- | --- |"
+}
+
+# --- Services ---------------------------------------------------------------------------------
+# For all of them together: they start side by side.
+service_seconds=300
+
+services() {
+  table_head "Services (N-115)"
+  local name state left
+  local deadline=$((SECONDS + service_seconds))
+  while IFS= read -r name; do
+    state="no"
+    left=$((deadline - SECONDS))
+    [ "$left" -ge 1 ] || left=1
+    if kubectl rollout status "deployment/$name" -n "$platform_ns" --timeout="${left}s" >/dev/null 2>&1; then
+      state="yes"
+    fi
+    row "\`$name\` runs its new version" "yes" "$state"
+  done < <(jq -r --arg ns "$platform_ns" '.items[] | select(.kind == "Deployment" and .metadata.namespace == $ns) | .metadata.name' "$manifests")
 }
 
 # --- RBAC -------------------------------------------------------------------------------------
@@ -244,17 +265,19 @@ pools() {
 }
 
 case "$which" in
+  services) services ;;
   rbac) rbac ;;
   network) network ;;
   pools) pools ;;
   all)
+    services
     rbac
     network
     pools
     "$(dirname "${BASH_SOURCE[0]}")/windmill-check.sh" || failures=$((failures + 1))
     ;;
   *)
-    echo "usage: platform-checks.sh <manifests> [rbac|network|pools|all]" >&2
+    echo "usage: platform-checks.sh <manifests> [services|rbac|network|pools|all]" >&2
     exit 2
     ;;
 esac
