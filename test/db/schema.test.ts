@@ -2070,9 +2070,11 @@ describe.skipIf(!adminUrl)(
       });
     });
 
-    describe("the projects' npm registry (migration 0037, D-505)", () => {
+    describe("the projects' npm registry (migrations 0037 and 0065, D-505, O-187)", () => {
       const REGISTRIES = "db/migrations/0037_project_package_registries.sql";
+      const FORM_PROJECTS = "db/migrations/0065_form_projects_registries.sql";
       const NPM = ["registry.npmjs.org"];
+      const ALL = { "form-trial": NPM, "foreman-app": NPM, ankr: NPM, "r2-test": NPM };
       const value = () =>
         JSON.parse(
           sql("select value from factory.settings where key = 'package_registries';")
@@ -2091,14 +2093,16 @@ describe.skipIf(!adminUrl)(
       const rerun = () => {
         const again = sql(readFileSync(REGISTRIES, "utf8"));
         expect(again.ok, again.err).toBe(true);
+        const later = sql(readFileSync(FORM_PROJECTS, "utf8"));
+        expect(later.ok, later.err).toBe(true);
       };
 
-      it("gives form-trial and foreman-app the npm registry, and changes nothing when it runs again", () => {
-        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+      it("gives form-trial, foreman-app, ankr and r2-test the npm registry, and changes nothing when it runs again", () => {
+        expect(value()).toEqual(ALL);
         const before = logged();
         rerun();
         expect(logged()).toBe(before);
-        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+        expect(value()).toEqual(ALL);
       });
 
       it("adds only a missing entry, keeping every entry already set, as it was set", () => {
@@ -2113,13 +2117,11 @@ describe.skipIf(!adminUrl)(
             rehearsal: NPM,
             "form-trial": ["registry.example.test"],
             "foreman-app": NPM,
+            ankr: NPM,
+            "r2-test": NPM,
           });
         } finally {
-          expect(
-            set(
-              '{"form-trial": ["registry.npmjs.org"], "foreman-app": ["registry.npmjs.org"]}',
-            ).ok,
-          ).toBe(true);
+          expect(set(JSON.stringify(ALL)).ok).toBe(true);
         }
       });
     });

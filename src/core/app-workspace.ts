@@ -26,6 +26,7 @@ import {
 import { torontoDay } from "./toronto-day.ts";
 import type { PersonaId } from "./personas.ts";
 import { marksOf, withMarks, workOutcome, type WorkOutcome } from "./plan-waits.ts";
+import { PACKAGE_REGISTRIES_SETTING } from "./package-registries.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
 import type { Closure, GateKind, Json, Node, Project } from "./store.ts";
 import { inTeamWords } from "./team-words.ts";
@@ -187,7 +188,7 @@ export const APP_SETTING_KEYS = [
   "failure_threshold",
   "daily_spend_call_usd",
   "trusted_docs_hosts",
-  "package_registries",
+  PACKAGE_REGISTRIES_SETTING,
   PAUSED_PROJECTS_KEY,
 ] as const;
 
@@ -537,7 +538,10 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
         hosting:
           project.deployTarget === "cluster" ? "Foreman's own cluster" : "Cloudflare",
         hasFileStorage: project.objectStorage,
-        packageRegistries: registriesOf(settings.package_registries, project.slug),
+        packageRegistries: registriesOf(
+          settings[PACKAGE_REGISTRIES_SETTING],
+          project.slug,
+        ),
         paused: isPausedIn(settings[PAUSED_PROJECTS_KEY], project.id),
         archivedAt: marks.ofProject(project.id)?.at.toISOString() ?? null,
       })),
