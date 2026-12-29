@@ -51,7 +51,7 @@ const files = (
 };
 
 describe("persona files (unit, ADR 0119)", () => {
-  it("accepts the shared base and the four personas, with notes optional, in the files' order", () => {
+  it("accepts the shared base and the personas, with notes optional, in the files' order", () => {
     const { personas, problems } = validatePersonas(
       files((raw) => {
         raw.personas.designer = persona("designer", { notes: ["  A note.  "] });
@@ -63,6 +63,7 @@ describe("persona files (unit, ADR 0119)", () => {
       "developer",
       "designer",
       "quality",
+      "platform",
     ]);
     expect(personas?.personas.product).toEqual({
       id: "product",
@@ -272,6 +273,7 @@ describe("composed instructions (unit, ADR 0119 slice 2)", () => {
       developer: "the Developer",
       designer: "the Designer",
       quality: "Quality",
+      platform: "Platform",
     });
   });
 
@@ -327,6 +329,8 @@ describe("a Council discussion's composed instructions (unit, ADR 0119 slice 6a,
         personaPart(personas, "designer"),
         "### Quality",
         personaPart(personas, "quality"),
+        "### Platform",
+        personaPart(personas, "platform"),
         "## Your task",
         "Review the change.\n\nThen answer.",
       ].join("\n\n"),
@@ -361,6 +365,7 @@ describe("a Council discussion's composed instructions (unit, ADR 0119 slice 6a,
       "### Product",
       "### The Developer",
       "### The Designer",
+      "### Platform",
       "## Your task",
     ]);
     expect(discussionPersonaHeading("designer", "product")).toBe("### The Designer");

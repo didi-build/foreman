@@ -1,6 +1,6 @@
 // Seam: unit, repo guard (ADR 0119, D-455 to D-457, ADR 0105). The persona files in
 // contracts/personas/ load through the contracts-file adapter and pass the core's check: the
-// shared base and exactly the four first personas, each with its six parts. A YAML error names
+// shared base and exactly the known personas, each with its six parts. A YAML error names
 // the file. Each run's composed instructions are checked with the bot files
 // (src/adapters/contracts-file/bot-files.test.ts, ADR 0119 slice 2).
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -21,11 +21,12 @@ afterEach(() => {
 });
 
 describe("contracts/personas (unit: repo guard, ADR 0119)", () => {
-  it("holds the shared base and the four first personas, and they pass the check", () => {
+  it("holds the shared base and every persona, and they pass the check", () => {
     const raw = loadPersonaFiles();
     expect(Object.keys(raw.personas)).toEqual([
       "designer",
       "developer",
+      "platform",
       "product",
       "quality",
     ]);

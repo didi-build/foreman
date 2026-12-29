@@ -60,7 +60,7 @@ A task type is the unit that routing and scoring use. It is the role plus a smal
 | `triage`          | Triage, and similar short classification or breakdown work     |
 
 - The list of task types is data in the contracts, at a version (ADR 0105). Each bot file names its role's task types and its default. No flow carries its own list.
-- The core sets an item's task type at dispatch. The first rule: the role's default, unless the item carries a task class that its role allows. Who sets that class on an item (Triage through a P-11 decision point, or Didi) is settled with M3.6. Until then every Developer run is `developer:code`.
+- The core sets an item's task type at dispatch. The first rule: the role's default, unless the item carries a task class that its role allows. Who sets that class on an item (Triage through a P-11 decision point, or Didi) is settled with M3.6. Until then every Developer run is `developer:code`. Settled by D-653 ([ADR 0138](./0138-platform-persona.md)): an item on the infrastructure track is built as `developer:infra`.
 - New task types are added only when the scorecard shows that one type hides two different results. Keep the list small, so each type gathers enough runs to say something.
 
 ### 2. The route, recorded on every run

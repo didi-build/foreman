@@ -30,26 +30,36 @@ describe("task types (unit, ADR 0114 section 1)", () => {
     });
   });
 
-  it("gives each role its default, so every Developer run is developer:code until M3.6", () => {
-    expect(taskTypeFor(TEST_TASK_TYPES, "developer")).toBe("developer:code");
-    expect(taskTypeFor(TEST_TASK_TYPES, "qa")).toBe("qa:review");
-    expect(taskTypeFor(TEST_TASK_TYPES, "triage")).toBe("triage");
+  it("gives each role its default", () => {
+    expect(taskTypeFor(TEST_TASK_TYPES, "developer", "code")).toBe("developer:code");
+    expect(taskTypeFor(TEST_TASK_TYPES, "qa", "code")).toBe("qa:review");
+    expect(taskTypeFor(TEST_TASK_TYPES, "triage", "code")).toBe("triage");
+  });
+
+  it("gives the builder of an infrastructure item its own task type, and no other role (D-653)", () => {
+    expect(taskTypeFor(TEST_TASK_TYPES, "developer", "infra")).toBe("developer:infra");
+    expect(taskTypeFor(TEST_TASK_TYPES, "developer", "docs")).toBe("developer:code");
+    expect(taskTypeFor(TEST_TASK_TYPES, "developer", null)).toBe("developer:code");
+    expect(taskTypeFor(TEST_TASK_TYPES, "qa", "infra")).toBe("qa:review");
+    expect(taskTypeFor(TEST_TASK_TYPES, "developer", "infra", "developer:close")).toBe(
+      "developer:close",
+    );
   });
 
   it("gives a requested task type only when the role's bot file allows it (D-242, D-318)", () => {
-    expect(taskTypeFor(TEST_TASK_TYPES, "council", "council:visual")).toBe(
+    expect(taskTypeFor(TEST_TASK_TYPES, "council", "code", "council:visual")).toBe(
       "council:visual",
     );
-    expect(taskTypeFor(TEST_TASK_TYPES, "designer", "designer:close")).toBe(
+    expect(taskTypeFor(TEST_TASK_TYPES, "designer", "design", "designer:close")).toBe(
       "designer:close",
     );
-    expect(() => taskTypeFor(TEST_TASK_TYPES, "designer", "developer:close")).toThrow(
-      "does not allow the requested task type",
-    );
-    expect(taskTypeFor(TEST_TASK_TYPES, "qa", null)).toBe("qa:review");
-    expect(() => taskTypeFor(TEST_TASK_TYPES, "developer", "qa:review")).toThrow(
-      "does not allow the requested task type",
-    );
+    expect(() =>
+      taskTypeFor(TEST_TASK_TYPES, "designer", "design", "developer:close"),
+    ).toThrow("does not allow the requested task type");
+    expect(taskTypeFor(TEST_TASK_TYPES, "qa", "code", null)).toBe("qa:review");
+    expect(() =>
+      taskTypeFor(TEST_TASK_TYPES, "developer", "code", "qa:review"),
+    ).toThrow("does not allow the requested task type");
   });
 
   it("collects every problem, naming the field", () => {

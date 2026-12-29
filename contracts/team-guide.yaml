@@ -46,7 +46,7 @@ members:
       - { when: When work is stuck, text: council }
 
   developer:
-    role: Writes the code, the docs and the server setup
+    role: Writes the code and the docs
     does:
       - Give a view on every plan
       - Build one step at a time, and run its checks
@@ -69,11 +69,23 @@ members:
       - { when: When a plan is talked through, text: "chat:thread" }
       - { when: When work is stuck, text: council }
 
+  platform:
+    role: Looks after the servers and the deploys
+    does:
+      - Give a view on plans that change servers, databases, deploys or their cost
+      - Build the steps about servers and deploys, in place of the Developer
+      - Say what a change costs and how to undo it
+    limits_of: "developer:infra"
+    instructions:
+      - { when: When building, text: "developer:infra" }
+      - { when: When a plan is talked through, text: "chat:thread" }
+      - { when: When work is stuck, text: council }
+
 # In order. `who` is a member, or `you` for Didi. `states` are the states of contracts/machine-1/
 # and contracts/machine-2/ that the step stands for.
 path:
   - who: product
-    with: [designer, developer, quality]
+    with: [designer, developer, quality, platform]
     title: Talk it through
     detail: Product leads, the others give their view
     starts_with: Your idea
@@ -119,8 +131,9 @@ path:
     states: [finishing_design]
 
   - who: developer
+    with: [platform]
     title: Build it
-    detail: And make its checks pass
+    detail: Platform does it for servers and deploys
     starts_with: The step, and the finished design when there is one
     hands_over: The change, with its checks passed
     goes_wrong: They try again. After too many tries, the team talks it over.

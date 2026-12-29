@@ -268,13 +268,14 @@ const EDITS: [string, Edit][] = [
     (r) => delete (runAt(r, 2).facts as Record<string, unknown>).cast,
   ],
   [
-    "Council facts with a cast of four",
+    "Council facts with a cast of five",
     (r) =>
       ((runAt(r, 2).facts as Record<string, unknown>).cast = [
         "product",
         "developer",
         "designer",
         "quality",
+        "platform",
       ]),
   ],
   [

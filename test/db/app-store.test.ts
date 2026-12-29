@@ -777,11 +777,24 @@ describe.skipIf(!adminUrl)(
       });
       await agentRun("designer", started, { ...ended, outcome: "fail" });
       await agentRun("designer", started, { ...ended, outcome: "cancelled" });
+      await agentRun("developer", started, {
+        ...ended,
+        outcome: "success",
+        cost_usd: 0.25,
+        task_type: "developer:infra",
+      });
       await owner.query("commit");
       const { team } = (await store.readRecords(AT)).insights;
       expect(team.reviews.at(-1)).toMatchObject({ passed: 1, sentBack: 2 });
       expect(team.runs.filter((run) => run.model === "maker/team")).toEqual([
         { bot: "designer", model: "maker/team", finished: 1, ended: 2, usd: 0.5 },
+        {
+          bot: "developer:infra",
+          model: "maker/team",
+          finished: 1,
+          ended: 1,
+          usd: 0.25,
+        },
       ]);
     });
 

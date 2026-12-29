@@ -51,6 +51,7 @@ import type { AskedRequest } from "../../core/app-request-card.ts";
 import { firstServerDay, HOSTING_PROVIDER } from "../../core/hosting.ts";
 import { BILLED_PROVIDER } from "../../core/model-bills.ts";
 import type { Json } from "../../core/store.ts";
+import { INFRA_TASK_TYPE } from "../../core/task-types.ts";
 import { readClosures } from "./closures.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
 
@@ -123,6 +124,9 @@ export interface AppStore {
 
 type NodeRow = Omit<AppNode, "escalatedFrom">;
 
+/** A run's role, or `developer:infra` for Platform's work (./../../core/app-personas.ts). */
+const RUN_ROLE = `case when task_type = '${INFRA_TASK_TYPE}' then task_type else bot end`;
+
 type ReadRows = <T>(sql: string, values?: unknown[]) => Promise<T[]>;
 
 async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecords> {
@@ -131,7 +135,7 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
       `select to_char(at at time zone $1, 'YYYY-MM-DD') as day, project_id as "projectId", bot,
               sum(cost_usd)::float8 as usd
        from (
-         select ended_at as at, project_id, bot, cost_usd from factory.runs
+         select ended_at as at, project_id, ${RUN_ROLE} as bot, cost_usd from factory.runs
          where ended_at is not null and cost_usd is not null
            and coalesce(ended_at, started_at) >= ($2::date)::timestamp at time zone $1
          union all
@@ -213,7 +217,7 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
         [TIME_ZONE, firstTeamDay(torontoDay(now)), PASSED_TO, SENT_BACK_TO],
       ),
       runs: await rows<AppTeamRunRow>(
-        `select bot, model, (count(*) filter (where outcome = 'success'))::int as finished,
+        `select ${RUN_ROLE} as bot, model, (count(*) filter (where outcome = 'success'))::int as finished,
                 count(*)::int as ended, coalesce(sum(cost_usd), 0)::float8 as usd
          from factory.runs
          where ended_at is not null and outcome <> 'cancelled'
@@ -330,9 +334,9 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     [escalated],
   );
   const runs = await rows<AppRunGroup>(
-    `select node_id as "nodeId", bot, min(started_at) as "firstStartedAt",
+    `select node_id as "nodeId", ${RUN_ROLE} as bot, min(started_at) as "firstStartedAt",
             bool_or(ended_at is null) as active
-     from factory.runs where node_id = any($1) group by node_id, bot`,
+     from factory.runs where node_id = any($1) group by 1, 2`,
     [ids],
   );
   const requests = await rows<AppRequest>(
