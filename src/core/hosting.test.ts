@@ -122,17 +122,6 @@ describe("reading DigitalOcean (unit)", () => {
     ]);
   });
 
-  it("first also reads the servers that were replaced before any id was stored", async () => {
-    const f = setup("2026-12-29T11:00:00Z");
-    f.add("629935030", "platform-old", "2026-12-14T21:37:00Z");
-    f.remove("629935030", "2026-12-27T04:06:00Z");
-    expect(await f.save()).toBeNull();
-    const stored = await f.store.listServerUseDays("2026-12-01");
-    expect(stored.map(({ day }) => day)).toEqual(
-      Array.from({ length: 12 }, (_, index) => `2026-12-${index + 15}`),
-    );
-  });
-
   it("then reads the day it had only in part, and the new one", async () => {
     const f = setup("2026-12-28T11:00:00Z");
     f.add("1", "platform-a", "2026-12-01T00:00:00Z");

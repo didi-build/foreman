@@ -16,15 +16,6 @@ export const SERVER_USE_DAYS = 7;
  * server is gone. */
 const KEPT_DAYS = 15;
 
-/**
- * The servers that DigitalOcean replaced on 2026-12-27, before Foreman stored any id (D-650). Only
- * the first reading uses them. Remove them once it has been made.
- */
-const REMOVED_BEFORE_FIRST_READING: Record<string, string[]> = {
-  platform: ["629935030"],
-  agents: ["629936283"],
-};
-
 /** How long one step of a server's day is. */
 export const STEP_MS = 3 * 60 * 60_000;
 
@@ -160,10 +151,7 @@ function hostsOf(
   stored: ServerUseDay[],
   end: Date,
 ): Set<string> {
-  const before =
-    stored.length === 0
-      ? REMOVED_BEFORE_FIRST_READING[server]
-      : stored.filter((day) => day.server === server).at(-1)?.hosts;
+  const before = stored.filter((day) => day.server === server).at(-1)?.hosts;
   const now = servers.filter(
     ({ name, since }) => name.startsWith(`${server}-`) && since < end,
   );
