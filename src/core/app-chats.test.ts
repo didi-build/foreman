@@ -202,6 +202,7 @@ describe("what a chat's model reads", () => {
         {
           id: "p1",
           name: "Notes",
+          repository: "didi-build/notes",
           hosting: "",
           hasFileStorage: false,
           packageRegistries: [],
