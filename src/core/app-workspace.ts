@@ -8,6 +8,7 @@
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
 import { personaOfBot } from "./app-personas.ts";
+import { PROJECT_OWNER } from "./project-repository.ts";
 import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
 import { payloadOf } from "./app-request-card.ts";
 import {
@@ -157,6 +158,8 @@ export interface AppWorkspace extends AppInsights {
   projects: {
     id: string;
     name: string;
+    /** On GitHub, as owner/name. The phone archives it along with the project (D-657). */
+    repository: string;
     hosting: string;
     hasFileStorage: boolean;
     packageRegistries: string[];
@@ -534,6 +537,7 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
       projects: records.projects.map((project) => ({
         id: project.id,
         name: project.name,
+        repository: `${PROJECT_OWNER}/${project.slug}`,
         hosting:
           project.deployTarget === "cluster" ? "Foreman's own cluster" : "Cloudflare",
         hasFileStorage: project.objectStorage,

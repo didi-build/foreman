@@ -434,6 +434,7 @@ describe("the rest of the answer", () => {
     expect(projects[0]).toEqual({
       id: "p1",
       name: "Notes",
+      repository: "didi-build/notes",
       hosting: "Cloudflare",
       hasFileStorage: false,
       packageRegistries: ["registry.example"],

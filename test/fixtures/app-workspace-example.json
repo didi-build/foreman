@@ -4,6 +4,7 @@
     {
       "id": "p1",
       "name": "Notes",
+      "repository": "didi-build/notes",
       "hosting": "Cloudflare",
       "hasFileStorage": true,
       "packageRegistries": [],
@@ -13,6 +14,7 @@
     {
       "id": "p2",
       "name": "Clock",
+      "repository": "didi-build/clock",
       "hosting": "Cloudflare",
       "hasFileStorage": false,
       "packageRegistries": [],
