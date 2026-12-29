@@ -6,7 +6,17 @@ import { TEAM_WEEKS, appTeam, firstTeamDay, type AppTeamRecords } from "./app-te
 
 const TODAY = "2026-12-28";
 const show = (over: Partial<AppTeamRecords>) =>
-  appTeam({ reviews: [], runs: [], modelTest: [], ...over }, TODAY);
+  appTeam(
+    {
+      reviews: [],
+      runs: [],
+      modelTest: [],
+      modelTestWeeks: [],
+      modelsInUse: [],
+      ...over,
+    },
+    TODAY,
+  );
 
 describe("the reviews", () => {
   it("are added up by week from Sunday, and an empty week stays", () => {
@@ -51,5 +61,35 @@ describe("the runs", () => {
 
   it("leave out a role the app does not know", () => {
     expect(show({ runs: [row("robot", "m1")] }).runs).toEqual([]);
+  });
+});
+
+describe("the weekly model test", () => {
+  it("keeps a week without results between two tested ones, and adds none around them", () => {
+    const results = [
+      {
+        job: "qa" as const,
+        model: "m1",
+        baseline: false,
+        correct: 1,
+        total: 2,
+        usd: 0.5,
+      },
+    ];
+    const { modelTestWeeks } = show({
+      modelTestWeeks: [
+        { week: "2026-12-06", results },
+        { week: "2026-12-20", results },
+      ],
+    });
+    expect(modelTestWeeks).toEqual([
+      { week: "2026-12-06", results },
+      { week: "2026-12-13", results: [] },
+      { week: "2026-12-20", results },
+    ]);
+  });
+
+  it("is empty before the first test", () => {
+    expect(show({}).modelTestWeeks).toEqual([]);
   });
 });

@@ -42,7 +42,7 @@ const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
   usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
-  team: { reviews: [], runs: [], modelTest: [] },
+  team: { reviews: [], runs: [], modelTest: [], modelTestWeeks: [], modelsInUse: [] },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
 let logs: string[];
@@ -726,6 +726,35 @@ describe("the workspace", () => {
             { bot: "qa", model: "maker/model-2", finished: 7, ended: 7, usd: 0.3 },
           ],
           modelTest: [{ model: "maker/model-2", correct: 11, total: 12, usd: 0.02 }],
+          modelTestWeeks: [
+            {
+              week: "2026-12-06",
+              results: [
+                {
+                  job: "qa",
+                  model: "anthropic-model",
+                  baseline: true,
+                  correct: 7,
+                  total: 7,
+                  usd: 0.9,
+                },
+              ],
+            },
+            {
+              week: "2026-12-20",
+              results: [
+                {
+                  job: "qa",
+                  model: "maker/model-2",
+                  baseline: false,
+                  correct: 11,
+                  total: 12,
+                  usd: 0.02,
+                },
+              ],
+            },
+          ],
+          modelsInUse: [{ job: "qa", model: "maker/model-1" }],
         },
         latest: {
           runs: [

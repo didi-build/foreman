@@ -91,6 +91,16 @@ Didi created a token for DigitalOcean that can only read the bill, the servers a
 4. **The token stays with the runner,** at `f/foreman/digitalocean/read` in Windmill. The app's service gets only the stored numbers. When it cannot be read, the daily check still comes, and its result says why in `hostingError`. It expires on 2027-03-28.
 5. **A replaced server leaves no gap (D-650).** DigitalOcean replaces the cluster's servers in its weekly maintenance, under new ids, and lists the old ones no more. It still answers for an old id, for about two weeks. So each stored day keeps the ids it was read from (`hosts`, migration 0063), and the next daily check reads the old server's last hours too. The first reading, on 2026-12-29, went back as far as DigitalOcean does and included the two servers that were replaced on 2026-12-27.
 
+## Added on 2026-12-29: the weekly model test, job by job (D-656)
+
+Didi wants the results of the weekly model tests in Insights, and picked "Which model for which job" from three drawings.
+
+1. **The service sends each tested week,** at most twelve: for each job (reviewing, planning, the Council) and model, how many answers were right, of how many, and the cost. A week without results between two others is sent empty, so a line over the weeks shows a gap.
+2. **It also sends the model each job uses now,** from the routing policy. That makes a better one visible. Nothing switches by itself: a model is still changed as ADR 0117 says.
+3. **Claude's monthly baseline is sent too, marked as such.** It is there to compare with.
+4. **The holdout is still never sent** (D-554), and no case, answer or verdict is.
+5. **The older `team.modelTest` stays** for app versions that do not know the new numbers.
+
 ## How success is judged
 
 - The weekly model test's spending shows in the app.
