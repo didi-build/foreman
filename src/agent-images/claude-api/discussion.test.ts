@@ -524,7 +524,10 @@ describe("pull-ins (unit: a persona brought into the discussion, D-484)", () => 
       additionalProperties: false,
       required: ["persona", "reason"],
       properties: {
-        persona: { type: "string", enum: ["developer", "designer", "quality"] },
+        persona: {
+          type: "string",
+          enum: ["developer", "designer", "quality", "platform"],
+        },
         reason: { type: "string" },
       },
     });
@@ -618,7 +621,7 @@ describe("pull-ins (unit: a persona brought into the discussion, D-484)", () => 
       is_error: true,
     });
     expect(DISCUSSION_TOOL_ERRORS.badPersona).toBe(
-      "Not pulled in: the persona must be developer, designer or quality.",
+      "Not pulled in: the persona must be developer, designer, quality or platform.",
     );
     expect(toolResults(requests[2])[0]).toMatchObject({
       content: DISCUSSION_TOOL_ERRORS.noSuchTool,

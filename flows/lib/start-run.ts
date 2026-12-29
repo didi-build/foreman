@@ -74,7 +74,7 @@ import {
   runBranch,
   taskInput,
 } from "../../src/core/task-input.ts";
-import { isCloseTaskType } from "../../src/core/task-types.ts";
+import { isCloseTaskType, taskTypeFor } from "../../src/core/task-types.ts";
 import type { FlowDeps } from "./compose.ts";
 import { dryRunOn } from "./switches.ts";
 
@@ -222,7 +222,7 @@ export async function startRun(
           projectId: project.id,
           node,
           role: input.role,
-          taskType: taskType ?? deps.taskTypes.roles[input.role].default,
+          taskType: taskTypeFor(deps.taskTypes, input.role, node.track, taskType),
           contracts: deps.contracts,
         });
   // The option Didi approved, once recorded (D-242, D-243 rule 3): named in the Designer's input,

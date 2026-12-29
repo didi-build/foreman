@@ -277,6 +277,13 @@ describe("the tasks of a step", () => {
     expect(tasksOf({ state })).toEqual([persona, tasks]);
   });
 
+  it("name Platform as the builder of an infrastructure item (D-653)", () => {
+    expect(tasksOf({ track: "infra", state: "in_development" })).toEqual([
+      "platform",
+      "active todo todo",
+    ]);
+  });
+
   it.each([
     ["ready_for_design_exploration", "designer", "todo todo todo todo todo"],
     ["in_design_exploration", "designer", "active todo todo todo todo"],
