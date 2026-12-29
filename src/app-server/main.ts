@@ -4,6 +4,7 @@
 import pg from "pg";
 
 import { readChatInstructions } from "../adapters/contracts-file/chat.ts";
+import { readTeamGuide } from "../adapters/contracts-file/team-guide.ts";
 import { createAppStore } from "../adapters/store-postgres/app-store.ts";
 import { createChatStore } from "../adapters/store-postgres/chat-store.ts";
 import { windmillBuildStart } from "../adapters/windmill/app-flows.ts";
@@ -85,6 +86,7 @@ const service = await startService({
     }),
     chat,
     readChat: (id) => chatStore.readChat(id),
+    teamGuide: readTeamGuide(),
     ownerAccountId: config.ownerAccountId,
     origin: config.origin,
     answerPage: `https://${config.windmillHost}/scripts/get/${ANSWER_FORM}?workspace=${encodeURIComponent(config.windmillWorkspace)}`,
