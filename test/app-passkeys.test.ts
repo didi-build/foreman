@@ -5,6 +5,7 @@
 // in test/app-server.test.ts, the role's rights in test/db/app-store.test.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { readTeamGuide } from "../src/adapters/contracts-file/team-guide.ts";
 import type {
   AppPasskey,
   AppSession,
@@ -96,6 +97,7 @@ beforeAll(async () => {
         changed: noChat,
       },
       readChat: noChat,
+      teamGuide: readTeamGuide(),
       ownerAccountId: "1",
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",

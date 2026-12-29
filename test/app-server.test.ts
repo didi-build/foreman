@@ -7,6 +7,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { format } from "prettier";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { readTeamGuide } from "../src/adapters/contracts-file/team-guide.ts";
 import type { AppSession } from "../src/adapters/store-postgres/app-store.ts";
 import {
   createGoogleSignIn,
@@ -139,6 +140,7 @@ beforeAll(async () => {
         changed: noChat,
       },
       readChat: noChat,
+      teamGuide: readTeamGuide(),
       ownerAccountId: OWNER,
       origin: ORIGIN,
       answerPage: "https://windmill.example.com/answer",
@@ -824,5 +826,14 @@ describe("the workspace", () => {
       headers: { origin: ORIGIN },
     });
     expect(post.status).toBe(404);
+  });
+});
+
+describe("the team guide (ADR 0137)", () => {
+  it("shows Didi the team, and nobody else", async () => {
+    expect((await call("/team-guide")).status).toBe(401);
+    const response = await call("/team-guide", { cookie: await signedInCookie() });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(readTeamGuide());
   });
 });
