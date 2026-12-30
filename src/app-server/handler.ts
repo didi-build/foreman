@@ -60,6 +60,7 @@ export const APP_ROUTES = [
   "POST /api/app/messages/try-again",
   "POST /api/app/works/build",
   "POST /api/app/works/start-anyway",
+  "POST /api/app/projects/create",
   "POST /api/app/requests/answer",
   "POST /api/app/closures",
   "POST /api/app/settings",
@@ -115,7 +116,13 @@ export interface AppHandlerOptions {
   passkeys: Passkeys;
   chat: Pick<
     Chat,
-    "say" | "tryAgain" | "build" | "startAnyway" | "startWaiting" | "changed"
+    | "say"
+    | "tryAgain"
+    | "build"
+    | "startAnyway"
+    | "createProject"
+    | "startWaiting"
+    | "changed"
   >;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
@@ -492,6 +499,19 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     else sendJson(response, 404, { error: "no such build" });
   };
 
+  /** "Create project" and "Try again": approves exactly the card of that message (ADR 0139). */
+  const createProject: Route = async (request, response) => {
+    const { messageId } = await readFields(request);
+    if (typeof messageId !== "string" || !UUID.test(messageId)) {
+      sendJson(response, 400, { error: "not a project" });
+      return;
+    }
+    const tap = await chat.createProject(messageId);
+    if (tap === "unknown") sendJson(response, 404, { error: "no such project" });
+    else if (tap === "stale") sendJson(response, 409, { error: "the card changed" });
+    else sendNothing(response);
+  };
+
   /** Didi's answer to an open request (ADR 0131). The runner takes it from the store. */
   const answerRequest: Route = async (request, response) => {
     const answer = readAppAnswer(await readFields(request));
@@ -553,7 +573,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const olderMessages: Route = async (request, response) => {
     const query = queryOf(request.url);
     const record = await readChat(query.get("chatId") ?? "");
-    const all = record === null ? [] : appMessages(record.events);
+    const all = record === null ? [] : appMessages(record.events, record.projectTaps);
     const end = all.findIndex(({ id }) => id === query.get("before"));
     if (end === -1) {
       sendJson(response, 404, { error: "no such message" });
@@ -594,6 +614,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/messages/try-again": signedIn(tryAgain),
     "POST /api/app/works/build": signedIn(buildWork),
     "POST /api/app/works/start-anyway": signedIn(startAnyway),
+    "POST /api/app/projects/create": signedIn(createProject),
     "POST /api/app/requests/answer": signedIn(answerRequest),
     "POST /api/app/closures": signedIn(changeClosure),
     "POST /api/app/settings": signedIn(changeSetting),

@@ -137,6 +137,8 @@ import {
   type VisualAnswerStep,
 } from "../../src/core/visual-answers.ts";
 import { takeAppAnswers, type AppAnswerStep } from "./app-answers.ts";
+import type { ProjectTapStep } from "../../src/core/project-taps.ts";
+import { takeProjectTaps } from "./project-taps.ts";
 import { takeThreadBuilds, type ThreadBuildStep } from "./thread-builds.ts";
 import { triagePass, type TriagePassStep } from "./triage-runs.ts";
 import { createPlanApprovals, type PlanApprovalStep } from "../../src/core/plans.ts";
@@ -198,6 +200,8 @@ export interface LivePasses {
   appAnswers: AppAnswerStep[] | null;
   /** What was done with each tap on "Build it" that no flow had taken (ADR 0129). */
   threadBuilds: ThreadBuildStep[] | null;
+  /** The new projects Didi tapped in the app (ADR 0139). */
+  projectTaps: ProjectTapStep[] | null;
   /** What the plan approval pass did for each idea with a plan from the planning chat (D-266). */
   plans: PlanApprovalStep[] | null;
   /** What the Triage pass did for each idea in Plan accepted or Triage (M3.6). */
@@ -312,6 +316,7 @@ export async function runLivePasses(
       closes: null,
       appAnswers: null,
       threadBuilds: null,
+      projectTaps: null,
       plans: null,
       triage: null,
       holdReleases: null,
@@ -382,6 +387,7 @@ export async function runLivePasses(
   const waitingReports = await waitingReportPass(deps);
   const builderRuns = await startBuilderRuns(deps);
   const access = await accessBackstop(deps, stopped);
+  const projectTaps = await takeProjectTaps(deps);
   // Last, so the alert counts every question the passes above opened (ADR 0124).
   const alerts = await createQuestionAlerts({ ...deps, ...deps.alerts }).pass();
   return {
@@ -403,6 +409,7 @@ export async function runLivePasses(
     closes,
     appAnswers,
     threadBuilds,
+    projectTaps,
     plans,
     triage,
     holdReleases,

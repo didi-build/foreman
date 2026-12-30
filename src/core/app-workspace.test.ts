@@ -200,6 +200,7 @@ describe("a plan that waits for other work (ADR 0135)", () => {
     planVersion: 1,
     costUsd: 0,
     build: { planVersion: 1, hash: "h", startedAnyway: false },
+    projectTaps: [],
     ...over,
   });
   const nodes = [

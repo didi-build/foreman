@@ -39,8 +39,10 @@ import {
 } from "../core/chat.ts";
 import { canWaitFor } from "../core/plan-waits.ts";
 import { projectRecords } from "../core/project-records.ts";
+import { proposalLines } from "../core/project-proposals.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import type { AskModel, ChatQuestion } from "./chat-model.ts";
+import { createProjectFollower } from "./project-follower.ts";
 
 /** How long a conversation rests after an error of the service's own, such as a lost database. */
 const REST_MS = 30_000;
@@ -54,6 +56,8 @@ export interface ChatOptions {
   /** Tells the runner that a tap on "Build it" or an answer waits. */
   startBuilds(): Promise<void>;
   now: () => Date;
+  /** Lets time pass while a new project is made. */
+  wait?: (ms: number) => Promise<void>;
   logger: Logger;
 }
 
@@ -66,6 +70,8 @@ export interface Chat {
   build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
   /** Starts a kept build without what it waits for, then tells the runner. False for no such build. */
   startAnyway(chatId: string): Promise<boolean>;
+  /** Keeps Didi's tap on "Create project", then tells the runner (ADR 0139). */
+  createProject(messageId: string): Promise<BuildTap>;
   /** Shows what Didi changed outside the chat at once, and tells the runner to take what waits. */
   startWaiting(): Promise<void>;
   /** Ends when a conversation changed, after `ms`, or when `signal` is given up. */
@@ -74,6 +80,9 @@ export interface Chat {
   settled(): Promise<void>;
   stop(): void;
 }
+
+const waitUnref = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms).unref());
 
 type Question = Omit<ChatQuestion, "chatId" | "speaker" | "problemOf"> & {
   read(answer: string): FormReading;
@@ -113,7 +122,7 @@ export function createChat(options: ChatOptions): Chat {
       return {
         instructions: instructions.main,
         conversation: chatTranscript(events),
-        turn: mainTurn(workspace),
+        turn: mainTurn(workspace, proposalLines(events, chat.projectTaps)),
         form: MAIN_FORM,
         read: (answer) =>
           readMainForm(answer, {
@@ -122,6 +131,11 @@ export function createChat(options: ChatOptions): Chat {
               workspace.projects
                 .filter(({ archivedAt }) => archivedAt === null)
                 .map(({ id }) => id),
+            ),
+            projectSlugs: new Set(
+              workspace.projects.map(
+                ({ repository }) => repository.split("/")[1] ?? "",
+              ),
             ),
             workIds: new Set(workspace.works.map(({ id }) => id)),
           }),
@@ -267,8 +281,21 @@ export function createChat(options: ChatOptions): Chat {
     return true;
   }
 
+  const projects = createProjectFollower({
+    store,
+    startRunner: () => startWaiting({}),
+    onThread(threadId) {
+      announce();
+      work(threadId);
+    },
+    now,
+    wait: options.wait ?? waitUnref,
+    logger,
+  });
+
   return {
     async resume() {
+      projects.follow();
       for (const id of await store.listChatIds()) work(id);
     },
     say: (chatId, id, text) => add(chatId, { kind: "didi", id, text }),
@@ -287,8 +314,19 @@ export function createChat(options: ChatOptions): Chat {
       await startWaiting({ chatId });
       return true;
     },
+    async createProject(messageId) {
+      const tap = await store.addProjectTap(messageId, now());
+      if (tap === "added") announce();
+      // Also after a repeat, since Didi may tap again because nothing started.
+      if (tap === "added" || tap === "repeated") {
+        projects.follow();
+        await startWaiting({});
+      }
+      return tap;
+    },
     startWaiting() {
       announce();
+      projects.follow();
       return startWaiting({});
     },
     changed: (ms, signal) =>
@@ -309,6 +347,7 @@ export function createChat(options: ChatOptions): Chat {
     },
     stop() {
       stopped = true;
+      projects.stop();
       announce();
     },
   };

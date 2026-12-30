@@ -14,7 +14,16 @@ import {
 } from "./chat.ts";
 import { outputProblem, type OutputSchema } from "./output-schema.ts";
 import { PERSONAS, type PersonaId } from "./personas.ts";
+import { RESERVED_SLUG } from "./new-project.ts";
 import { PLAN_LIMITS } from "./plans.ts";
+import {
+  DISPLAY_NAME_MAX_CHARS,
+  isProjectDisplayName,
+  isProjectEntrySlug,
+  isProjectPurpose,
+} from "./project-entry.ts";
+import type { ProjectProposal } from "./project-proposals.ts";
+import { DESCRIPTION_MAX_CHARS } from "./project-repository.ts";
 
 export const FORM_LIMITS = {
   textChars: 4_000,
@@ -22,6 +31,7 @@ export const FORM_LIMITS = {
   maxOptions: 4,
   optionChars: 120,
   reasonChars: 300,
+  titleChars: 100,
   cards: 5,
   newlySettled: 15,
   settled: 40,
@@ -78,6 +88,51 @@ export const MAIN_FORM: OutputSchema = {
           type: "integer",
           description:
             "How many of Didi's latest messages the thread starts with, so that the idea itself is among them. 1 when the last one holds the whole idea.",
+        },
+      },
+    },
+    newProject: {
+      type: "object",
+      description:
+        "Only when Didi's idea needs a project of its own: shows a card with a button that creates it. Send the whole card again when Didi corrects it.",
+      additionalProperties: false,
+      required: [
+        "name",
+        "slug",
+        "purpose",
+        "personalData",
+        "files",
+        "ideaTitle",
+        "didisMessages",
+      ],
+      properties: {
+        name: { type: "string", description: "The project's name, as people see it." },
+        slug: {
+          type: "string",
+          description:
+            "The name in the web address: at most 47 lowercase letters, digits and single hyphens. It can never change.",
+        },
+        purpose: {
+          type: "string",
+          description: "What it is for, in one line that anyone may read.",
+        },
+        personalData: {
+          type: "boolean",
+          description:
+            "Whether it holds anything about people, such as names, email addresses or accounts. True when you are not sure.",
+        },
+        files: {
+          type: "boolean",
+          description: "Whether people store photos or files in it.",
+        },
+        ideaTitle: {
+          type: "string",
+          description: "The first thing to build, in three to eight words.",
+        },
+        didisMessages: {
+          type: "integer",
+          description:
+            "How many of Didi's latest messages the first plan starts with, so that the idea itself is among them.",
         },
       },
     },
@@ -197,6 +252,15 @@ interface RawMainForm extends RawForm {
   works?: string[];
   showCosts?: boolean;
   openThread?: { projectId: string; title: string; didisMessages: number };
+  newProject?: {
+    name: string;
+    slug: string;
+    purpose: string;
+    personalData: boolean;
+    files: boolean;
+    ideaTitle: string;
+    didisMessages: number;
+  };
 }
 
 interface RawThreadForm extends RawForm {
@@ -270,7 +334,58 @@ export interface MainContext {
   /** Everything the call has read. */
   events: readonly ChatEvent[];
   projectIds: ReadonlySet<string>;
+  /** The short names Foreman has, those of archived projects too. */
+  projectSlugs: ReadonlySet<string>;
   workIds: ReadonlySet<string>;
+}
+
+/** Didi's own words, which a thread starts with. */
+function openingOf(
+  events: readonly ChatEvent[],
+  count: number,
+  field: "openThread" | "newProject",
+): string {
+  const messages = events.flatMap((event) =>
+    event.kind === "didi" ? [event.text] : [],
+  );
+  if (count < 1 || count > messages.length)
+    refuse(`${field}.didisMessages is not a number of messages Didi wrote`);
+  return messages.slice(-count).join("\n\n");
+}
+
+/** Checks a proposed project by the project file's own rules, so its tap can only fail outside. */
+function proposalOf(
+  raw: NonNullable<RawMainForm["newProject"]>,
+  { events, projectSlugs }: MainContext,
+): ProjectProposal {
+  const { slug, personalData, files } = raw;
+  const displayName = raw.name.trim();
+  const purpose = raw.purpose.trim();
+  if (!isProjectEntrySlug(slug))
+    refuse(
+      "newProject.slug is not 1 to 47 lowercase letters, digits and single hyphens, with a letter or digit at each end",
+    );
+  if (slug === RESERVED_SLUG || projectSlugs.has(slug))
+    refuse("newProject.slug is the short name of a project that exists");
+  if (!isProjectDisplayName(displayName))
+    refuse(
+      `newProject.name is not one line of 1 to ${DISPLAY_NAME_MAX_CHARS} characters`,
+    );
+  if (!isProjectPurpose(purpose))
+    refuse(
+      `newProject.purpose is not one line of 1 to ${DESCRIPTION_MAX_CHARS} characters`,
+    );
+  return {
+    slug,
+    displayName,
+    purpose,
+    collectsPersonalData: personalData,
+    objectStorage: files,
+    idea: {
+      title: lineOf(raw.ideaTitle, "newProject.ideaTitle", FORM_LIMITS.titleChars),
+      opening: openingOf(events, raw.didisMessages, "newProject"),
+    },
+  };
 }
 
 /** Reads Product's turn in the main chat. */
@@ -284,7 +399,15 @@ export function readMainForm(answer: string, context: MainContext): FormReading 
       refuse(`works names more than ${FORM_LIMITS.cards} pieces of work`);
     if (works.some((id) => !context.workIds.has(id)))
       refuse("works names an id that is not in the status list");
+    const { newProject } = form;
+    if (newProject !== undefined && choices !== undefined)
+      refuse("newProject shows a card while choices still asks Didi something");
+    if (newProject !== undefined && form.openThread !== undefined)
+      refuse("newProject and openThread are both set, and an idea has one project");
     const cards: ChatCard[] = [
+      ...(newProject === undefined
+        ? []
+        : [{ kind: "newProject", proposal: proposalOf(newProject, context) } as const]),
       ...works.map((workId): ChatCard => ({ kind: "work", workId })),
       ...(form.showCosts === true ? [{ kind: "cost" } as const] : []),
     ];
@@ -306,17 +429,16 @@ export function readMainForm(answer: string, context: MainContext): FormReading 
     if (choices !== undefined)
       refuse("openThread opens a thread while choices still asks Didi something");
     const { projectId, didisMessages } = form.openThread;
-    const messages = events.flatMap((event) =>
-      event.kind === "didi" ? [event.text] : [],
-    );
-    if (didisMessages < 1 || didisMessages > messages.length)
-      refuse("openThread.didisMessages is not a number of messages Didi wrote");
     return {
       entries,
       openThread: {
         projectId,
-        title: lineOf(form.openThread.title, "openThread.title", 100),
-        opening: messages.slice(-didisMessages).join("\n\n"),
+        title: lineOf(
+          form.openThread.title,
+          "openThread.title",
+          FORM_LIMITS.titleChars,
+        ),
+        opening: openingOf(events, didisMessages, "openThread"),
       },
     };
   });

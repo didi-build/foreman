@@ -1,6 +1,7 @@
 // Didi's New project form, `f/foreman/new_project` (ADR 0118 appendix C, D-434, D-435, O-161).
 // Didi starts it from its page in the Windmill workspace, signed in (O-97, D-295), and running it
-// is Didi's one approval for the project: no schedule, pass, service or other flow starts it, and it
+// is Didi's one approval for the project, as the tap on "Create project" in the app is, which runs the
+// same code from its own flow (ADR 0139). No schedule, pass, service or other flow starts it, and it
 // is never a public or signed-token link.
 //
 // Its five boxes are the short name (slug), the display name, a one-line purpose, whether the

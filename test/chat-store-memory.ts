@@ -5,6 +5,12 @@ import { randomUUID } from "node:crypto";
 import type { ChatCall, ChatStore } from "../src/adapters/store-postgres/chat-store.ts";
 import type { ChatRecord } from "../src/core/app-chats.ts";
 import { chatPlanHash, MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
+import {
+  firstThreadEntry,
+  isMade,
+  isProposal,
+  tryOf,
+} from "../src/core/project-proposals.ts";
 import type { ProjectRecords } from "../src/core/project-records.ts";
 import type { RoutingSettingValues } from "../src/core/routing.ts";
 
@@ -41,6 +47,7 @@ export function createMemoryChatStore(
       planVersion: 0,
       costUsd: 0,
       build: null,
+      projectTaps: [],
     });
     for (const entry of entries) add(id, randomUUID(), entry, now());
   }
@@ -93,6 +100,27 @@ export function createMemoryChatStore(
       if (build.startedAnyway) return "repeated";
       build.startedAnyway = true;
       return "added";
+    },
+    async addProjectTap(messageId) {
+      const { events, projectTaps } = chats.get(MAIN_CHAT)!;
+      const next = tryOf(events, projectTaps, messageId);
+      if (typeof next === "string") return next;
+      const known = projectTaps.find((tap) => tap.messageId === messageId);
+      if (known) known.tries = next;
+      else projectTaps.push({ messageId, tries: next, events: [] });
+      return "added";
+    },
+    readFollowedTaps: async () =>
+      structuredClone(chats.get(MAIN_CHAT)!.projectTaps)
+        .map((tap) => ({ tap, hasThread: chats.has(tap.messageId) }))
+        .filter(({ tap, hasThread }) => !hasThread || !isMade(tap)),
+    async openFirstThread(messageId, at) {
+      const { events } = chats.get(MAIN_CHAT)!;
+      const event = events.filter(isProposal).find(({ id }) => id === messageId)!;
+      const { idea, slug } = event.card.proposal;
+      add(MAIN_CHAT, randomUUID(), firstThreadEntry(messageId, event.seen), at);
+      put(messageId, `id-of-${slug}`, { kind: "didi", text: idea.opening });
+      chats.get(messageId)!.title = idea.title;
     },
     readRoutingSettings: async () => routing,
     readProjectRecords: async () => structuredClone(records),
