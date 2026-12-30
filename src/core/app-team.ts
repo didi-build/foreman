@@ -1,7 +1,8 @@
 // How well the team works, for the app's Team Insights (ADR 0132, D-618): how often Quality sends
 // work back, how many runs of each persona finish on each model and what they cost, and how the
-// models did in the latest weekly test. From Foreman's own records. Pure.
+// models did in the weekly test, job by job. From Foreman's own records. Pure.
 import { personaOfBot } from "./app-personas.ts";
+import type { EvalRole } from "./model-eval.ts";
 import type { PersonaId } from "./personas.ts";
 
 /** The weeks shown, this one included. A week starts on Sunday, as the weekly model test's does. */
@@ -44,11 +45,29 @@ export interface AppModelTest {
   usd: number;
 }
 
+/** What the weekly test tests a model on: reviewing, planning and the Council. */
+export type AppTestedJob = EvalRole;
+
+/** One model's open cases for one job in one week's test. */
+export interface AppModelTestResult extends AppModelTest {
+  job: AppTestedJob;
+  /** Claude, which is tested once a month to compare with. */
+  baseline: boolean;
+}
+
+/** The model the routing policy gives a tested job today. */
+export interface AppModelInUse {
+  job: AppTestedJob;
+  model: string;
+}
+
 /** The records behind Team Insights, as the store returns them. */
 export interface AppTeamRecords {
   reviews: AppReviewRow[];
   runs: AppTeamRunRow[];
   modelTest: AppModelTest[];
+  modelTestWeeks: { week: string; results: AppModelTestResult[] }[];
+  modelsInUse: AppModelInUse[];
 }
 
 export interface AppTeam {
@@ -61,7 +80,11 @@ export interface AppTeam {
     ended: number;
     usd: number;
   }[];
+  /** The last 7 days. For app versions from before `modelTestWeeks`. */
   modelTest: AppModelTest[];
+  /** Oldest first. A week between two tested ones that has no results is there, empty. */
+  modelTestWeeks: { week: string; results: AppModelTestResult[] }[];
+  modelsInUse: AppModelInUse[];
 }
 
 function dayAfter(day: string, days: number): string {
@@ -98,6 +121,19 @@ function runsOf(rows: AppTeamRunRow[]): AppTeam["runs"] {
     .map(([, group]) => group);
 }
 
+/** The tested weeks, with the empty ones between them. */
+function testWeeksOf(
+  tested: AppTeamRecords["modelTestWeeks"],
+): AppTeam["modelTestWeeks"] {
+  const byWeek = new Map(tested.map(({ week, results }) => [week, results]));
+  const weeks = [...byWeek.keys()].sort();
+  const last = weeks.at(-1);
+  const all: AppTeam["modelTestWeeks"] = [];
+  for (let week = weeks[0]; week && last && week <= last; week = dayAfter(week, 7))
+    all.push({ week, results: byWeek.get(week) ?? [] });
+  return all;
+}
+
 export function appTeam(records: AppTeamRecords, today: string): AppTeam {
   const first = firstTeamDay(today);
   const reviews = Array.from({ length: TEAM_WEEKS }, (_, index) => {
@@ -109,5 +145,11 @@ export function appTeam(records: AppTeamRecords, today: string): AppTeam {
       sentBack: own.reduce((sum, { sentBack }) => sum + sentBack, 0),
     };
   });
-  return { reviews, runs: runsOf(records.runs), modelTest: records.modelTest };
+  return {
+    reviews,
+    runs: runsOf(records.runs),
+    modelTest: records.modelTest,
+    modelTestWeeks: testWeeksOf(records.modelTestWeeks),
+    modelsInUse: records.modelsInUse,
+  };
 }

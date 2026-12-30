@@ -63,6 +63,8 @@ flows:
     # then the staging pass (M3.4, O-37), whose check reads the commit marker staging serves, and
     # last the builder runs pass, which starts the fix round of an item a failed QA round or staging
     # check sent back (O-41). The full order is in flows/lib/live-passes.ts.
+    # Every pass, whatever the switches, also reads each project's open pull requests, checks and
+    # alerts from GitHub for the app's Work page (D-662).
     # Its plan approval pass opens Didi's request for each plan the planning chat submitted and
     # takes the idea's move on Didi's answer (D-266); its hold release pass releases a held item
     # Didi approved (D-269); its option capture pass captures each design item's exploration
@@ -272,7 +274,10 @@ flows:
     # (the `platform` environment secret `APP_SERVER_WINDMILL_TOKEN`, runbook step 22), through the
     # shared Windmill egress proxy. It takes no input: the answers and the taps are in the store.
     # It records each answer and takes what follows it. It submits each thread's plan, records the
-    # tap as Didi's approval and starts Triage. The reconcile flow does the same for what it finds.
+    # tap as Didi's approval and starts Triage. A tap on "Create project" (ADR 0139, D-659) makes
+    # that project with the New project form's own code, and later starts look for its address and
+    # site. It reads what new_project reads, so it needs no new secret, value or scope. The
+    # reconcile flow does the same for what it finds.
     trigger: called
     job_token_scopes: ["variables:read:f/foreman/*"]
 
@@ -326,7 +331,8 @@ flows:
     # them (the deploy sends no schema): slug, displayName, purpose, collectsPersonalData, a box
     # ticked by default, and objectStorage, a box unticked by default (ADR 0122). Didi starts it from its page in the Windmill workspace, signed in,
     # as cancel_item (O-97, D-295). Never a public or signed-token link; no service's Windmill
-    # token, schedule, pass or other flow starts it. In order, each found before it is made: the
+    # token, schedule, pass or other flow starts it. The app's "Create project" runs the same code in
+    # build_from_chat, from a tap that is in the store (ADR 0139). In order, each found before it is made: the
     # D1 database, the R2 bucket only with objectStorage ticked (the R2 token, ADR 0122), and the
     # placeholder Worker (the D1 token and the staging deploy token, O-160),
     # the file projects/<slug>.json in didi-build/foreman-projects (a create-only write), the

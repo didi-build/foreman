@@ -22,6 +22,7 @@ const thread = (entries: ChatEntry[], over: Partial<ChatRecord> = {}) => ({
   planVersion: 0,
   costUsd: 0.25,
   build: null,
+  projectTaps: [],
   ...over,
   projectId: "p1",
 });
@@ -202,11 +203,13 @@ describe("what a chat's model reads", () => {
         {
           id: "p1",
           name: "Notes",
+          repository: "didi-build/notes",
           hosting: "",
           hasFileStorage: false,
           packageRegistries: [],
           paused: true,
           archivedAt: null,
+          health: null,
         },
       ],
       works: [threadWork(thread([didi(), QUESTION]))],

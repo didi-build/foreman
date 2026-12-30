@@ -19,7 +19,7 @@ name: Windmill deploy
 #   scripts and schedules under `f/foreman/` and exactly the plain value paths, and no secret
 #   variable, resource, flow, job, user or workspace (first-hosting runbook step 15).
 #   Then, until the switch-over, it uploads the same to Foreman's own Windmill, with the schedules
-#   paused, so both hold the same scripts (ADR 0136, D-656). That one has a token of its own with
+#   paused, so both hold the same scripts (ADR 0136, D-664). That one has a token of its own with
 #   the same limits, WINDMILL_OWN_DEPLOY_TOKEN, and there Didi's username is `admin`.
 #
 # It starts on a push to main that changes what the flows use, or by hand. One run at a
@@ -142,7 +142,7 @@ jobs:
             tee -a "$GITHUB_STEP_SUMMARY" <"$REPORT"
           fi
           exit "$status"
-      - name: Upload the same to Foreman's own Windmill, with its schedules paused (D-656)
+      - name: Upload the same to Foreman's own Windmill, with its schedules paused (D-664)
         env:
           WINDMILL_DEPLOY_TOKEN: ${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}
           WINDMILL_FORM_USERNAME: admin

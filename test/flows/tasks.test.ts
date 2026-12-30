@@ -19,11 +19,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { RunToStart } from "../../flows/lib/compose.ts";
-import {
-  createTaskSource,
-  PACKAGE_REGISTRIES_SETTING,
-  trustedDocsHosts,
-} from "../../flows/lib/tasks.ts";
+import { createTaskSource, trustedDocsHosts } from "../../flows/lib/tasks.ts";
+import { PACKAGE_REGISTRIES_SETTING } from "../../src/core/package-registries.ts";
 import {
   checkRunSpec,
   runSecrets,

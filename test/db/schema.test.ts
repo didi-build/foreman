@@ -219,8 +219,9 @@ describe.skipIf(!adminUrl)(
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
       // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131), 0059 the closures
       // (ADR 0134), 0060 the early starts (ADR 0135), 0061 the days of DeepInfra's bill
-      // (D-623) and 0062 DigitalOcean's bill and the servers' use (D-649).
-      expect(Number(count.out)).toBe(37);
+      // (D-623), 0062 DigitalOcean's bill and the servers' use (D-649), 0066 the taps on
+      // "Create project" and their parts (ADR 0139), and 0067 the projects' health (D-662).
+      expect(Number(count.out)).toBe(40);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */
@@ -2070,9 +2071,11 @@ describe.skipIf(!adminUrl)(
       });
     });
 
-    describe("the projects' npm registry (migration 0037, D-505)", () => {
+    describe("the projects' npm registry (migrations 0037 and 0065, D-505, O-187)", () => {
       const REGISTRIES = "db/migrations/0037_project_package_registries.sql";
+      const FORM_PROJECTS = "db/migrations/0065_form_projects_registries.sql";
       const NPM = ["registry.npmjs.org"];
+      const ALL = { "form-trial": NPM, "foreman-app": NPM, ankr: NPM, "r2-test": NPM };
       const value = () =>
         JSON.parse(
           sql("select value from factory.settings where key = 'package_registries';")
@@ -2091,14 +2094,16 @@ describe.skipIf(!adminUrl)(
       const rerun = () => {
         const again = sql(readFileSync(REGISTRIES, "utf8"));
         expect(again.ok, again.err).toBe(true);
+        const later = sql(readFileSync(FORM_PROJECTS, "utf8"));
+        expect(later.ok, later.err).toBe(true);
       };
 
-      it("gives form-trial and foreman-app the npm registry, and changes nothing when it runs again", () => {
-        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+      it("gives form-trial, foreman-app, ankr and r2-test the npm registry, and changes nothing when it runs again", () => {
+        expect(value()).toEqual(ALL);
         const before = logged();
         rerun();
         expect(logged()).toBe(before);
-        expect(value()).toEqual({ "form-trial": NPM, "foreman-app": NPM });
+        expect(value()).toEqual(ALL);
       });
 
       it("adds only a missing entry, keeping every entry already set, as it was set", () => {
@@ -2113,13 +2118,11 @@ describe.skipIf(!adminUrl)(
             rehearsal: NPM,
             "form-trial": ["registry.example.test"],
             "foreman-app": NPM,
+            ankr: NPM,
+            "r2-test": NPM,
           });
         } finally {
-          expect(
-            set(
-              '{"form-trial": ["registry.npmjs.org"], "foreman-app": ["registry.npmjs.org"]}',
-            ).ok,
-          ).toBe(true);
+          expect(set(JSON.stringify(ALL)).ok).toBe(true);
         }
       });
     });

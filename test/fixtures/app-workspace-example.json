@@ -4,20 +4,45 @@
     {
       "id": "p1",
       "name": "Notes",
+      "repository": "didi-build/notes",
       "hosting": "Cloudflare",
       "hasFileStorage": true,
       "packageRegistries": [],
       "paused": false,
-      "archivedAt": null
+      "archivedAt": null,
+      "health": {
+        "mainPasses": true,
+        "pullRequests": [
+          {
+            "number": 35,
+            "title": "Bump the npm-minor group with 4 updates",
+            "isUpdate": true,
+            "openedAt": "2026-12-20T15:43:11.000Z",
+            "passes": false
+          },
+          {
+            "number": 36,
+            "title": "Bump the actions-patch group with 2 updates",
+            "isUpdate": true,
+            "openedAt": "2026-12-21T15:43:11.000Z",
+            "passes": true
+          }
+        ],
+        "securityHoles": 0,
+        "codeFindings": null,
+        "readAt": "2026-12-22T15:00:00.000Z"
+      }
     },
     {
       "id": "p2",
       "name": "Clock",
+      "repository": "didi-build/clock",
       "hosting": "Cloudflare",
       "hasFileStorage": false,
       "packageRegistries": [],
       "paused": false,
-      "archivedAt": null
+      "archivedAt": null,
+      "health": null
     }
   ],
   "works": [
@@ -693,6 +718,44 @@
         "correct": 11,
         "total": 12,
         "usd": 0.02
+      }
+    ],
+    "modelTestWeeks": [
+      {
+        "week": "2026-12-06",
+        "results": [
+          {
+            "job": "qa",
+            "model": "anthropic-model",
+            "baseline": true,
+            "correct": 7,
+            "total": 7,
+            "usd": 0.9
+          }
+        ]
+      },
+      {
+        "week": "2026-12-13",
+        "results": []
+      },
+      {
+        "week": "2026-12-20",
+        "results": [
+          {
+            "job": "qa",
+            "model": "maker/model-2",
+            "baseline": false,
+            "correct": 11,
+            "total": 12,
+            "usd": 0.02
+          }
+        ]
+      }
+    ],
+    "modelsInUse": [
+      {
+        "job": "qa",
+        "model": "maker/model-1"
       }
     ]
   },

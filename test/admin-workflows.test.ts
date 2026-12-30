@@ -1693,7 +1693,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
       WINDMILL_FORM_USERNAME: "${{ vars.WINDMILL_FORM_USERNAME }}",
     });
     // Then the same upload to Foreman's own Windmill, with its own token and paused schedules, and
-    // a report of its own (D-656).
+    // a report of its own (D-664).
     expect(deploy.steps[4]?.env).toEqual({
       WINDMILL_DEPLOY_TOKEN: "${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}",
       WINDMILL_FORM_USERNAME: "admin",

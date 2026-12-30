@@ -1,7 +1,7 @@
 // Seam: the runner App's read-only tokens (unit with fakes, D-267, D-365, O-125, D-381). The runner
 // App's key is generated when the test runs, and a fake HTTP port stands in for GitHub with
 // synthetic answers. The exact request (one repository of didi-build, exactly one permission at
-// read: contents, actions, pull_requests or checks), the bearer a JWT the runner App's public key
+// read), the bearer a JWT the runner App's public key
 // verifies, refusals before anything is signed or sent, and the shared mint's refusals after one
 // request. No network, no real key or token.
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,11 @@ import { readJwt, testAppKey } from "../../../test/github-app-key-fixture.ts";
 import { createGitHubAppJwt } from "./app-jwt.ts";
 import type { GitHubPostHttp, GitHubPostRequest } from "./post-http.ts";
 import type { RunnerReadPermission } from "./runner-app-tokens.ts";
-import { createRunnerAppTokens, RunnerAppTokenError } from "./runner-read-tokens.ts";
+import {
+  createRunnerAppTokens,
+  RUNNER_READ_PERMISSIONS,
+  RunnerAppTokenError,
+} from "./runner-read-tokens.ts";
 
 const RUNNER_APP_ID = 1001;
 const INSTALLATION = 4242;
@@ -58,7 +62,7 @@ function fakes(status = 201, answer?: unknown) {
 }
 
 describe("the runner App's read-only tokens (unit with fakes, D-267, O-125)", () => {
-  it.each(["contents", "actions", "pull_requests", "checks"] as const)(
+  it.each(RUNNER_READ_PERMISSIONS)(
     "a %s token asks for the one repository and exactly that permission at read, signed by the runner App",
     async (permission) => {
       const f = fakes(201, granted("garden-notes", permission));
@@ -105,13 +109,14 @@ describe("the runner App's read-only tokens (unit with fakes, D-267, O-125)", ()
     }
   });
 
-  it("refuses any permission but the four reads, before anything is signed or sent", async () => {
+  it("refuses any permission but its reads, before anything is signed or sent", async () => {
     for (const permission of [
       "metadata",
       "administration",
       "organization_secrets",
       "repository_creation",
       "pull_requests:write",
+      "secret_scanning_alerts",
       "toString",
       "",
     ]) {
@@ -123,7 +128,7 @@ describe("the runner App's read-only tokens (unit with fakes, D-267, O-125)", ()
         }),
       ).rejects.toThrow(
         new RunnerAppTokenError(
-          "The runner App's read token is only for contents, actions, pull_requests or checks",
+          "The runner App's read token is only for contents, actions, pull_requests, checks, vulnerability_alerts, security_events",
         ),
       );
       expect(f.requests).toEqual([]);

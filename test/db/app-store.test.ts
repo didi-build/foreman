@@ -617,6 +617,45 @@ describe.skipIf(!adminUrl)(
       }
     });
 
+    it("reads each project's health as the runner last stored it (D-662)", async () => {
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      try {
+        const [project] = (await store.readRecords(AT)).projects;
+        const health = {
+          projectId: project!.id,
+          mainPasses: null,
+          pullRequests: [
+            {
+              number: 35,
+              title: "Bump four packages",
+              isUpdate: true,
+              openedAt: "2026-12-20T15:43:11.000Z",
+              passes: false,
+            },
+          ],
+          securityHoles: 0,
+          codeFindings: null,
+          readAt: AT,
+        };
+        const runnerStore = createPostgresStore(runner);
+        await runnerStore.saveProjectHealth({
+          ...health,
+          mainPasses: true,
+          pullRequests: [],
+          codeFindings: 2,
+          readAt: new Date(AT.getTime() - 60_000),
+        });
+        await runnerStore.saveProjectHealth(health);
+        expect((await store.readRecords(AT)).health).toEqual([health]);
+      } finally {
+        await runner.end();
+      }
+    });
+
     it("reads the latest runs, moves, deliveries and scans for the log", async () => {
       const { latest } = (await store.readRecords(AT)).insights;
       expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
@@ -732,6 +771,23 @@ describe.skipIf(!adminUrl)(
       expect(team.modelTest).toEqual([
         { model: "maker/tested", correct: 1, total: 1, usd: 0 },
         { model, correct: 0, total: 1, usd: 0.25 },
+      ]);
+      // By week and job, with Claude's baseline to compare with, and still never the holdout.
+      const tested = { job: "qa", baseline: false, total: 1 };
+      expect(team.modelTestWeeks).toEqual([
+        {
+          week: "2026-12-20",
+          results: [
+            { ...tested, model: "maker/tested", correct: 1, usd: 0 },
+            { ...tested, model: "maker/tested", baseline: true, correct: 0, usd: 0 },
+            { ...tested, model, correct: 0, usd: 0.25 },
+          ],
+        },
+      ]);
+      expect(team.modelsInUse).toEqual([
+        { job: "council", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "qa", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "triage", model: "moonshotai/Kimi-K2.6" },
       ]);
       const of = (
         projectId: string | null,
@@ -877,10 +933,15 @@ describe.skipIf(!adminUrl)(
       ["read what a scan found", "select summary from factory.scans"],
       ["read why an item moved", "select reason from factory.transitions"],
       ["read the model test's cases", "select case_id from factory.model_eval_results"],
+      ["read the model test's plan", "select plan from factory.model_eval_jobs"],
       ["read a run's transcript link", "select transcript_ref from factory.runs"],
       ["change a bill", "update factory.model_bill_days set models = '[]'"],
       ["change what hosting cost", "update factory.hosting_bills set usd = 0"],
       ["change a server's use", "update factory.server_use_days set steps = '[]'"],
+      [
+        "change a project's health",
+        "update factory.project_health set security_holes = 0",
+      ],
       [
         "add a daily report",
         "insert into factory.daily_checks (id) values (gen_random_uuid())",

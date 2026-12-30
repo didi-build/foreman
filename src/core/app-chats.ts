@@ -13,6 +13,12 @@ import {
   type ChatPlan,
 } from "./chat.ts";
 import type { PersonaId } from "./personas.ts";
+import {
+  appProjectCard,
+  isProposal,
+  type AppProjectCard,
+  type ProjectTap,
+} from "./project-proposals.ts";
 
 /** One conversation as the store returns it. The main chat has no project. */
 export interface ChatRecord {
@@ -34,7 +40,12 @@ export interface ChatRecord {
     /** Didi said not to wait for the work the plan names (ADR 0135). */
     startedAnyway: boolean;
   } | null;
+  /** The new projects Didi tapped (ADR 0139). Only in the main chat. */
+  projectTaps: ProjectTap[];
 }
+
+/** A card as the app gets it. */
+export type AppCard = Exclude<ChatCard, { kind: "newProject" }> | AppProjectCard;
 
 /** The newest messages the app gets of each conversation. It asks for older ones when needed. */
 export const NEWEST_MESSAGES = 60;
@@ -48,7 +59,7 @@ export type AppMessage =
       /** Empty when the message is only a card. */
       text: string;
       choices?: ChatChoices & { answered: boolean };
-      card?: ChatCard;
+      card?: AppCard;
     }
   | { kind: "joined"; id: string; persona: PersonaId; reason: string }
   /** Only ever the last message: asking again replaces it. */
@@ -63,7 +74,10 @@ export interface AppConversation {
 }
 
 /** Every message of a conversation, oldest first. */
-export function appMessages(events: readonly ChatEvent[]): AppMessage[] {
+export function appMessages(
+  events: readonly ChatEvent[],
+  projectTaps: readonly ProjectTap[] = [],
+): AppMessage[] {
   const joined = new Set<PersonaId>(["product"]);
   const lastDidi = events.filter(({ kind }) => kind === "didi").at(-1)?.seq ?? 0;
   const waitsForDidi = nextTurn(events) === null;
@@ -73,7 +87,12 @@ export function appMessages(events: readonly ChatEvent[]): AppMessage[] {
       case "didi":
         return [{ kind: "didi", id, text: event.text }];
       case "persona": {
-        const { persona, text, choices, card, seq } = event;
+        const { persona, text, choices, seq } = event;
+        const card = isProposal(event)
+          ? appProjectCard(event, events, projectTaps)
+          : event.card?.kind === "newProject"
+            ? undefined
+            : event.card;
         return [
           {
             kind: "persona",
@@ -101,8 +120,11 @@ export function appMessages(events: readonly ChatEvent[]): AppMessage[] {
   });
 }
 
-export function appConversation(events: readonly ChatEvent[]): AppConversation {
-  const messages = appMessages(events);
+export function appConversation(
+  events: readonly ChatEvent[],
+  projectTaps: readonly ProjectTap[] = [],
+): AppConversation {
+  const messages = appMessages(events, projectTaps);
   return {
     messages: messages.slice(-NEWEST_MESSAGES),
     hasOlder: messages.length > NEWEST_MESSAGES,

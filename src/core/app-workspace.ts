@@ -8,6 +8,7 @@
 //   about a project's documentation site names no item) becomes a piece of work of its own.
 // - A task is ticked only when the item has moved past it.
 import { personaOfBot } from "./app-personas.ts";
+import { PROJECT_OWNER } from "./project-repository.ts";
 import { appRequestDetails, type AppRequestDetails } from "./app-answers.ts";
 import { payloadOf } from "./app-request-card.ts";
 import {
@@ -26,8 +27,9 @@ import {
 import { torontoDay } from "./toronto-day.ts";
 import type { PersonaId } from "./personas.ts";
 import { marksOf, withMarks, workOutcome, type WorkOutcome } from "./plan-waits.ts";
+import { PACKAGE_REGISTRIES_SETTING } from "./package-registries.ts";
 import { isPausedIn, PAUSED_PROJECTS_KEY } from "./project-pause.ts";
-import type { Closure, GateKind, Json, Node, Project } from "./store.ts";
+import type { Closure, GateKind, Json, Node, Project, ProjectHealth } from "./store.ts";
 import { inTeamWords } from "./team-words.ts";
 
 export type AppNode = Pick<
@@ -83,6 +85,7 @@ export interface AppRecords {
   chats: ChatRecord[];
   /** What Didi closed or archived. */
   closures: Closure[];
+  health: ProjectHealth[];
 }
 
 export type AppTaskState = "todo" | "active" | "done";
@@ -144,6 +147,10 @@ export interface AppWork {
   canClose: boolean;
 }
 
+export type AppHealth = Omit<ProjectHealth, "projectId" | "readAt"> & {
+  readAt: string;
+};
+
 export interface AppWait {
   workId: string;
   title: string;
@@ -157,6 +164,8 @@ export interface AppWorkspace extends AppInsights {
   projects: {
     id: string;
     name: string;
+    /** On GitHub, as owner/name. The phone archives it along with the project (D-657). */
+    repository: string;
     hosting: string;
     hasFileStorage: boolean;
     packageRegistries: string[];
@@ -164,6 +173,8 @@ export interface AppWorkspace extends AppInsights {
     paused: boolean;
     /** When Didi archived this project, or null. Its work is left out, and its costs stay. */
     archivedAt: string | null;
+    /** What needs a look in its repository (ADR 0140). Null until it was read once. */
+    health: AppHealth | null;
   }[];
   /** Newest first. */
   works: AppWork[];
@@ -187,7 +198,7 @@ export const APP_SETTING_KEYS = [
   "failure_threshold",
   "daily_spend_call_usd",
   "trusted_docs_hosts",
-  "package_registries",
+  PACKAGE_REGISTRIES_SETTING,
   PAUSED_PROJECTS_KEY,
 ] as const;
 
@@ -396,6 +407,18 @@ function registriesOf(value: Json | undefined, slug: string): string[] {
 }
 
 /** The work as Didi closed it: it asks for nothing any more. */
+function healthOf(all: ProjectHealth[], projectId: string): AppHealth | null {
+  const found = all.find((health) => health.projectId === projectId);
+  if (found === undefined) return null;
+  return {
+    mainPasses: found.mainPasses,
+    pullRequests: found.pullRequests,
+    securityHoles: found.securityHoles,
+    codeFindings: found.codeFindings,
+    readAt: found.readAt.toISOString(),
+  };
+}
+
 const closeWork = (work: AppWork, { mark, reason, at }: Closure): AppWork =>
   mark === "archived"
     ? work
@@ -534,16 +557,24 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
       projects: records.projects.map((project) => ({
         id: project.id,
         name: project.name,
+        repository: `${PROJECT_OWNER}/${project.slug}`,
         hosting:
           project.deployTarget === "cluster" ? "Foreman's own cluster" : "Cloudflare",
         hasFileStorage: project.objectStorage,
-        packageRegistries: registriesOf(settings.package_registries, project.slug),
+        packageRegistries: registriesOf(
+          settings[PACKAGE_REGISTRIES_SETTING],
+          project.slug,
+        ),
         paused: isPausedIn(settings[PAUSED_PROJECTS_KEY], project.id),
         archivedAt: marks.ofProject(project.id)?.at.toISOString() ?? null,
+        health: healthOf(records.health, project.id),
       })),
       works,
       conversations: Object.fromEntries(
-        records.chats.map(({ id, events }) => [id, appConversation(events)]),
+        records.chats.map(({ id, events, projectTaps }) => [
+          id,
+          appConversation(events, projectTaps),
+        ]),
       ),
       settings: {
         paused: settings.kill_switch === true,

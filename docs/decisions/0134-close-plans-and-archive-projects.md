@@ -7,10 +7,10 @@
 ## Summary for Didi
 
 - You can close a plan in the app, as "Won't do" or "Already done", with a reason if you like. Its open steps stop and it no longer asks you anything.
-- You can archive a project. It disappears from the app with its plans, and its work stops. Its code, its site and its past costs stay.
+- You can archive a project. It disappears from the app with its plans, and its work stops. Its code, its site and its past costs stay. With your fingerprint, your phone archives its GitHub repository too.
 - You can take both back at any time, and the work goes on where it was.
 - A step that is running when you close or archive finishes first. A pull request that is open stays open on GitHub.
-- **What it needs from you:** nothing new.
+- **What it needs from you:** nothing new, but for the repositories a one-time setup on your phone (`docs/runbooks/first-hosting.md`, step 13).
 
 ## Context
 
@@ -33,6 +33,12 @@ Foreman's Cancelled state does not fit. It is final, and a step that waits on a 
    - A run that is going finishes, as in a paused project.
    - Open requests stay open in the records and are not shown. After a reopen they ask again.
 4. **The app is told, and hides nothing by itself (D-628).** A closed plan is sent with its mark, reason and time and with no requests. An archived project's plans are not sent. The project itself is, with the time it was archived, so that Settings can restore it and Insights can name its past costs. The personas in the chat see that a plan is closed, but not Didi's reason, and do not see archived projects in the list of projects.
+5. **Archiving a project also archives its repository on GitHub, from Didi's phone (D-657, 2026-12-29).** Restoring brings the repository back.
+   - GitHub allows this only with "Administration: write", which can also delete a repository. The runner App keeps doing without it (D-346).
+   - A GitHub App of its own, `foreman-archiver`, has that permission and nothing else. Its private key is only on Didi's phone, in Android's protected key store. No program can read it back, and each use asks for Didi's fingerprint.
+   - The phone calls GitHub itself. Foreman's service only says which repository belongs to a project, and holds no key, locked or open.
+   - Rejected: the permission on the runner App, because its key works all day without Didi. Rejected: a key stored here and locked with a passkey, because our own web page could then ask that passkey to open it, and a hacked server decides what that page does.
+   - An archive made on the web leaves the repository as it is until Didi opens the app on the phone, which shows what is out of step. How the app does it is foreman-app's ADR 0010.
 
 ## Constraints
 

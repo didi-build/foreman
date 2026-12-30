@@ -67,11 +67,18 @@ function show(over: Partial<AppRecords>) {
     settings: {},
     chats: [],
     closures: [],
+    health: [],
     insights: {
       costs: [],
       reports: [],
       usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
-      team: { reviews: [], runs: [], modelTest: [] },
+      team: {
+        reviews: [],
+        runs: [],
+        modelTest: [],
+        modelTestWeeks: [],
+        modelsInUse: [],
+      },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
     ...over,
@@ -194,6 +201,7 @@ describe("a plan that waits for other work (ADR 0135)", () => {
     planVersion: 1,
     costUsd: 0,
     build: { planVersion: 1, hash: "h", startedAnyway: false },
+    projectTaps: [],
     ...over,
   });
   const nodes = [
@@ -434,11 +442,13 @@ describe("the rest of the answer", () => {
     expect(projects[0]).toEqual({
       id: "p1",
       name: "Notes",
+      repository: "didi-build/notes",
       hosting: "Cloudflare",
       hasFileStorage: false,
       packageRegistries: ["registry.example"],
       paused: true,
       archivedAt: null,
+      health: null,
     });
   });
 });

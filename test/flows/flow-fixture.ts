@@ -4,6 +4,7 @@
 // sets, the discussion record a Council run's image gives for the discussion its task carried
 // (ADR 0119 slice 6e), and recording stand-ins for QA's posts and the screen lock's images (D-513,
 // D-557). Fake data only; nothing reaches Windmill, a cluster, a model or GitHub.
+import { healthyRepositories } from "../../src/adapters/github/repository-health-fake.ts";
 import { randomBytes } from "node:crypto";
 import { FakeQaReports } from "../../src/adapters/github/qa-reports-fake.ts";
 import { FakeScreenLockImages } from "../../src/adapters/github/screen-lock-images-fake.ts";
@@ -53,6 +54,8 @@ import type { Alert } from "../../src/core/alerts.ts";
 import type { DiscussionRecord } from "../../src/core/discussion-record.ts";
 import type { QaSiteRead, QaSites } from "../../src/core/qa-site.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
+import { isMade } from "../../src/core/project-proposals.ts";
+import type { TappedProject } from "../../src/core/project-taps.ts";
 import type { Hosting } from "../../src/core/hosting.ts";
 import type { ModelBill } from "../../src/core/model-bills.ts";
 import type { ChatRecord } from "../../src/core/app-chats.ts";
@@ -350,6 +353,8 @@ export function flowDepsFor(
   const threads: ChatRecord[] = [];
   /** Didi's answers from the app (ADR 0131). */
   const appAnswers: AppAnswer[] = [];
+  /** Didi's taps on "Create project" (ADR 0139). */
+  const tappedProjects: TappedProject[] = [];
   /** The summaries of code kept for the app's chat, by project (D-602). */
   const summaries = new Map<string, { commitSha: string; text: string; at: Date }>();
   const tasksFor: RunToStart[] = [];
@@ -380,6 +385,7 @@ export function flowDepsFor(
     modelEval,
     modelBill,
     hosting,
+    repositoryHealth: healthyRepositories(),
     projectSummaries: {
       async save(projectId, summary) {
         summaries.set(projectId, summary);
@@ -391,6 +397,32 @@ export function flowDepsFor(
           appAnswers.map(({ requestId }) => base.store.getGateRequest(requestId)),
         );
         return appAnswers.filter((_, index) => gates[index]?.status === "open");
+      },
+    },
+    projectTaps: {
+      unfinished: async () =>
+        structuredClone(tappedProjects.filter(({ tap }) => !isMade(tap))),
+      async begin(tap, at, aloneMs) {
+        const known = tappedProjects.find(
+          (p) => p.tap.messageId === tap.messageId,
+        )!.tap;
+        const taken = known.events.some(
+          (event) =>
+            event.try === tap.tries &&
+            (event.kind === "set_up" ||
+              event.kind === "stopped" ||
+              (event.kind === "started" &&
+                at.getTime() - event.at.getTime() < aloneMs)),
+        );
+        if (!taken)
+          known.events.push({ try: tap.tries, kind: "started", reason: null, at });
+        return !taken;
+      },
+      async add(tap, { kind, reason = null }, at) {
+        const known = tappedProjects.find(
+          (p) => p.tap.messageId === tap.messageId,
+        )!.tap;
+        known.events.push({ try: tap.tries, kind, reason, at });
       },
     },
     threadBuilds: {
@@ -455,6 +487,7 @@ export function flowDepsFor(
     alertControl,
     threads,
     appAnswers,
+    tappedProjects,
     summaries,
     tasksFor,
     tokens,
@@ -496,6 +529,7 @@ export async function createFlowFixture(
     alertControl,
     threads,
     appAnswers,
+    tappedProjects,
     summaries,
     tasksFor,
     tokens,
@@ -548,6 +582,7 @@ export async function createFlowFixture(
     alertControl,
     threads,
     appAnswers,
+    tappedProjects,
     summaries,
     tasksFor,
     tokens,
