@@ -154,6 +154,11 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
       tasks: { taskFor: notUsed },
       appAnswers: { waiting: async () => [] },
       threadBuilds: { waiting: async () => [] },
+      projectTaps: {
+        unfinished: async () => [],
+        begin: async () => false,
+        add: async () => {},
+      },
       projectSummaries: { save: notUsed },
       newRunToken: () => "not-used",
       executionsThisMonth: async () => 120,
@@ -213,6 +218,11 @@ function stagingFlowDeps(t: Awaited<ReturnType<typeof setupStaging>>): FlowDeps 
     tasks: { taskFor: notUsed },
     appAnswers: { waiting: async () => [] },
     threadBuilds: { waiting: async () => [] },
+    projectTaps: {
+      unfinished: async () => [],
+      begin: async () => false,
+      add: async () => {},
+    },
     projectSummaries: { save: notUsed },
     newRunToken: () => "not-used",
     executionsThisMonth: async () => 120,

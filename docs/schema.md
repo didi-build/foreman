@@ -408,6 +408,16 @@ The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. 
 
 Roles: `factory_app` inserts and reads. The runner reads.
 
+## project_taps, project_tap_events (migration 0066)
+
+Didi's tap on "Create project" on a card of the main chat, and what the runner made of it (ADR 0139). Both are append-only. The rules are in `src/core/project-proposals.ts`.
+
+`project_taps`: `message_id` (the chat message that holds the card), `try` (1 for "Create project", one more for each "Try again") and `at`. The first two are its key. The first plan's thread gets the message's id.
+
+`project_tap_events`: `seq`, `message_id`, `try`, `kind`, `reason` and `at`. The kinds are `started` (a flow took the try), `storage`, `repository`, `recorded` (the project's row is there), `set_up` (the form did all it does), `address` (the name answers), `site` (a build of the project's CI is served) and `stopped`, the only one with a `reason`, a fixed code.
+
+Roles: `factory_app` adds taps and reads events. The runner adds events and reads taps.
+
 ## app_answers (migration 0055)
 
 Didi's answers to open requests from the app (ADR 0131, D-610). Append-only.

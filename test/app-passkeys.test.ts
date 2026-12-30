@@ -93,6 +93,7 @@ beforeAll(async () => {
         tryAgain: noChat,
         build: noChat,
         startAnyway: noChat,
+        createProject: noChat,
         startWaiting: noChat,
         changed: noChat,
       },

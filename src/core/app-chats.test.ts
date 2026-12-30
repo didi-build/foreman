@@ -22,6 +22,7 @@ const thread = (entries: ChatEntry[], over: Partial<ChatRecord> = {}) => ({
   planVersion: 0,
   costUsd: 0.25,
   build: null,
+  projectTaps: [],
   ...over,
   projectId: "p1",
 });

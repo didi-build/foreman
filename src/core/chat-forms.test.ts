@@ -24,6 +24,16 @@ it("asks for its forms in the subset of schemas every provider takes", () => {
   expect(outputSchemaProblems(THREAD_FORM, "thread")).toEqual([]);
 });
 
+const NEW_PROJECT = {
+  name: " Garden Notes ",
+  slug: "garden-notes",
+  purpose: "Shared notes for a garden club.",
+  personalData: true,
+  files: false,
+  ideaTitle: "Share notes",
+  didisMessages: 2,
+};
+
 describe("Product's turn in the main chat", () => {
   const read = (form: unknown) =>
     readMainForm(typeof form === "string" ? form : JSON.stringify(form), {
@@ -34,6 +44,7 @@ describe("Product's turn in the main chat", () => {
         didi("Notes"),
       ),
       projectIds: new Set(["p1"]),
+      projectSlugs: new Set(["notes"]),
       workIds: new Set(["w1", "w2"]),
     });
   const product = { kind: "persona", persona: "product", seen: 4 };
@@ -69,6 +80,33 @@ describe("Product's turn in the main chat", () => {
     });
   });
 
+  it("proposes a project as a card that keeps Didi's words", () => {
+    expect(read({ text: "Is the name right?", newProject: NEW_PROJECT })).toEqual({
+      result: {
+        entries: [
+          {
+            ...product,
+            text: "Is the name right?",
+            card: {
+              kind: "newProject",
+              proposal: {
+                slug: "garden-notes",
+                displayName: "Garden Notes",
+                purpose: "Shared notes for a garden club.",
+                collectsPersonalData: true,
+                objectStorage: false,
+                idea: {
+                  title: "Share notes",
+                  opening: "Search my notes\n\nNotes",
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it.each([
     ["no JSON", "Hello", "it was not JSON"],
     ["no text", { text: " " }, "text is empty"],
@@ -93,6 +131,20 @@ describe("Product's turn in the main chat", () => {
       { text: "a", openThread: { projectId: "p1", title: "b", didisMessages: 3 } },
       "openThread.didisMessages",
     ],
+    [
+      "a project while asking something else",
+      { text: "a", newProject: NEW_PROJECT, choices: { options: ["Yes", "No"] } },
+      "still asks",
+    ],
+    [
+      "a project and a thread in another one",
+      {
+        text: "a",
+        newProject: NEW_PROJECT,
+        openThread: { projectId: "p1", title: "b", didisMessages: 1 },
+      },
+      "one project",
+    ],
     ["one choice", { text: "a", choices: { options: ["Yes"] } }, "2 to 4"],
     [
       "a recommendation that is not there",
@@ -101,6 +153,18 @@ describe("Product's turn in the main chat", () => {
     ],
   ])("is refused with %s", (_what, form, problem) => {
     const result = read(form);
+    expect(result).toHaveProperty("problem", expect.stringContaining(problem));
+  });
+
+  it.each([
+    ["whose short name is no address", { slug: "Garden--Notes" }, "slug is not"],
+    ["with a name that is taken", { slug: "notes" }, "a project that exists"],
+    ["with Foreman's own name", { slug: "foreman" }, "a project that exists"],
+    ["with no name", { name: " " }, "newProject.name"],
+    ["with a purpose on two lines", { purpose: "a\nb" }, "newProject.purpose"],
+    ["with words Didi never wrote", { didisMessages: 3 }, "newProject.didis"],
+  ])("is refused with a project %s", (_what, over, problem) => {
+    const result = read({ text: "a", newProject: { ...NEW_PROJECT, ...over } });
     expect(result).toHaveProperty("problem", expect.stringContaining(problem));
   });
 

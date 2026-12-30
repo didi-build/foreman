@@ -3,6 +3,7 @@
 // between tags that no text inside can close.
 import type { AppWork, AppWorkspace } from "./app-workspace.ts";
 import type { ChatEvent, ChatPlan, NextTurn } from "./chat.ts";
+import type { ProjectProposal } from "./project-proposals.ts";
 import { PERSONA_NAMES, type PersonaId } from "./personas.ts";
 
 /** The main chat has no end, so a call reads only its newest events. */
@@ -17,6 +18,11 @@ export const quoted = (tag: string, text: string, attributes = ""): string =>
 
 const attribute = (name: string, value: string): string =>
   ` ${name}=${JSON.stringify(value)}`;
+
+const yesOrNo = (value: boolean): string => (value ? "yes" : "no");
+
+const proposalCard = (proposal: ProjectProposal): string =>
+  `[card of a new project: name ${proposal.displayName}, short name ${proposal.slug}, purpose ${proposal.purpose}, personal data ${yesOrNo(proposal.collectsPersonalData)}, files ${yesOrNo(proposal.objectStorage)}, first idea ${proposal.idea.title}]`;
 
 function lineOf(event: ChatEvent): string[] {
   switch (event.kind) {
@@ -33,7 +39,9 @@ function lineOf(event: ChatEvent): string[] {
           ? [`[card of the work ${event.card.workId}]`]
           : event.card?.kind === "cost"
             ? ["[card of the costs]"]
-            : [];
+            : event.card?.kind === "newProject"
+              ? [proposalCard(event.card.proposal)]
+              : [];
       const text = [...(event.text === "" ? [] : [event.text]), ...card].join("\n");
       // Apart from the text, or a model starts to write its choices into its own text.
       return [
@@ -195,6 +203,8 @@ function statusOf(work: AppWork, projectName: string): string {
 /** What the main chat knows of every project: the short status list of ADR 0125. */
 export function mainTurn(
   workspace: Pick<AppWorkspace, "today" | "projects" | "works" | "costs" | "settings">,
+  /** The projects proposed in the chat (./project-proposals.ts). */
+  proposals: readonly string[] = [],
 ): string {
   const names = new Map(workspace.projects.map(({ id, name }) => [id, name]));
   const nameOf = (id: string | null): string =>
@@ -216,6 +226,9 @@ export function mainTurn(
         )
         .join("\n") || "none",
     ),
+    ...(proposals.length > 0
+      ? [quoted("proposed_projects", proposals.join("\n"))]
+      : []),
     quoted(
       "status",
       works.map((work) => statusOf(work, nameOf(work.projectId))).join("\n") || "none",

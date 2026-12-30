@@ -16,6 +16,7 @@ import {
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
 import { asked, said } from "../../src/core/chat-testing.ts";
+import { createProjectTaps } from "../../src/adapters/store-postgres/project-taps.ts";
 import { createProjectSummaries } from "../../src/adapters/store-postgres/project-summaries.ts";
 import {
   chatPlanHash,
@@ -283,6 +284,103 @@ describe.skipIf(!adminUrl)(
       });
     });
 
+    describe("Create project (migration 0066, ADR 0139)", () => {
+      const proposal = {
+        slug: "garden-notes",
+        displayName: "Garden Notes",
+        purpose: "Notes.",
+        collectsPersonalData: true,
+        objectStorage: false,
+        idea: { title: "Share notes", opening: "An app for my garden club" },
+      };
+      const propose = async (): Promise<string> => {
+        await store.addTurn(
+          MAIN_CHAT,
+          {
+            entries: [
+              { ...said("product", 7), card: { kind: "newProject", proposal } },
+            ],
+            call: null,
+          },
+          AT,
+        );
+        return (await store.readChat(MAIN_CHAT))!.events.at(-1)!.id;
+      };
+
+      it("goes from one tap to a thread, with each role writing only its own part", async () => {
+        const id = await propose();
+        expect(await store.addProjectTap(randomUUID(), AT)).toBe("unknown");
+        expect(await store.addProjectTap(id, AT)).toBe("added");
+        expect(await store.addProjectTap(id, AT)).toBe("repeated");
+        const runner = new pg.Pool({
+          connectionString: owner.options.connectionString,
+          max: 2,
+          options: "-c role=factory_runner",
+        });
+        try {
+          const taps = createProjectTaps(runner);
+          const [waiting] = await taps.unfinished();
+          expect(waiting).toEqual({
+            tap: { messageId: id, tries: 1, events: [] },
+            proposal,
+          });
+          const { tap } = waiting!;
+          // Two flows at once: one of them gets it, and again only after the time is over.
+          const begun = [taps.begin(tap, AT, 60_000), taps.begin(tap, AT, 60_000)];
+          expect((await Promise.all(begun)).sort()).toEqual([false, true]);
+          const later = new Date(AT.getTime() + 60_000);
+          expect(await taps.begin(tap, later, 60_000)).toBe(true);
+
+          await expect(store.openFirstThread(id, AT)).rejects.toThrow("not recorded");
+          await owner.query(
+            `insert into factory.projects (id, slug, name, repo, deploy_target, created_at)
+             values ($1, 'garden-notes', 'Garden Notes', 'example/garden', 'cloudflare', $2)`,
+            [randomUUID(), AT],
+          );
+          await taps.add(tap, { kind: "recorded" }, AT);
+          expect(await store.readFollowedTaps()).toMatchObject([
+            { tap: { messageId: id }, hasThread: false },
+          ]);
+          await store.openFirstThread(id, AT);
+          await store.openFirstThread(id, AT);
+          expect(await store.readFollowedTaps()).toMatchObject([{ hasThread: true }]);
+          expect(await store.readChat(id)).toMatchObject({
+            title: "Share notes",
+            events: [{ kind: "didi", text: "An app for my garden club" }],
+          });
+          const main = (await store.readChat(MAIN_CHAT))!;
+          expect(main.events.at(-1)).toMatchObject({
+            card: { kind: "work", workId: id },
+            seen: 7,
+          });
+
+          await taps.add(tap, { kind: "stopped", reason: "too_slow" }, AT);
+          expect(await taps.begin(tap, new Date(AT.getTime() + 900_000), 1)).toBe(
+            false,
+          );
+          expect(await store.addProjectTap(id, AT)).toBe("added");
+          expect(await taps.unfinished()).toMatchObject([{ tap: { tries: 2 } }]);
+          await taps.add({ ...tap, tries: 2 }, { kind: "site" }, AT);
+          expect(await taps.unfinished()).toEqual([]);
+          expect(await store.readFollowedTaps()).toEqual([]);
+
+          await expect(
+            runner.query("insert into factory.project_taps values ($1, 9, now())", [
+              id,
+            ]),
+          ).rejects.toThrow(/permission denied/);
+          await expect(
+            app.query(
+              "insert into factory.project_tap_events (message_id, try, kind, at) values ($1, 1, 'site', now())",
+              [id],
+            ),
+          ).rejects.toThrow(/permission denied/);
+        } finally {
+          await runner.end();
+        }
+      });
+    });
+
     describe("what a thread reads of its project (migration 0053, D-602)", () => {
       const other = randomUUID();
       const idea = randomUUID();
@@ -421,6 +519,8 @@ describe.skipIf(!adminUrl)(
       ["remove a message", "delete from factory.chat_messages"],
       ["take back a tap on Build it", "delete from factory.chat_builds"],
       ["take back an early start", "delete from factory.chat_early_starts"],
+      ["take back a new project", "delete from factory.project_taps"],
+      ["change how far one is", "delete from factory.project_tap_events"],
       ["forget a cost", "delete from factory.chat_calls"],
     ])("may not %s", async (_what, sql) => {
       await expect(app.query(sql)).rejects.toThrow(/permission denied/);

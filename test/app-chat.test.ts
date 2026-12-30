@@ -25,6 +25,7 @@ import {
 } from "../src/core/app-workspace.ts";
 import { asked, didi, said } from "../src/core/chat-testing.ts";
 import { chatPlanHash, MAIN_CHAT } from "../src/core/chat.ts";
+import type { ProjectEvent } from "../src/core/project-proposals.ts";
 import type { Json } from "../src/core/store.ts";
 import { createLogger } from "../src/service-kit/logger.ts";
 import { startService, type RunningService } from "../src/service-kit/server.ts";
@@ -77,6 +78,10 @@ let isWindmillDown: boolean;
 let answers: AppAnswer[];
 let answerKept: AnswerKept;
 let closures: ClosureChange[];
+/** The new projects the runner has recorded. */
+let made: AppRecords["projects"];
+/** Lets the time between two looks at a new project pass. */
+let letTimePass: () => void;
 let service: RunningService;
 let requests: Request[];
 let logs: string[];
@@ -119,6 +124,7 @@ async function start(): Promise<void> {
         deployTarget: "cloudflare",
         objectStorage: false,
       },
+      ...made,
     ],
     nodes: [],
     edges: [],
@@ -160,6 +166,7 @@ async function start(): Promise<void> {
       if (isWindmillDown) throw new Error("no answer");
     },
     now,
+    wait: () => new Promise((resolve) => (letTimePass = resolve)),
     logger,
   });
   service = await startService({
@@ -209,6 +216,8 @@ beforeEach(async () => {
   answers = [];
   answerKept = { kept: "added" };
   closures = [];
+  made = [];
+  letTimePass = () => {};
   answer = () => ({ text: "Hello." });
   store = createMemoryChatStore(ROUTING, now);
   await start();
@@ -824,5 +833,143 @@ describe("closing and archiving (ADR 0134)", () => {
     const headers = { authorization: "Bearer bad" };
     expect((await mark(CLOSED, { headers })).status).toBe(401);
     expect(closures).toEqual([]);
+  });
+});
+
+describe("Create project (ADR 0139)", () => {
+  const NEW = {
+    name: "Garden Notes",
+    slug: "garden-notes",
+    purpose: "Shared notes for a garden club.",
+    personalData: true,
+    files: true,
+    ideaTitle: "Share notes and photos",
+    didisMessages: 1,
+  };
+  const WORDS = "I want an app where my garden club shares notes";
+  const tap = (messageId: unknown) => post("/projects/create", { messageId });
+  /** Every card of a new project in the main chat, with its message's id. */
+  const cards = async () =>
+    (await shown(MAIN_CHAT)).flatMap((message) =>
+      message.kind === "persona" && message.card?.kind === "newProject"
+        ? [{ id: message.id, ...message.card }]
+        : [],
+    );
+  /** What the runner writes down, which is tested in test/flows/project-taps.test.ts. */
+  const happens = (kind: ProjectEvent["kind"], reason: string | null = null) => {
+    const known = store.chats.get(MAIN_CHAT)!.projectTaps.at(-1)!;
+    known.events.push({ try: known.tries, kind, reason, at: NOW });
+  };
+  const propose = async (over: object = {}, words = WORDS) => {
+    answer = (request) =>
+      turnOf(request).includes("<status>")
+        ? { text: "Is the name right?", newProject: { ...NEW, ...over } }
+        : { text: "Who should see a note?" };
+    await send(MAIN_CHAT, words);
+    await vi.waitFor(async () => expect((await cards()).at(-1)?.state).toBe("open"));
+    return (await cards()).at(-1)!.id;
+  };
+
+  it("shows the card, keeps one tap on it, and tells the runner", async () => {
+    const id = await propose();
+    expect(await cards()).toEqual([
+      {
+        id,
+        kind: "newProject",
+        name: "Garden Notes",
+        purpose: "Shared notes for a garden club.",
+        address: "garden-notes.didi.build",
+        holdsPersonalData: true,
+        storesFiles: true,
+        state: "open",
+        steps: [],
+        problem: null,
+      },
+    ]);
+    expect((await tap(id)).status).toBe(204);
+    expect((await tap(id)).status).toBe(204);
+    expect(store.chats.get(MAIN_CHAT)!.projectTaps).toMatchObject([
+      { messageId: id, tries: 1 },
+    ]);
+    expect(buildStarts).toBe(2);
+    expect(await cards()).toMatchObject([
+      { state: "making", steps: [{ done: false }, {}, {}, {}] },
+    ]);
+  });
+
+  it("opens the first thread with Didi's words once the project is recorded", async () => {
+    const id = await propose();
+    await tap(id);
+    expect((await workspace()).works).toEqual([]);
+    made.push({
+      id: "id-of-garden-notes",
+      slug: "garden-notes",
+      name: "Garden Notes",
+      deployTarget: "cloudflare",
+      objectStorage: true,
+    });
+    happens("recorded");
+    letTimePass();
+    await vi.waitFor(async () =>
+      expect(inShort(await shown(id))).toEqual([
+        `didi: ${WORDS}`,
+        "product: Who should see a note?",
+      ]),
+    );
+    expect((await shown(MAIN_CHAT)).at(-1)).toMatchObject({
+      text: "I opened a thread for the first plan.",
+      card: { kind: "work", workId: id },
+    });
+    expect((await workspace()).works).toMatchObject([
+      { projectId: "id-of-garden-notes", title: "Share notes and photos" },
+    ]);
+    letTimePass();
+    await vi.waitFor(() => expect(store.chats.size).toBe(2));
+  });
+
+  it("takes no tap on a card that Didi had corrected", async () => {
+    const old = await propose();
+    await propose({ slug: "plant-notes" }, "Call it Plant Notes");
+    expect((await tap(old)).status).toBe(409);
+    expect(await cards()).toMatchObject([{ state: "replaced" }, { state: "open" }]);
+    expect(buildStarts).toBe(0);
+  });
+
+  it("tries again only after a stop, and not with a name that is taken", async () => {
+    const id = await propose();
+    await tap(id);
+    happens("stopped", "create_refused");
+    expect((await cards())[0]).toMatchObject({
+      state: "stopped",
+      problem: { canTryAgain: true },
+    });
+    expect((await tap(id)).status).toBe(204);
+    expect(store.chats.get(MAIN_CHAT)!.projectTaps[0]!.tries).toBe(2);
+    expect((await cards())[0]).toMatchObject({ state: "making", problem: null });
+    happens("stopped", "name_in_use");
+    expect((await tap(id)).status).toBe(409);
+    expect((await cards())[0]?.problem).toEqual({
+      text: "This name is already taken. Tell Product another one.",
+      canTryAgain: false,
+    });
+    await send(MAIN_CHAT, "Which name was it?");
+    await vi.waitFor(() =>
+      expect(turnOf(requests.at(-1)!)).toContain(
+        "- Garden Notes, garden-notes.didi.build: stopped: This name is already taken.",
+      ),
+    );
+  });
+
+  it.each([
+    ["a message that is no such card", randomUUID(), 404],
+    ["no message", undefined, 400],
+  ])("answers for %s", async (_what, id, expected) => {
+    expect((await tap(id)).status).toBe(expected);
+    expect(buildStarts).toBe(0);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    expect((await post("/projects/create", {}, { headers })).status).toBe(401);
   });
 });

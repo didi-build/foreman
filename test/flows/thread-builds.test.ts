@@ -55,6 +55,7 @@ async function tapped(over: Partial<ChatRecord> = {}) {
     planVersion: 1,
     costUsd: 0,
     build: { planVersion: 1, hash: chatPlanHash(PLAN), startedAnyway: false },
+    projectTaps: [],
     ...over,
   });
   return { f, id, closures };
@@ -72,6 +73,7 @@ describe("a tap on Build it", () => {
       answers: [],
       heldBy: null,
       builds: [{ threadId: id, outcome: "accepted" }],
+      projects: [],
     });
 
     expect(await ideas(f)).toMatchObject([
@@ -140,6 +142,7 @@ describe("a tap on Build it", () => {
         answers: [],
         heldBy: key,
         builds: [],
+        projects: [],
       });
       expect(await ideas(f)).toEqual([]);
       await f.setting(key, false);

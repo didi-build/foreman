@@ -9,12 +9,17 @@
 import { createHash } from "node:crypto";
 
 import type { PersonaId } from "./personas.ts";
+import type { ProjectProposal } from "./project-proposals.ts";
 import { canonicalJson } from "./routing.ts";
 
 /** The main chat's id. A thread's id is also the id of its piece of work. */
 export const MAIN_CHAT = "main";
 
-export type ChatCard = { kind: "work"; workId: string } | { kind: "cost" };
+export type ChatCard =
+  | { kind: "work"; workId: string }
+  | { kind: "cost" }
+  /** A project for Didi to create (ADR 0139). Only in the main chat. */
+  | { kind: "newProject"; proposal: ProjectProposal };
 
 export interface ChatChoices {
   options: string[];
