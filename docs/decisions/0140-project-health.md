@@ -2,7 +2,7 @@
 
 - **Status:** the look and the place are Didi's, 2026-12-30 (D-662). How it is read (D-662, D-663) is the implementing agent's; merging its pull request accepts it.
 - **Date:** 2026-12-30
-- **Related:** D-127, D-299, D-348, D-365, D-381, D-649, [ADR 0113](./0113-github-webhook-ingest.md), [ADR 0126](./0126-app-server.md), [ADR 0132](./0132-insights-graphs.md)
+- **Related:** D-127, D-299, D-348, D-365, D-381, D-649, [ADR 0113](./0113-github-evidence-ingestion.md), [ADR 0126](./0126-app-server.md), [ADR 0132](./0132-insights-graphs.md)
 
 ## Summary for Didi
 
