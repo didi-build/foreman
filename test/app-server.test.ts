@@ -136,6 +136,7 @@ beforeAll(async () => {
         tryAgain: noChat,
         build: noChat,
         startAnyway: noChat,
+        createProject: noChat,
         startWaiting: noChat,
         changed: noChat,
       },
@@ -522,6 +523,7 @@ describe("the workspace", () => {
           planVersion: 0,
           costUsd: 0.01,
           build: null,
+          projectTaps: [],
         },
         {
           id: "thread-1",
@@ -552,6 +554,7 @@ describe("the workspace", () => {
           planVersion: 2,
           costUsd: 0.12,
           build: null,
+          projectTaps: [],
         },
       ],
       projects: [

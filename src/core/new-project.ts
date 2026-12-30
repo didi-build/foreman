@@ -709,7 +709,11 @@ export function createNewProjectForm(deps: NewProjectDeps) {
   }
 
   return {
-    async create(input: NewProjectInput): Promise<NewProjectResult> {
+    /** `report` hears of each step once it is done, so a caller can show how far the form is. */
+    async create(
+      input: NewProjectInput,
+      report: (step: NewProjectStep) => Promise<void> = async () => {},
+    ): Promise<NewProjectResult> {
       const early = (reason: NewProjectRefusal): NewProjectResult => ({
         outcome: "refused",
         reason,
@@ -755,9 +759,13 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       // What the result shows, built as the steps go.
       const steps: StepLine[] = [];
       const links: NewProjectLinks = {};
-      const line = (step: NewProjectStep, outcome: StepOutcome): void => {
+      const line = async (
+        step: NewProjectStep,
+        outcome: StepOutcome,
+      ): Promise<void> => {
         const text = STEP_TEXTS[step][outcome];
         steps.push({ step, outcome, text: text ? text(slug) : NOT_REACHED_TEXT });
+        if (!dryRun) await report(step);
       };
       const stop = (
         step: NewProjectStep,
@@ -780,10 +788,12 @@ export function createNewProjectForm(deps: NewProjectDeps) {
           ],
         };
       };
-      const setUpLines = (setUp: ProjectSetUp): NewProjectResult | null => {
+      const setUpLines = async (
+        setUp: ProjectSetUp,
+      ): Promise<NewProjectResult | null> => {
         const database = setUp.database;
-        if (database !== undefined) line("database", database);
-        if (setUp.bucket !== undefined) line("bucket", setUp.bucket);
+        if (database !== undefined) await line("database", database);
+        if (setUp.bucket !== undefined) await line("bucket", setUp.bucket);
         if (setUp.outcome === "refused") {
           return stop(
             setUp.step === "placeholder" || setUp.step === "bucket"
@@ -795,7 +805,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
             },
           );
         }
-        line(
+        await line(
           "placeholder",
           setUp.placeholder === "kept"
             ? "skipped"
@@ -831,18 +841,18 @@ export function createNewProjectForm(deps: NewProjectDeps) {
           dryRun: true,
           ...storageAsked,
         });
-        const stopped = setUpLines(setUp);
+        const stopped = await setUpLines(setUp);
         if (stopped) return stopped;
-        line("settings_file", found.file ? "found" : "would_create");
+        await line("settings_file", found.file ? "found" : "would_create");
         if (found.file) links.settingsCommit = commitLink(found.file.commit);
-        line("workflows", "would_start");
-        line("repository", found.repository ? "found" : "would_create");
+        await line("workflows", "would_start");
+        await line("repository", found.repository ? "found" : "would_create");
         if (found.repository) links.repository = repositoryLink;
-        line("record", found.record ? "found" : "would_create");
+        await line("record", found.record ? "found" : "would_create");
         if (found.record) {
           const state = await bootstrapState();
           if (state === null) return stop("bootstrap", "setup_unreadable");
-          line(
+          await line(
             "bootstrap",
             state === "succeeded"
               ? "found"
@@ -851,7 +861,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
                 : "would_start",
           );
         } else {
-          line("bootstrap", "would_start");
+          await line("bootstrap", "would_start");
         }
         return {
           outcome: "dry_run",
@@ -872,7 +882,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         purpose,
         ...storageAsked,
       });
-      const stopped = setUpLines(setUp);
+      const stopped = await setUpLines(setUp);
       if (stopped) return stopped;
 
       // 3. The settings file, created only.
@@ -880,7 +890,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
       let commit: string;
       if (found.file) {
         commit = found.file.commit;
-        line("settings_file", "found");
+        await line("settings_file", "found");
       } else {
         const write = await deps.projectSettings
           .createFile({
@@ -898,7 +908,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         }
         if (write.kind === "created" && COMMIT.test(write.commit)) {
           commit = write.commit;
-          line("settings_file", "created");
+          await line("settings_file", "created");
         } else {
           // Not created: kept only when the file now there holds these values.
           const now = await deps.projectSettings.readFile(slug).catch(() => null);
@@ -909,7 +919,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
           )
             return stop("settings_file", "settings_file_changed");
           commit = now.commit;
-          line("settings_file", "found");
+          await line("settings_file", "found");
         }
       }
       links.settingsCommit = commitLink(commit);
@@ -934,23 +944,23 @@ export function createNewProjectForm(deps: NewProjectDeps) {
                 : { githubStatus: refusedStart.status }),
             });
       }
-      line("workflows", "started");
+      await line("workflows", "started");
 
       // 5. The repository.
       if (await held()) return stop("repository", "switch_turned_on");
       if (found.repository) {
-        line("repository", "found");
+        await line("repository", "found");
       } else {
         const made = await repository(slug, purpose);
         if (typeof made === "object") return stop("repository", made.refusal);
-        line("repository", made);
+        await line("repository", made);
       }
       links.repository = repositoryLink;
 
       // 6. The store's row.
       const recorded = await record(slug, displayName, objectStorage);
       if (typeof recorded === "object") return stop("record", recorded.refusal);
-      line("record", recorded);
+      await line("record", recorded);
 
       // 7. Bootstrap, unless an earlier run's restart succeeded or still runs.
       if (await held()) return stop("bootstrap", "switch_turned_on");
@@ -958,7 +968,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
         recorded === "found" ? await bootstrapState() : "not_started";
       if (state === null) return stop("bootstrap", "setup_unreadable");
       if (state === "succeeded" || state === "running") {
-        line("bootstrap", state === "succeeded" ? "found" : "skipped");
+        await line("bootstrap", state === "succeeded" ? "found" : "skipped");
       } else {
         const setup = await startSetup(deps, slug, {
           displayName,
@@ -971,7 +981,7 @@ export function createNewProjectForm(deps: NewProjectDeps) {
               : { githubStatus: setup.githubStatus }),
           });
         }
-        line("bootstrap", "started");
+        await line("bootstrap", "started");
       }
       links.bootstrap = bootstrapLink;
       links.staging = projectStagingUrl(slug);

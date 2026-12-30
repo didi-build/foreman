@@ -122,6 +122,8 @@ import { createPublicNames } from "../../src/adapters/dns/public-names.ts";
 import { createGitHubScreenshotBundles } from "../../src/adapters/screenshots/github-artifacts.ts";
 import { createAppAnswers } from "../../src/adapters/store-postgres/app-store.ts";
 import { createThreadBuilds } from "../../src/adapters/store-postgres/chat-store.ts";
+import { createProjectTaps } from "../../src/adapters/store-postgres/project-taps.ts";
+import type { ProjectTaps } from "../../src/core/project-taps.ts";
 import type { AppAnswers } from "../../src/core/app-answers.ts";
 import {
   createProjectSummaries,
@@ -280,6 +282,8 @@ export interface FlowDeps extends ReconcileDeps {
   threadBuilds: ThreadBuilds;
   /** Didi's answers to open requests from the app (ADR 0131). */
   appAnswers: AppAnswers;
+  /** Didi's taps on "Create project" (ADR 0139). */
+  projectTaps: ProjectTaps;
   projectSummaries: ProjectSummaries;
   /**
    * CI's screenshot bundles for option capture, the screen lock and the Council's visual call
@@ -884,6 +888,7 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
     store,
     threadBuilds: createThreadBuilds(pool),
     appAnswers: createAppAnswers(pool),
+    projectTaps: createProjectTaps(pool),
     projectSummaries: createProjectSummaries(pool),
     contracts,
     guards: GUARDS,

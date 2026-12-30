@@ -14,6 +14,11 @@ import {
   type ChatPlan,
 } from "../../core/chat.ts";
 import type { PersonaId } from "../../core/personas.ts";
+import {
+  firstThreadEntry,
+  tryOf,
+  type ProjectProposal,
+} from "../../core/project-proposals.ts";
 import { SUBMITTABLE_STATES } from "../../core/plans.ts";
 import {
   PROJECT_RECORD_LIMITS,
@@ -28,6 +33,7 @@ import type { RunTokens } from "../../core/runs.ts";
 import { storableJson, storableText } from "../../core/storable-text.ts";
 import type { Json } from "../../core/store.ts";
 import type { ThreadBuilds } from "../../core/thread-builds.ts";
+import { readFollowedTaps, readProjectTaps, type FollowedTap } from "./project-taps.ts";
 
 /** The threads the app shows, newest first. */
 export const MAX_THREADS = 40;
@@ -78,6 +84,15 @@ export interface ChatStore {
   ): Promise<BuildTap>;
   /** Keeps Didi's "Start it anyway". `unknown` when Didi has not tapped "Build it" there. */
   addEarlyStart(chatId: string, at: Date): Promise<"added" | "repeated" | "unknown">;
+  /**
+   * Keeps Didi's tap on "Create project" (ADR 0139). `stale`: a newer card took the place of the
+   * one Didi tapped, or its name is taken.
+   */
+  addProjectTap(messageId: string, at: Date): Promise<BuildTap>;
+  /** The new projects that still have to be seen through. */
+  readFollowedTaps(): Promise<FollowedTap[]>;
+  /** Opens the first plan's thread of a recorded project, once. It has the message's id. */
+  openFirstThread(messageId: string, at: Date): Promise<void>;
   readRoutingSettings(): Promise<RoutingSettingValues>;
   /** What a thread reads of its project (D-602). */
   readProjectRecords(projectId: string): Promise<ProjectRecords>;
@@ -137,6 +152,7 @@ export async function readChats(
      where b.chat_id = any($1)`,
     [ids],
   );
+  const projectTaps = ids.includes(MAIN_CHAT) ? await readProjectTaps(client) : [];
   const buildOf = new Map(builds.map(({ chatId, ...build }) => [chatId, build]));
   const eventsOf = new Map<string, ChatEvent[]>(ids.map((id) => [id, []]));
   for (const { chatId, body, ...event } of events)
@@ -150,8 +166,24 @@ export async function readChats(
       planVersion: plan?.version ?? 0,
       costUsd: costs.find(({ chatId }) => chatId === chat.id)?.usd ?? 0,
       build: buildOf.get(chat.id) ?? null,
+      projectTaps: chat.id === MAIN_CHAT ? projectTaps : [],
     };
   });
+}
+
+/** Adds a thread, which starts with Didi's own words. */
+async function addThread(
+  client: Query,
+  thread: NonNullable<ChatTurn["thread"]>,
+  at: Date,
+): Promise<void> {
+  await client.query(
+    `insert into factory.chats (id, project_id, title, created_at)
+     values ($1, $2, $3, $4)`,
+    [thread.id, thread.projectId, storableText(thread.title), at],
+  );
+  const opening: ChatEntry = { kind: "didi", text: thread.opening };
+  await addEvent(client, thread.id, randomUUID(), opening, at);
 }
 
 /** Adds one event. Gives false when an event with that id is already there. */
@@ -231,15 +263,7 @@ export function createChatStore(pool: pg.Pool): ChatStore {
               at,
             ],
           );
-        if (thread !== undefined) {
-          await client.query(
-            `insert into factory.chats (id, project_id, title, created_at)
-             values ($1, $2, $3, $4)`,
-            [thread.id, thread.projectId, storableText(thread.title), at],
-          );
-          const opening: ChatEntry = { kind: "didi", text: thread.opening };
-          await addEvent(client, thread.id, randomUUID(), opening, at);
-        }
+        if (thread !== undefined) await addThread(client, thread, at);
         if (call !== null)
           await client.query(
             `insert into factory.chat_calls
@@ -293,6 +317,54 @@ export function createChatStore(pool: pg.Pool): ChatStore {
           [chatId, at],
         );
         return rowCount === 1 ? "added" : "repeated";
+      }),
+
+    addProjectTap: (messageId, at) =>
+      inTransaction(MAIN_CHAT, async (client) => {
+        const main = (await readChats(client, MAIN_CHAT))[0]!;
+        const next = tryOf(main.events, main.projectTaps, messageId);
+        if (typeof next === "string") return next;
+        await client.query(
+          "insert into factory.project_taps (message_id, try, at) values ($1, $2, $3)",
+          [messageId, next, at],
+        );
+        return "added";
+      }),
+
+    readFollowedTaps: () => readFollowedTaps(pool),
+
+    openFirstThread: (messageId, at) =>
+      inTransaction(MAIN_CHAT, async (client) => {
+        const known = await client.query("select from factory.chats where id = $1", [
+          messageId,
+        ]);
+        if (known.rowCount !== 0) return;
+        const { rows } = await client.query<{
+          idea: ProjectProposal["idea"];
+          projectId: string;
+          seen: number;
+        }>(
+          `select m.body->'card'->'proposal'->'idea' as idea, p.id as "projectId",
+                  -- What the newest turn had read, so a message Didi just sent is still answered.
+                  (select (t.body->>'seen')::float8 from factory.chat_messages t
+                   where t.chat_id = m.chat_id and t.kind in ('persona', 'asked')
+                   order by t.seq desc limit 1) as seen
+           from factory.chat_messages m
+           join factory.projects p on p.slug = m.body->'card'->'proposal'->>'slug'
+           where m.id = $1`,
+          [messageId],
+        );
+        const [found] = rows;
+        if (found === undefined) throw new Error("the new project is not recorded");
+        const { idea, projectId, seen } = found;
+        await addEvent(
+          client,
+          MAIN_CHAT,
+          randomUUID(),
+          firstThreadEntry(messageId, seen),
+          at,
+        );
+        await addThread(client, { id: messageId, projectId, ...idea }, at);
       }),
 
     async readRoutingSettings() {

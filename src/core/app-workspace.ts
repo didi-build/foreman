@@ -551,7 +551,10 @@ export function appWorkspace(records: AppRecords, now: Date): AppWorkspaceResult
       })),
       works,
       conversations: Object.fromEntries(
-        records.chats.map(({ id, events }) => [id, appConversation(events)]),
+        records.chats.map(({ id, events, projectTaps }) => [
+          id,
+          appConversation(events, projectTaps),
+        ]),
       ),
       settings: {
         paused: settings.kill_switch === true,
