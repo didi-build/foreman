@@ -140,6 +140,7 @@ async function start(): Promise<void> {
     },
     chats: structuredClone([...store.chats.values()]),
     closures: [],
+    health: [],
   });
   chat = createChat({
     store,

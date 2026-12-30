@@ -1,0 +1,50 @@
+# 0140. Project health on the Work page
+
+- **Status:** the look and the place are Didi's, 2026-12-30 (D-662). How it is read (D-662, D-663) is the implementing agent's; merging its pull request accepts it.
+- **Date:** 2026-12-30
+- **Related:** D-127, D-299, D-348, D-365, D-381, D-649, [ADR 0113](./0113-github-webhook-ingest.md), [ADR 0126](./0126-app-server.md), [ADR 0132](./0132-insights-graphs.md)
+
+## Summary for Didi
+
+- On top of Work you see what is broken in your projects as one large tile. Everything else is a small, quiet tile.
+- It covers version updates and other open pull requests, whether main passes its checks, known security holes, and the code scan.
+- Foreman looks at GitHub every two hours. It costs nothing more.
+- **What it needs from you:** accept two more read permissions for `foreman-runner` on GitHub. Until then Security and Code scan say "Off".
+
+## Context
+
+Didi, 2026-12-29: "it would be also good to see [...] project health, and, like, in a specific project, we see the health of that. So, like, repo health, code scans, open PRs, just, like, at a glance, the things that need attending to."
+
+Version updates wait on GitHub, some with failed checks, and nothing in the app says so. Three rounds of drawings showed that a list of every check is too much to take in. Didi picked one large tile for what is broken and small ones for the rest, and put them on top of Work.
+
+## Decision
+
+1. **The reconcile flow reads GitHub and stores one row per project (D-662).** `src/core/project-health.ts` runs at the end of every pass, in dry run and under the kill switch too, because it only reads. All projects are read at the same time, so the pass gets a second or two longer.
+   - Rejected: the app's service asking GitHub. It holds no GitHub key and should not get one.
+   - Rejected: only the daily check. An update that Didi merged would stay on the page until the next morning.
+   - Rejected: updating it from GitHub's events. It would start more flows, and two hours is soon enough.
+2. **The service sends facts, and the app finds the words.** Per project: whether main passes, the open pull requests, the number of security holes and of code findings, and when it was read. A fact that is not known is null, never zero.
+3. **Only what Didi can act on counts.**
+   - Drafts are left out. So are the factory Apps' own pull requests: the plan they belong to shows them.
+   - Pull requests from forks are left out. Anyone can open one, and its title would show in Didi's app.
+   - A security hole counts when it is high or critical and in what the project ships, not in a build tool. On 2026-12-29 every known hole in our repositories was in a build tool.
+   - A code finding counts when it is high or critical, or an error where the rule has no such level.
+4. **The runner App may read two more things (D-663):** "Dependabot alerts" and "Code scanning alerts". Each read has its own token for one repository and that one permission. GitHub refuses the token until Didi accepts the permission, which reads as off, as does a repository where GitHub does not look.
+5. **A project that cannot be read keeps its last row,** and the pass names it under `problems`. The others go on.
+
+## Constraints
+
+- No new write permission, no new key and no new cost. The repositories are public, so GitHub's scans are free (D-348).
+- Nothing starts, merges or fixes anything by itself.
+- CodeQL does not read Dart, so it does not cover most of the Android app.
+
+## How success is judged
+
+- Didi sees in one look whether something is broken, and where.
+- A failed update shows within two hours, and is gone within two hours of its merge.
+- One repository that cannot be read hides no other.
+
+## Consequences
+
+- The reconcile pass makes about 25 more requests per project, far below GitHub's limit.
+- An App with the two permissions can read about holes that are not public. The app shows only how many there are.

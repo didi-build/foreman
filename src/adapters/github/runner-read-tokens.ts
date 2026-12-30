@@ -7,11 +7,14 @@
 //   {"repositories":["<name>"],"permissions":{"actions":"read"}}
 //   {"repositories":["<name>"],"permissions":{"pull_requests":"read"}}
 //   {"repositories":["<name>"],"permissions":{"checks":"read"}}
+//   {"repositories":["<name>"],"permissions":{"vulnerability_alerts":"read"}}
+//   {"repositories":["<name>"],"permissions":{"security_events":"read"}}
 //
-// The last two are the runner's own GitHub client's reads of pull requests and check runs
-// (./runner-github.ts, D-381), both in D-365's runner App permissions. A repository that is not
+// Pull requests and check runs are the runner's own GitHub client's reads (./runner-github.ts,
+// D-381), both in D-365's runner App permissions. The last two are for the projects' health
+// (./repository-health.ts, D-663). A repository that is not
 // exactly `didi-build/<name>` with a name GitHub allows (`organizationRepositoryName`, narrower
-// than `REPOSITORY`), and a permission that is not one of the four, are refused before anything is
+// than `REPOSITORY`), and a permission that is not one of these, are refused before anything is
 // signed or sent. No level but read is ever asked for here: the merge's `contents: write` has its
 // own port (./merge-tokens.ts). A refused mint, and a
 // token GitHub grants wider than asked, are refused by the shared mint and never tried again.
@@ -29,12 +32,14 @@ import type {
   RunnerReadPermission,
 } from "./runner-app-tokens.ts";
 
-/** The read permissions of D-267 and D-365 (D-381), each minted on its own. */
+/** The read permissions of D-267, D-365 (D-381) and D-663, each minted on its own. */
 export const RUNNER_READ_PERMISSIONS: readonly RunnerReadPermission[] = [
   "contents",
   "actions",
   "pull_requests",
   "checks",
+  "vulnerability_alerts",
+  "security_events",
 ];
 
 /** A request the runner App's read tokens refuse, or a refused mint. Never names a token. */
@@ -62,7 +67,7 @@ export function createRunnerAppTokens(options: NarrowTokenOptions): RunnerAppTok
       }
       if (!RUNNER_READ_PERMISSIONS.includes(permission)) {
         throw fail(
-          "The runner App's read token is only for contents, actions, pull_requests or checks",
+          `The runner App's read token is only for ${RUNNER_READ_PERMISSIONS.join(", ")}`,
         );
       }
       return mintNarrowToken(

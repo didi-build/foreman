@@ -24,6 +24,7 @@ import {
   type ModelEvalResult,
   type Node,
   type Project,
+  type ProjectHealth,
   type ProjectSecretName,
   type Run,
   type RunToken,
@@ -70,6 +71,7 @@ interface State {
   hostingBills: Map<string, HostingBill>;
   /** By server and day. */
   serverUseDays: Map<string, ServerUseDay>;
+  projectHealth: Map<string, ProjectHealth>;
   modelEvalJobs: Map<string, ModelEvalJob>;
   modelEvalResults: Map<string, ModelEvalResult>;
   projectSecretNames: Map<string, ProjectSecretName>;
@@ -102,6 +104,7 @@ const emptyState = (closures: readonly Closure[]): State => ({
   modelBillDays: new Map(),
   hostingBills: new Map(),
   serverUseDays: new Map(),
+  projectHealth: new Map(),
   modelEvalJobs: new Map(),
   modelEvalResults: new Map(),
   projectSecretNames: new Map(),
@@ -592,6 +595,10 @@ function ops(state: State): StoreOps {
         .map((use) => copy(use));
     },
 
+    async saveProjectHealth(health) {
+      state.projectHealth.set(health.projectId, copy(health));
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       if ([...state.modelEvalJobs.values()].some((j) => j.end === null)) {
@@ -705,6 +712,7 @@ function cloneState(state: State): State {
     modelBillDays: new Map(state.modelBillDays),
     hostingBills: new Map(state.hostingBills),
     serverUseDays: new Map(state.serverUseDays),
+    projectHealth: new Map(state.projectHealth),
     modelEvalJobs: new Map(state.modelEvalJobs),
     modelEvalResults: new Map(state.modelEvalResults),
     projectSecretNames: new Map(state.projectSecretNames),

@@ -838,6 +838,26 @@ function ops(db: Queryable): StoreOps {
       ).map((r) => r as unknown as ServerUseDay);
     },
 
+    async saveProjectHealth(health) {
+      await exec(
+        `insert into factory.project_health
+           (project_id, main_passes, pull_requests, security_holes, code_findings, read_at)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (project_id)
+           do update set main_passes = excluded.main_passes,
+             pull_requests = excluded.pull_requests, security_holes = excluded.security_holes,
+             code_findings = excluded.code_findings, read_at = excluded.read_at`,
+        [
+          health.projectId,
+          health.mainPasses,
+          JSON.stringify(health.pullRequests),
+          health.securityHoles,
+          health.codeFindings,
+          health.readAt,
+        ],
+      );
+    },
+
     async insertModelEvalJob(job) {
       if (job.end !== null) throw new Error("a model eval job starts with no end");
       await exec(

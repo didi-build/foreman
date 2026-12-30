@@ -4,6 +4,7 @@
 // sets, the discussion record a Council run's image gives for the discussion its task carried
 // (ADR 0119 slice 6e), and recording stand-ins for QA's posts and the screen lock's images (D-513,
 // D-557). Fake data only; nothing reaches Windmill, a cluster, a model or GitHub.
+import { healthyRepositories } from "../../src/adapters/github/repository-health-fake.ts";
 import { randomBytes } from "node:crypto";
 import { FakeQaReports } from "../../src/adapters/github/qa-reports-fake.ts";
 import { FakeScreenLockImages } from "../../src/adapters/github/screen-lock-images-fake.ts";
@@ -380,6 +381,7 @@ export function flowDepsFor(
     modelEval,
     modelBill,
     hosting,
+    repositoryHealth: healthyRepositories(),
     projectSummaries: {
       async save(projectId, summary) {
         summaries.set(projectId, summary);

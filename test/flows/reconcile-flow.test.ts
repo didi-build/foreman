@@ -3,6 +3,7 @@
 // adds: the execution count from the composition layer and one result per run, the live
 // staging pass's deploy waits on the attention count (D-225), and the staging deploy backstop
 // before it (O-116).
+import { healthyRepositories } from "../../src/adapters/github/repository-health-fake.ts";
 import { describe, expect, it } from "vitest";
 
 import { run } from "../../flows/reconcile.ts";
@@ -45,6 +46,31 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
 
     f.setExecutions(800);
     expect((await run(f.deps)).executions).toMatchObject({ count: 800, alert: true });
+  });
+
+  it("reads the projects' health in dry run too, and goes on when it cannot (D-662)", async () => {
+    const { f } = await withRelease();
+    const saved: string[] = [];
+    const store = {
+      ...f.store,
+      saveProjectHealth: async ({ projectId }: { projectId: string }) => {
+        saved.push(projectId);
+      },
+    };
+    expect((await run({ ...f.deps, store })).problems).toEqual([]);
+    expect(saved).toEqual((await f.store.listProjects()).map(({ id }) => id));
+
+    const openPulls = () => Promise.reject(new Error("GitHub answered 503"));
+    const report = await run({
+      ...f.deps,
+      repositoryHealth: healthyRepositories({ openPulls }),
+    });
+    expect(report.stopped).toBeNull();
+    expect(report.problems).toEqual([
+      expect.stringMatching(
+        /^the health of .* could not be read: GitHub answered 503$/,
+      ),
+    ]);
   });
 
   it("writes only dry-run rows, and the node never moves", async () => {
@@ -124,6 +150,7 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
       modelEval: unusedModelEval(),
       modelBill: { read: () => Promise.reject(new Error("this flow reads no bill")) },
       hosting: { bills: notUsed, servers: notUsed, samples: notUsed },
+      repositoryHealth: healthyRepositories(),
       tasks: { taskFor: notUsed },
       appAnswers: { waiting: async () => [] },
       threadBuilds: { waiting: async () => [] },
@@ -182,6 +209,7 @@ function stagingFlowDeps(t: Awaited<ReturnType<typeof setupStaging>>): FlowDeps 
     modelEval: unusedModelEval(),
     modelBill: { read: () => Promise.reject(new Error("this flow reads no bill")) },
     hosting: { bills: notUsed, servers: notUsed, samples: notUsed },
+    repositoryHealth: healthyRepositories(),
     tasks: { taskFor: notUsed },
     appAnswers: { waiting: async () => [] },
     threadBuilds: { waiting: async () => [] },
