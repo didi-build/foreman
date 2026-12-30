@@ -617,6 +617,45 @@ describe.skipIf(!adminUrl)(
       }
     });
 
+    it("reads each project's health as the runner last stored it (D-662)", async () => {
+      const runner = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 1,
+        options: "-c role=factory_runner",
+      });
+      try {
+        const [project] = (await store.readRecords(AT)).projects;
+        const health = {
+          projectId: project!.id,
+          mainPasses: null,
+          pullRequests: [
+            {
+              number: 35,
+              title: "Bump four packages",
+              isUpdate: true,
+              openedAt: "2026-12-20T15:43:11.000Z",
+              passes: false,
+            },
+          ],
+          securityHoles: 0,
+          codeFindings: null,
+          readAt: AT,
+        };
+        const runnerStore = createPostgresStore(runner);
+        await runnerStore.saveProjectHealth({
+          ...health,
+          mainPasses: true,
+          pullRequests: [],
+          codeFindings: 2,
+          readAt: new Date(AT.getTime() - 60_000),
+        });
+        await runnerStore.saveProjectHealth(health);
+        expect((await store.readRecords(AT)).health).toEqual([health]);
+      } finally {
+        await runner.end();
+      }
+    });
+
     it("reads the latest runs, moves, deliveries and scans for the log", async () => {
       const { latest } = (await store.readRecords(AT)).insights;
       expect(latest.runs.map(({ bot, title }) => [bot, title])).toEqual([
@@ -899,6 +938,10 @@ describe.skipIf(!adminUrl)(
       ["change a bill", "update factory.model_bill_days set models = '[]'"],
       ["change what hosting cost", "update factory.hosting_bills set usd = 0"],
       ["change a server's use", "update factory.server_use_days set steps = '[]'"],
+      [
+        "change a project's health",
+        "update factory.project_health set security_holes = 0",
+      ],
       [
         "add a daily report",
         "insert into factory.daily_checks (id) values (gen_random_uuid())",

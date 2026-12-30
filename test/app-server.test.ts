@@ -165,6 +165,7 @@ beforeEach(() => {
     insights: NO_INSIGHTS,
     chats: [],
     closures: [],
+    health: [],
   };
   logs = [];
   google = {};
@@ -509,6 +510,31 @@ describe("the workspace", () => {
     const idea = { type: "idea" as const, track: null, state: "handed_off" };
     records = {
       closures: [],
+      health: [
+        {
+          projectId: "p1",
+          mainPasses: true,
+          pullRequests: [
+            {
+              number: 35,
+              title: "Bump the npm-minor group with 4 updates",
+              isUpdate: true,
+              openedAt: "2026-12-20T15:43:11.000Z",
+              passes: false,
+            },
+            {
+              number: 36,
+              title: "Bump the actions-patch group with 2 updates",
+              isUpdate: true,
+              openedAt: "2026-12-21T15:43:11.000Z",
+              passes: true,
+            },
+          ],
+          securityHoles: 0,
+          codeFindings: null,
+          readAt: now,
+        },
+      ],
       chats: [
         {
           id: "main",

@@ -209,6 +209,7 @@ describe("what a chat's model reads", () => {
           packageRegistries: [],
           paused: true,
           archivedAt: null,
+          health: null,
         },
       ],
       works: [threadWork(thread([didi(), QUESTION]))],

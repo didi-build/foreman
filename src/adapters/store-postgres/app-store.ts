@@ -53,7 +53,7 @@ import type { AskedRequest } from "../../core/app-request-card.ts";
 import { firstServerDay, HOSTING_PROVIDER } from "../../core/hosting.ts";
 import { EVAL_TASK_TYPES } from "../../core/model-eval.ts";
 import { BILLED_PROVIDER } from "../../core/model-bills.ts";
-import type { Json } from "../../core/store.ts";
+import type { Json, ProjectHealth } from "../../core/store.ts";
 import { INFRA_TASK_TYPE } from "../../core/task-types.ts";
 import { readClosures } from "./closures.ts";
 import { MAX_THREADS, readChats } from "./chat-store.ts";
@@ -400,6 +400,12 @@ async function readAll(client: pg.PoolClient, now: Date): Promise<AppRecords> {
     insights: await readInsights(rows, now),
     chats,
     closures: await readClosures(rows),
+    health: await rows<ProjectHealth>(
+      `select project_id as "projectId", main_passes as "mainPasses",
+              pull_requests as "pullRequests", security_holes as "securityHoles",
+              code_findings as "codeFindings", read_at as "readAt"
+       from factory.project_health`,
+    ),
   };
 }
 

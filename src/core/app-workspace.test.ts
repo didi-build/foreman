@@ -67,6 +67,7 @@ function show(over: Partial<AppRecords>) {
     settings: {},
     chats: [],
     closures: [],
+    health: [],
     insights: {
       costs: [],
       reports: [],
@@ -447,6 +448,7 @@ describe("the rest of the answer", () => {
       packageRegistries: ["registry.example"],
       paused: true,
       archivedAt: null,
+      health: null,
     });
   });
 });

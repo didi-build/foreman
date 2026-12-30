@@ -63,6 +63,8 @@ flows:
     # then the staging pass (M3.4, O-37), whose check reads the commit marker staging serves, and
     # last the builder runs pass, which starts the fix round of an item a failed QA round or staging
     # check sent back (O-41). The full order is in flows/lib/live-passes.ts.
+    # Every pass, whatever the switches, also reads each project's open pull requests, checks and
+    # alerts from GitHub for the app's Work page (D-662).
     # Its plan approval pass opens Didi's request for each plan the planning chat submitted and
     # takes the idea's move on Didi's answer (D-266); its hold release pass releases a held item
     # Didi approved (D-269); its option capture pass captures each design item's exploration

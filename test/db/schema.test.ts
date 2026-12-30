@@ -219,8 +219,9 @@ describe.skipIf(!adminUrl)(
       // chats (ADR 0128) and 0051 the taps on "Build it" (ADR 0129)
       // and 0053 the summaries of code (D-602), 0055 the answers (ADR 0131), 0059 the closures
       // (ADR 0134), 0060 the early starts (ADR 0135), 0061 the days of DeepInfra's bill
-      // (D-623) and 0062 DigitalOcean's bill and the servers' use (D-649).
-      expect(Number(count.out)).toBe(39);
+      // (D-623), 0062 DigitalOcean's bill and the servers' use (D-649), 0066 the taps on
+      // "Create project" and their parts (ADR 0139), and 0067 the projects' health (D-662).
+      expect(Number(count.out)).toBe(40);
     });
 
     /** A time column each append-only table has, for an UPDATE that touches every row. */

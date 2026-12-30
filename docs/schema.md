@@ -355,7 +355,7 @@ One row per sign-in to Foreman's app (ADR 0126, D-582).
 | expires_at     | timestamptz      | 90 days after `created_at`                                              |
 | ended_at       | timestamptz null | Set on sign-out, or when the passkey is removed                         |
 
-Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `model_bill_days`, `hosting_bills` and `server_use_days`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
+Roles: the app's `factory_app` (migration 0046, D-580) inserts, reads and ends sessions. Of the other tables it reads named columns of `projects`, `nodes`, `edges`, `transitions`, `runs`, `github_deliveries` and `scans` (not `summary`), all of `daily_checks`, `model_bill_days`, `hosting_bills`, `server_use_days` and `project_health`, the outcome, counts and cost in `model_eval_results` (migrations 0056 and 0057), `gate_requests` (Didi's open requests only, without `approval_url`) and twelve rows of `settings`, and writes none. It may call `app_change_setting` (migration 0052, D-601), which changes five settings within fixed bounds, with `didi:app` as the author. The chats and the answers below are its own.
 
 ## app_passkeys (migration 0048)
 
@@ -512,6 +512,21 @@ One row per server and Toronto day: how busy it was (D-649). DigitalOcean forget
 | steps   | jsonb       | Per three hours: the start, the most memory in use in GB, and the processor's idle share |
 | hosts   | text[]      | DigitalOcean's ids of the servers it was read from: two on a day it was replaced (D-650) |
 | read_at | timestamptz | When this reading was made. Today's row is replaced the next day                         |
+
+Roles: the runner inserts, updates and reads. `factory_app` reads.
+
+## project_health (migration 0067)
+
+One row per project: what needs a look in its repository, for the tiles on the app's Work page (ADR 0140, D-662). The reconcile flow replaces it on each pass. A project that could not be read keeps its row.
+
+| Column         | Type         | Notes                                                                                                                                                    |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| project_id     | uuid pk, fk  |                                                                                                                                                          |
+| main_passes    | boolean null | Whether main's newest commit passed its checks. Null while they run, or with none                                                                        |
+| pull_requests  | jsonb        | Per open pull request: number, title, whether it is a version update, when it was opened, whether it passes. No drafts, none from a fork, none of a plan |
+| security_holes | integer null | Serious known holes in what the project ships. Null when GitHub does not look for them                                                                   |
+| code_findings  | integer null | Serious findings of the code scan. Null when there is no scan                                                                                            |
+| read_at        | timestamptz  | When this reading was made                                                                                                                               |
 
 Roles: the runner inserts, updates and reads. `factory_app` reads.
 

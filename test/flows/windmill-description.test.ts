@@ -608,9 +608,14 @@ describe("each entry's job token scopes (unit: repo guard, D-371, O-121)", () =>
     expect(readers).toEqual([
       "flows/lib/compose.ts",
       "flows/lib/environment.ts",
+      "flows/lib/execution-count.ts",
       "flows/lib/windmill.ts",
-      "flows/reconcile.ts",
     ]);
+    expect(
+      flowFiles.filter((file) =>
+        readFileSync(file, "utf8").includes("/execution-count.ts"),
+      ),
+    ).toEqual(["flows/reconcile.ts"]);
   });
 
   it("reads every secret and value at the Windmill path the file gives it (D-370)", () => {

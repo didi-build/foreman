@@ -445,6 +445,31 @@ export interface ServerUseDay {
   readAt: Date;
 }
 
+/** An open pull request in a project's repository that no plan of Foreman's shows. */
+export interface HealthPullRequest {
+  number: number;
+  title: string;
+  /** A version update that Dependabot opened. */
+  isUpdate: boolean;
+  /** In ISO 8601. */
+  openedAt: string;
+  /** Null while its checks run, or with none. */
+  passes: boolean | null;
+}
+
+/** What needs a look in a project's repository (`factory.project_health`, migration 0067). */
+export interface ProjectHealth {
+  projectId: string;
+  /** Whether main passes its checks. Null while they run, or with none. */
+  mainPasses: boolean | null;
+  pullRequests: HealthPullRequest[];
+  /** Serious known holes in what the project ships. Null when GitHub does not look for them. */
+  securityHoles: number | null;
+  /** Serious findings of the code scan. Null when there is no scan. */
+  codeFindings: number | null;
+  readAt: Date;
+}
+
 /** One saved daily check (`factory.daily_checks`, migration 0047). Append-only. */
 export interface DailyReportRecord {
   id: string;
@@ -769,6 +794,9 @@ export interface StoreOps {
   saveServerUseDay(use: ServerUseDay): Promise<void>;
   /** Every server's stored days from `since` on, oldest first. */
   listServerUseDays(since: string): Promise<ServerUseDay[]>;
+
+  /** Stores a project's health, in place of the earlier reading (migration 0067). */
+  saveProjectHealth(health: ProjectHealth): Promise<void>;
 
   /** Records a weekly model test Job as started, with no end (migration 0027). */
   insertModelEvalJob(job: ModelEvalJob): Promise<void>;

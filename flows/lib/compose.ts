@@ -14,6 +14,7 @@
 import { createDigitalOceanHosting } from "../../src/adapters/hosting/digitalocean.ts";
 import { createDeepInfraBill } from "../../src/adapters/model-bill/deepinfra.ts";
 import type { Hosting } from "../../src/core/hosting.ts";
+import type { RepositoryHealth } from "../../src/core/project-health.ts";
 import type { ModelBill } from "../../src/core/model-bills.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
@@ -99,6 +100,7 @@ import {
   type GitHubHttp,
   type RunnerAppTokens,
 } from "../../src/adapters/github/runner-app-tokens.ts";
+import { createGitHubRepositoryHealth } from "../../src/adapters/github/repository-health.ts";
 import { createRunnerGitHub } from "../../src/adapters/github/runner-github.ts";
 import { createRunnerAppTokens } from "../../src/adapters/github/runner-read-tokens.ts";
 import {
@@ -368,6 +370,8 @@ export interface FlowDeps extends ReconcileDeps {
   modelBill: ModelBill;
   /** DigitalOcean's bill and how busy its servers are, with a read-only token (D-649). */
   hosting: Hosting;
+  /** What the projects' health reads from GitHub, with the runner's read tokens (D-662). */
+  repositoryHealth: RepositoryHealth;
   /**
    * Didi's push alerts (ADR 0124, D-570): ntfy, with the topic read from its secret path on each
    * send, and the Answer a request form's page the alert links to (null when unknown).
@@ -943,6 +947,10 @@ export async function compose(env: FlowEnvironment): Promise<FlowDeps> {
       cases: () => readEvalCaseList(),
     },
     modelBill: createDeepInfraBill({ key: () => env.secret(DEEPINFRA_BILL_KEY_PATH) }),
+    repositoryHealth: createGitHubRepositoryHealth({
+      tokens: apps.runner,
+      http: createGitHubHttp(),
+    }),
     hosting: createDigitalOceanHosting({
       token: () => env.secret(SECRET_PATHS.digitalOceanReadToken),
     }),
