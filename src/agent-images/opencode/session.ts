@@ -7,7 +7,7 @@
 // Since D-674 a Developer run gets both as well, and a run that reports finished work while its
 // branch has nothing new is told so once, in the same session with its tools and within the same
 // limits (`NOTHING_CHANGED_PROMPT`). Why: in December 2026, 24 of the Developer's 44 failed runs
-// ended with a good report and nothing pushed, and 15 with no usable report.
+// ended with a report but no pull request to open, and 15 with no usable report.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

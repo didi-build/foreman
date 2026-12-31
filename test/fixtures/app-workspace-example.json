@@ -541,7 +541,7 @@
       {
         "id": "agents",
         "name": "Agents server",
-        "detail": "Works only while a run is going, and is paid for all month.",
+        "detail": "On only while there is agent work, and paid for only then.",
         "cpus": 2,
         "memoryGb": 4,
         "diskGb": 80,
