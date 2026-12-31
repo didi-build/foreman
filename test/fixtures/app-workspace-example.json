@@ -483,8 +483,8 @@
       {
         "id": "digitalocean",
         "name": "DigitalOcean",
-        "detail": "three servers and a disk",
-        "usdPerMonth": 63.41
+        "detail": "two servers and a disk",
+        "usdPerMonth": 57.01
       },
       {
         "id": "cloudflare",
@@ -497,7 +497,7 @@
       {
         "id": "platform",
         "name": "Platform server",
-        "detail": "Always on. It runs Foreman's own services.",
+        "detail": "Always on. It runs Foreman's own services and its Windmill.",
         "cpus": 2,
         "memoryGb": 4,
         "diskGb": 80,
@@ -535,6 +535,10 @@
           {
             "name": "cloudflared",
             "detail": "the way in from the internet"
+          },
+          {
+            "name": "windmill",
+            "detail": "Foreman's own Windmill, which will run its flows"
           }
         ]
       },
@@ -559,30 +563,6 @@
           {
             "name": "Code summaries",
             "detail": "the map of a project's code for the agents"
-          }
-        ]
-      },
-      {
-        "id": "windmill",
-        "name": "Windmill server",
-        "detail": "Runs Foreman's flows, once they have moved here from Windmill Cloud.",
-        "cpus": 2,
-        "memoryGb": 4,
-        "diskGb": 80,
-        "region": "Toronto",
-        "usdPerMonth": 24,
-        "runs": [
-          {
-            "name": "postgres",
-            "detail": "Windmill's records, on a disk of their own"
-          },
-          {
-            "name": "server",
-            "detail": "Windmill's pages and schedules"
-          },
-          {
-            "name": "worker",
-            "detail": "three of them, each runs one flow at a time"
           }
         ]
       }

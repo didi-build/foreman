@@ -15,11 +15,7 @@ import {
   TUNNEL_EDGE_PORT,
   serviceUrl,
 } from "../infra/kubernetes/platform.ts";
-import {
-  WINDMILL,
-  WINDMILL_NAMESPACE,
-  WINDMILL_POOL,
-} from "../infra/kubernetes/windmill.ts";
+import { WINDMILL, WINDMILL_NAMESPACE } from "../infra/kubernetes/windmill.ts";
 import { PROJECT_SLUG, projectStagingUrl } from "../src/core/project-repository.ts";
 import { isProjectEntrySlug, parseProjectEntry } from "../src/core/project-entry.ts";
 
@@ -108,7 +104,7 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     );
   });
 
-  it("has a platform and a Windmill pool of one 2 vCPU / 4 GB node, and an agents pool of at most one", () => {
+  it("has a platform pool of one 2 vCPU / 4 GB node, an agents pool of at most one, and no other (D-675)", () => {
     expect(only(doCode, /variable\s+"node_size"/)).toMatch(
       /default\s*=\s*"s-2vcpu-4gb"/,
     );
@@ -118,17 +114,10 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
       doCode,
       /resource\s+"digitalocean_kubernetes_node_pool"\s+"agents"/,
     );
-    const windmill = only(
-      doCode,
-      /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,
-    );
     expect(agents).toMatch(/name\s*=\s*"agents"/);
     expect(
       blocks(doCode, /resource\s+"digitalocean_kubernetes_node_pool"\s+"\w+"/),
-    ).toHaveLength(2);
-    expect(windmill).toMatch(/name\s*=\s*"windmill"/);
-    expect(windmill).toMatch(/size\s*=\s*var\.node_size/);
-    expect(stackCode).toMatch(/windmill_node_count\s*=\s*1\b/);
+    ).toHaveLength(1);
     expect(stackCode).toMatch(/platform_node_count\s*=\s*1\b/);
     expect(stackCode).toMatch(/agents_max_nodes\s*=\s*1\b/);
   });
@@ -142,7 +131,7 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     expect(agents).toMatch(/min_nodes\s*=\s*0\b/);
     expect(agents).toMatch(/max_nodes\s*=\s*var\.agents_max_nodes/);
     expect(agents).not.toMatch(/node_count/);
-    // The chat's server and Windmill's never scale.
+    // The server of the chat and Windmill never scales.
     expect(only(cluster, /node_pool/)).toMatch(/auto_scale\s*=\s*false/);
 
     expect(only(cluster, /cluster_autoscaler_configuration/)).toMatch(
@@ -173,21 +162,6 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     expect(attrs(only(agents, /taint/))).toEqual({
       key: AGENTS_POOL.key,
       value: AGENTS_POOL.value,
-      effect: "NoSchedule",
-    });
-  });
-
-  it("keeps every other pod off the Windmill pool, which goes away once Windmill has moved to the platform's (D-675)", () => {
-    const windmill = only(
-      doCode,
-      /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,
-    );
-    expect(attrs(only(windmill, /labels\s*=/))).toEqual({
-      [WINDMILL_POOL.key]: "windmill",
-    });
-    expect(attrs(only(windmill, /taint/))).toEqual({
-      key: WINDMILL_POOL.key,
-      value: "windmill",
       effect: "NoSchedule",
     });
   });

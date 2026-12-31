@@ -21,7 +21,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
 
 ## Decision
 
-1. **A node pool of its own in the cluster we have (D-640).** One server of 2 processors and 4 GB, labelled and tainted `foreman/pool=windmill`, in Toronto. Deploys, checks, firewall and updates are the ones the cluster already has.
+1. **A node pool of its own in the cluster we have (D-640).** Replaced by item 9 on 2026-12-31. One server of 2 processors and 4 GB, labelled and tainted `foreman/pool=windmill`, in Toronto. Deploys, checks, firewall and updates are the ones the cluster already has.
    - Rejected: the platform's server. It has too little free memory, and a busy flow would slow the services down.
    - Rejected: a separate server outside the cluster. It would need its own updates, access and deploys.
 2. **One pod with Postgres, the server and three workers (D-641).** Postgres listens on a socket in a folder that only this pod has, and on no network address. So there is no database password. Kubernetes starts Postgres first and stops it last.
@@ -42,7 +42,7 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
    - Real jobs need little. From December 14 to 31, Windmill Cloud ran a job in under 1% of the time, more than two at once for 14 seconds in all, and none used over 318 MB.
    - So Windmill gets two workers instead of three. The rest waits in its queue. Its memory limits add up to 1,792 MiB, which is what the server had free next to the services on December 28 to 31. The free edition cannot hold jobs back by memory in use, and a fixed number of workers is easier to reason about.
    - The chat comes first. When both want the processor, the services get four times Windmill's share. When memory runs short, Windmill's lowest priority makes Kubernetes stop it first.
-   - The move happens while our own Windmill is still empty. A job then runs heavy made-up work and times the app's service. If that passes, Windmill's own server goes away and saves 24 USD a month. If it does not, one server of 8 GB (42 USD) replaces the two of 4 GB (48 USD), which Didi agreed to on 2026-12-31.
+   - The move happens while our own Windmill is still empty. A job then runs heavy made-up work and times the app's service. It passed on 2026-12-31: six jobs of 320 MB, two at once, and 19 of 20 requests to the app's service were answered within 98 ms, against 93 ms before. So Windmill's own server goes away, which saves 24 USD a month. Had it failed, one server of 8 GB (42 USD) would have replaced the two of 4 GB (48 USD), which Didi agreed to on 2026-12-31. The test did not include a chat's reply from its model, which DeepInfra makes, and real work is watched after the switch-over.
    - Rejected: switching over first and combining later. Windmill would then move while Foreman depends on it.
    - Rejected: a small server for the chat only. It would not be cheaper, and the limits above protect the chat on the shared one.
 
