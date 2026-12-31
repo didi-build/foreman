@@ -603,7 +603,7 @@ describe("a job's model (D-667)", () => {
   it("answers for a model the job may not use, and for no job at all", async () => {
     expect((await use({ job: "qa", model: "maker/other" })).status).toBe(409);
     modelChanges.length = 0;
-    expect((await use({ job: "chat", model: "maker/model-2" })).status).toBe(400);
+    expect((await use({ job: "writer", model: "maker/model-2" })).status).toBe(400);
     expect(modelChanges).toEqual([]);
   });
 

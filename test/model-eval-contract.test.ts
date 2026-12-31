@@ -36,17 +36,10 @@ import {
 import { DISCUSSION_REJECTIONS } from "../src/eval/scoring.ts";
 import { RUNS_PER_CASE, plannedRuns } from "../src/agent-images/eval/week.ts";
 import { MODEL_ID, RUN_ID } from "../src/agent-images/shared/settings.ts";
-import {
-  CASE_FILE,
-  CASE_ID,
-  CASES_DIR,
-  TASK_TYPE_OF,
-  loadCases,
-} from "../src/eval/cases.ts";
+import { CASE_FILE, CASE_ID, CASES_DIR, loadCases } from "../src/eval/cases.ts";
 import {
   EVAL_MAX_RUNS,
   EVAL_RUNS_PER_CASE,
-  EVAL_TASK_TYPES,
   MAX_PLAN_ENTRIES,
   evalSizing,
   jobPlan,
@@ -66,7 +59,8 @@ import {
   SEEDED_MODEL_CATALOG,
   SEEDED_MODEL_EVAL,
 } from "../src/core/routing-testing.ts";
-import { REHEARSAL_RUN_LIMITS } from "../src/core/runs.ts";
+import { CHAT_ACTS } from "../src/core/eval-facts.ts";
+import { rehearsalLimits } from "../src/eval/testing.ts";
 
 const tokens = () => ({
   uncachedInput: 10,
@@ -194,7 +188,42 @@ const runAt = (r: Record<string, unknown>, i: number) =>
   (r.runs as Record<string, unknown>[])[i] as Record<string, unknown>;
 
 /** Changes the two checks must refuse alike, or take alike. */
+const answered =
+  (role: string, facts: unknown, over: object = {}): Edit =>
+  (r) =>
+    Object.assign(runAt(r, 0), { role, facts, ...over });
+const BUILT = {
+  ended: "built",
+  changedFiles: 2,
+  projectPasses: true,
+  casePasses: true,
+};
 const EDITS: [string, Edit][] = [
+  ["a chat turn", answered("chat", { speaker: "product", acts: ["show_work"] })],
+  ["a building run that built", answered("designer", BUILT)],
+  ["a building run that stopped", answered("platform", { ended: "stopped" })],
+  [
+    "a building run whose checks fail",
+    answered(
+      "developer",
+      { ...BUILT, casePasses: false },
+      { outcome: "wrong", reason: "case_check_fails" },
+    ),
+  ],
+  ["a chat turn of nobody", answered("chat", { speaker: "didi", acts: [] })],
+  ["a chat act nobody knows", answered("chat", { speaker: "product", acts: ["sing"] })],
+  [
+    "a chat turn's words",
+    answered("chat", { speaker: "product", acts: [], text: "x" }),
+  ],
+  [
+    "a building run that built nothing",
+    answered("developer", { ...BUILT, changedFiles: 0 }),
+  ],
+  [
+    "chat facts on a building run",
+    answered("developer", { speaker: "product", acts: [] }),
+  ],
   ["nothing", () => undefined],
   ["no totals", (r) => delete r.totals],
   ["an extra field", (r) => (r.note = "x")],
@@ -204,7 +233,7 @@ const EDITS: [string, Edit][] = [
   ["cap 0", (r) => (r.capUsd = 0)],
   ["spent before -1", (r) => (r.spentBeforeUsd = -1)],
   ["runs not a list", (r) => (r.runs = {})],
-  ["a role of developer", (r) => (runAt(r, 0).role = "developer")],
+  ["a role of writer", (r) => (runAt(r, 0).role = "writer")],
   ["an unknown outcome", (r) => (runAt(r, 0).outcome = "great")],
   ["a reason of another outcome", (r) => (runAt(r, 0).reason = "answer_rejected")],
   ["a reason with a capital", (r) => (runAt(r, 0).reason = "As_expected")],
@@ -403,12 +432,15 @@ describe("the runner's check and the image's check of the test job's result (uni
     expect(EVAL_MAX_RUNS).toBe(MAX_RUNS);
     expect(MAX_PLAN_ENTRIES).toBe(IMAGE_MAX_PLAN_ENTRIES);
     expect(EVAL_RUNS_PER_CASE).toBe(RUNS_PER_CASE);
-    expect(EVAL_TASK_TYPES).toEqual(TASK_TYPE_OF);
   });
 
   /** Edits both checks take: every other edit is refused by both. */
   const TAKEN = new Set([
     "nothing",
+    "a chat turn",
+    "a building run that built",
+    "a building run that stopped",
+    "a building run whose checks fail",
     "a discussion refused, unusable",
     "a discussion refused, with the rule it broke",
     "a discussion refused, ended early",
@@ -434,7 +466,7 @@ describe("the runner's check and the image's check of the test job's result (uni
       Buffer.byteLength(JSON.stringify(facts).replace(/([:,])/g, "$1 "), "utf8");
     const path = `${"a".repeat(99)}/${"b".repeat(100)}`;
     // Each role's largest facts, on the valid result's run of that role (QA, Triage, the Council).
-    const largest: [number, unknown][] = [
+    const largest: [number, unknown, string?][] = [
       [
         0,
         {
@@ -456,10 +488,13 @@ describe("the runner's check and the image's check of the test job's result (uni
           })),
         },
       ],
+      [0, { speaker: "developer", acts: [...CHAT_ACTS] }, "chat"],
+      [0, { ...BUILT, changedFiles: 100_000, projectPasses: false }, "designer"],
     ];
-    for (const [at, facts] of largest) {
+    for (const [at, facts, role] of largest) {
       const value = valid();
       runAt(value, at).facts = facts;
+      if (role !== undefined) runAt(value, at).role = role;
       expect(verdict(readEvalJobResult, structuredClone(value))).toBe("taken");
       expect(verdict(checkEvalResult, value)).toBe("taken");
       expect(asStored(facts)).toBeLessThanOrEqual(2048);
@@ -514,7 +549,7 @@ describe("the runner's plan, sizes and cases against the image's (unit: O-155, O
     for (const baseline of [false, true]) {
       const { entries } = weekPlan(settings, catalog, baseline);
       const plan = parsePlan(JSON.stringify(jobPlan(entries)));
-      const sizing = evalSizing(refs, entries, (role) => REHEARSAL_RUN_LIMITS[role], {
+      const sizing = evalSizing(refs, entries, rehearsalLimits, {
         flexCapacityRetries: 3,
         maxRejectedModelRequests: 6,
       });

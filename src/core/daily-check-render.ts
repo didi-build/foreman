@@ -402,6 +402,10 @@ const ROLE_LABEL: Readonly<Record<ModelEvalHoldoutLine["role"], string>> = {
   qa: "QA",
   triage: "Triage",
   council: "The team",
+  chat: "Chat",
+  developer: "Developer",
+  platform: "Platform",
+  designer: "Designer",
 };
 
 /** Each model's holdout totals in one line, by role, never a case id (D-554). */

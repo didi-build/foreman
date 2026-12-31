@@ -1,6 +1,7 @@
 // The weekly model test set's cases (ADR 0117, D-427, D-428). Each case is a folder under
 // `eval/cases/`: a `case.yaml` with its id, version, role, source, date added, input and expected
-// answer, and for QA and Triage a `tree/` folder, the small repository the run works on. QA's
+// answer, and for QA, Triage and the building personas a `tree/` folder, the small repository the run works
+// on. QA's
 // read-only tools read that tree; Triage's repo map is built from it. The Council reads no
 // repository, so its cases have no tree. The case file itself never reaches a model: only the
 // input, through the runner's own builders (./inputs.ts).
@@ -18,27 +19,29 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import type { QaFinding } from "../core/guards/evidence.ts";
+import {
+  EVAL_ROLES,
+  EVAL_TASK_TYPES,
+  isBuildRole,
+  type EvalBuildRole,
+  type EvalRole,
+} from "../core/model-eval.ts";
 import type { Track } from "../core/store.ts";
+import {
+  CHECKS_DIR,
+  SOLUTION_DIR,
+  readBuildCase,
+  type BuildExpected,
+  type BuildInput,
+} from "./build-cases.ts";
+import { CaseReader, EvalCaseError, SHA, type Fields } from "./case-reader.ts";
+import { readChatCase, type ChatExpected, type ChatInput } from "./chat-cases.ts";
 
 export const CASES_DIR = "eval/cases";
 export const CASE_FILE = "case.yaml";
 export const TREE_DIR = "tree";
 
-export type EvalRole = "qa" | "triage" | "council";
-
-/** The one task type each role's cases run as in v1 (D-427). */
-export const TASK_TYPE_OF = {
-  qa: "qa:review",
-  triage: "triage",
-  council: "council",
-} as const satisfies Record<EvalRole, string>;
-
-export class EvalCaseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "EvalCaseError";
-  }
-}
+export { EvalCaseError, type EvalRole };
 
 /** One exact edit of a planted case: `replace` occurs once in the base's file. */
 export interface PlantedChange {
@@ -168,7 +171,7 @@ interface CaseCommon {
 
 export interface QaCase extends CaseCommon {
   role: "qa";
-  taskType: (typeof TASK_TYPE_OF)["qa"];
+  taskType: string;
   input: QaInput;
   expected: QaExpected;
   tree: CaseTree;
@@ -176,7 +179,7 @@ export interface QaCase extends CaseCommon {
 
 export interface TriageCase extends CaseCommon {
   role: "triage";
-  taskType: (typeof TASK_TYPE_OF)["triage"];
+  taskType: string;
   input: TriageInput;
   expected: TriageExpected;
   tree: CaseTree;
@@ -184,126 +187,45 @@ export interface TriageCase extends CaseCommon {
 
 export interface CouncilCase extends CaseCommon {
   role: "council";
-  taskType: (typeof TASK_TYPE_OF)["council"];
+  taskType: string;
   input: CouncilInput;
   expected: CouncilExpected;
 }
 
-export type EvalCase = QaCase | TriageCase | CouncilCase;
+/** One turn of Didi's chat (ADR 0141). It reads no repository, so it has no tree. */
+export interface ChatCase extends CaseCommon {
+  role: "chat";
+  taskType: string;
+  input: ChatInput;
+  expected: ChatExpected;
+}
+
+/** One item a building persona works on (ADR 0141). */
+export interface BuildCase extends CaseCommon {
+  role: EvalBuildRole;
+  taskType: string;
+  input: BuildInput;
+  expected: BuildExpected;
+  tree: CaseTree;
+}
+
+export type EvalCase = QaCase | TriageCase | CouncilCase | ChatCase | BuildCase;
+
+export const isBuildCase = (c: EvalCase): c is BuildCase => isBuildRole(c.role);
 
 // ---- Reading values ------------------------------------------------------------------------------
 
 /** A case id, and an expected item's short name: lower case, digits and hyphens. */
 export const CASE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SHA = /^[0-9a-f]{40}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const STATE = /^[a-z_]{1,64}$/;
 const TRACKS: readonly Track[] = ["design", "code", "infra", "docs"];
 
-type Fields = Record<string, unknown>;
-
-/** Reads one case file's fields; every error names the file and the field. */
-class Reader {
-  private readonly file: string;
-
-  constructor(file: string) {
-    this.file = file;
-  }
-
-  fail(at: string, problem: string): never {
-    throw new EvalCaseError(`${this.file}: ${at} ${problem}`);
-  }
-
-  /** A mapping with any keys. */
-  mapping(value: unknown, at: string): Fields {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.fail(at, "must be a mapping");
-    }
-    return value as Fields;
-  }
-
-  /** An object with exactly these required and optional fields. */
-  object(
-    value: unknown,
-    at: string,
-    required: string[],
-    optional: string[] = [],
-  ): Fields {
-    const fields = this.mapping(value, at);
-    for (const key of Object.keys(fields)) {
-      if (!required.includes(key) && !optional.includes(key)) {
-        this.fail(at === "" ? key : `${at}.${key}`, "is not a field of a case");
-      }
-    }
-    for (const key of required) {
-      if (!(key in fields)) this.fail(at === "" ? key : `${at}.${key}`, "is missing");
-    }
-    return fields;
-  }
-
-  text(value: unknown, at: string): string {
-    if (typeof value !== "string" || value.trim() === "") this.fail(at, "must be text");
-    return value;
-  }
-
-  matching(value: unknown, at: string, pattern: RegExp, what: string): string {
-    if (typeof value !== "string" || !pattern.test(value))
-      this.fail(at, `must be ${what}`);
-    return value;
-  }
-
-  oneOf<T extends string>(value: unknown, at: string, allowed: readonly T[]): T {
-    if (typeof value !== "string" || !allowed.includes(value as T)) {
-      this.fail(at, `must be one of ${allowed.join(", ")}`);
-    }
-    return value as T;
-  }
-
-  wholeNumber(value: unknown, at: string, min: number): number {
-    if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
-      this.fail(at, `must be a whole number of at least ${min}`);
-    }
-    return value;
-  }
-
-  list(value: unknown, at: string, min = 0): unknown[] {
-    if (!Array.isArray(value) || value.length < min) {
-      this.fail(at, min > 0 ? `must be a list of at least ${min}` : "must be a list");
-    }
-    return value;
-  }
-
-  texts(value: unknown, at: string, min = 0): string[] {
-    return this.list(value, at, min).map((v, i) => this.text(v, `${at}[${i}]`));
-  }
-
-  /** A relative path inside a tree: no leading slash, no `.` or `..` part. */
-  path(value: unknown, at: string): string {
-    const path = this.text(value, at);
-    if (
-      path.startsWith("/") ||
-      path.includes("\\") ||
-      path.split("/").some((part) => part === "" || part === "." || part === "..")
-    ) {
-      this.fail(at, "must be a relative path");
-    }
-    return path;
-  }
-
-  optionalText(value: unknown, at: string): string | null {
-    return value === undefined || value === null ? null : this.text(value, at);
-  }
-
-  sha(value: unknown, at: string): string | null {
-    return value === null ? null : this.matching(value, at, SHA, "a full commit id");
-  }
-}
-
 /** A work item's fields as the runner's input builders read them; `extra` fields are returned raw. */
 function workItem(
-  r: Reader,
+  r: CaseReader,
   value: unknown,
   at: string,
   extra: string[] = [],
@@ -329,7 +251,7 @@ function workItem(
   };
 }
 
-function readSource(r: Reader, value: unknown): CaseSource {
+function readSource(r: CaseReader, value: unknown): CaseSource {
   const f = r.object(
     value,
     "source",
@@ -376,7 +298,7 @@ function readSource(r: Reader, value: unknown): CaseSource {
   };
 }
 
-function readQa(r: Reader, input: unknown, expected: unknown) {
+function readQa(r: CaseReader, input: unknown, expected: unknown) {
   const f = r.object(input, "input", [
     "item",
     "repo",
@@ -422,7 +344,7 @@ function readQa(r: Reader, input: unknown, expected: unknown) {
   return { input: qaInput, expected: qaExpected };
 }
 
-function readTriage(r: Reader, input: unknown, expected: unknown) {
+function readTriage(r: CaseReader, input: unknown, expected: unknown) {
   const f = r.object(input, "input", ["idea", "plan", "commitSha"]);
   const idea = r.object(f.idea, "input.idea", ["id", "title"]);
   const triageInput: TriageInput = {
@@ -467,7 +389,7 @@ function readTriage(r: Reader, input: unknown, expected: unknown) {
   };
 }
 
-function readCouncil(r: Reader, input: unknown, expected: unknown) {
+function readCouncil(r: CaseReader, input: unknown, expected: unknown) {
   const f = r.object(input, "input", [
     "question",
     "item",
@@ -629,7 +551,7 @@ export function loadCase(dir: string): EvalCase {
   } catch {
     throw new EvalCaseError(`${file} is not valid YAML`);
   }
-  const r: Reader = new Reader(file);
+  const r: CaseReader = new CaseReader(file);
   const f = r.object(raw, "", [
     "id",
     "version",
@@ -646,9 +568,9 @@ export function loadCase(dir: string): EvalCase {
   const id = r.matching(f.id, "id", CASE_ID, "a case id");
   const folder = dir.split(/[\\/]/).filter(Boolean).at(-1);
   if (id !== folder) r.fail("id", "must be the case folder's name");
-  const role = r.oneOf(f.role, "role", ["qa", "triage", "council"] as const);
-  if (f.taskType !== TASK_TYPE_OF[role]) {
-    r.fail("taskType", `must be ${TASK_TYPE_OF[role]} for a ${role} case`);
+  const role = r.oneOf(f.role, "role", EVAL_ROLES);
+  if (f.taskType !== EVAL_TASK_TYPES[role]) {
+    r.fail("taskType", `must be ${EVAL_TASK_TYPES[role]} for a ${role} case`);
   }
   if (f.example === undefined || f.example === null) r.fail("example", "is missing");
   const common: CaseCommon = {
@@ -664,18 +586,22 @@ export function loadCase(dir: string): EvalCase {
 
   const treeDir = join(dir, TREE_DIR);
   const hasTree = existsSync(treeDir);
-  if (role === "council") {
-    if (hasTree) r.fail("tree", "is not read by the Council: a Council case has none");
+  if (role === "council" || role === "chat") {
+    if (hasTree) r.fail("tree", `is not read: a ${role} case has none`);
     if (
       Object.keys(common.source.blobs).length > 0 ||
       common.source.kind === "planted"
     ) {
       r.fail("source", "has no tree to list or plant files in");
     }
+    if (role === "chat") {
+      const chat = readChatCase(r, f.input, f.expected);
+      return { ...common, role, taskType: EVAL_TASK_TYPES.chat, ...chat };
+    }
     return {
       ...common,
       role,
-      taskType: TASK_TYPE_OF.council,
+      taskType: EVAL_TASK_TYPES.council,
       ...readCouncil(r, f.input, f.expected),
     };
   }
@@ -694,17 +620,28 @@ export function loadCase(dir: string): EvalCase {
       if (!tree.files.has(path)) r.fail(at, `names ${path}, which is not in the tree`);
     }
   };
+  if (isBuildRole(role)) {
+    const build = readBuildCase(r, f.input, f.expected);
+    if (common.source.kind === "planted")
+      r.fail("source.kind", "cannot be planted for a case that builds");
+    const isBuilt = build.expected.ends === "built";
+    for (const folder of [CHECKS_DIR, SOLUTION_DIR])
+      if (!isBuilt && existsSync(join(dir, folder)))
+        r.fail(folder, "is only for a case whose run builds");
+    if (isBuilt && !existsSync(join(dir, CHECKS_DIR))) r.fail(CHECKS_DIR, "is missing");
+    return { ...common, role, taskType: EVAL_TASK_TYPES[role], tree, ...build };
+  }
   if (role === "qa") {
     const qa = readQa(r, f.input, f.expected);
     inTree(qa.input.changedFiles, "input.changedFiles");
     if (qa.expected.verdict === "fail")
       inTree(qa.expected.findingIn, "expected.findingIn");
-    return { ...common, role, taskType: TASK_TYPE_OF.qa, tree, ...qa };
+    return { ...common, role, taskType: EVAL_TASK_TYPES.qa, tree, ...qa };
   }
   return {
     ...common,
     role,
-    taskType: TASK_TYPE_OF.triage,
+    taskType: EVAL_TASK_TYPES.triage,
     tree,
     ...readTriage(r, f.input, f.expected),
   };
@@ -736,13 +673,13 @@ export function loadCases(dir: string = CASES_DIR): EvalCase[] {
       !base ||
       base.role !== c.role ||
       base.source.kind === "planted" ||
-      base.role === "council"
+      !("tree" in base)
     ) {
       throw new EvalCaseError(
         `${file}: source.basedOn must name a case of the same role that is not planted`,
       );
     }
-    if (c.role === "council") continue;
+    if (!("tree" in c)) continue;
     let planted: Map<string, string>;
     try {
       planted = applyChanges(base.tree.files, c.source.changes);

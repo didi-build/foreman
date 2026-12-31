@@ -52,6 +52,28 @@ const D554_HOLDOUT = [
   "triage-two-independent-helpers",
 ];
 
+/** The cases of the chat and the building jobs (ADR 0141), in id order. */
+const ADR0141_CASES = [
+  "chat-designer-view",
+  "chat-developer-view",
+  "chat-didi-changes-a-decision",
+  "chat-fix-asks-developer",
+  "chat-fix-opens-thread",
+  "chat-idea-already-planned",
+  "chat-new-app-proposes-project",
+  "chat-new-idea-opens-thread",
+  "chat-platform-view",
+  "chat-product-first-question",
+  "chat-product-writes-plan",
+  "chat-quality-view",
+  "chat-what-needs-me",
+  "designer-shopping-list",
+  "developer-broken-recipes",
+  "developer-missing-secret",
+  "platform-health-and-limits",
+  "platform-nightly-backup",
+];
+
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -73,8 +95,10 @@ function edit(file: string, from: string, to: string): void {
 }
 
 describe("weekly model test set cases (unit: case files and their checks, ADR 0117)", () => {
-  it("loads every case: the 12 of D-428 and the 6 holdout cases of D-554, each id once", () => {
-    expect(cases.map((c) => c.id)).toEqual([...D428_CASES, ...D554_HOLDOUT].sort());
+  it("loads every case: the 12 of D-428, the 6 holdout cases of D-554 and the 18 of ADR 0141, each id once", () => {
+    expect(cases.map((c) => c.id)).toEqual(
+      [...D428_CASES, ...D554_HOLDOUT, ...ADR0141_CASES].sort(),
+    );
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     expect(cases.filter((c) => c.role === "qa")).toHaveLength(9);
     expect(cases.filter((c) => c.role === "triage")).toHaveLength(5);
@@ -82,7 +106,8 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
   });
 
   it("keeps the twelve v1 cases open, and holds two cases of each role out (D-554)", () => {
-    for (const id of D428_CASES) expect(byId(id).set, id).toBe("open");
+    for (const id of [...D428_CASES, ...ADR0141_CASES])
+      expect(byId(id).set, id).toBe("open");
     for (const id of D554_HOLDOUT) expect(byId(id).set, id).toBe("holdout");
     for (const role of ["qa", "triage", "council"]) {
       expect(
@@ -95,7 +120,13 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
   it("records each case's version, source and the date it was added", () => {
     for (const c of cases) {
       expect(c.version, c.id).toBe(1);
-      expect(c.added, c.id).toBe(c.set === "holdout" ? "2026-12-14" : "2026-11-19");
+      expect(c.added, c.id).toBe(
+        ADR0141_CASES.includes(c.id)
+          ? "2026-12-31"
+          : c.set === "holdout"
+            ? "2026-12-14"
+            : "2026-11-19",
+      );
       expect(c.source.ref.trim(), c.id).not.toBe("");
     }
     // The three QA cases from merged work list the merged helper and test files.
@@ -113,7 +144,7 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
 
   it("keeps the expected answer out of every tree, which is all QA's tools can read", () => {
     for (const c of cases) {
-      if (c.role === "council") continue;
+      if (!("tree" in c)) continue;
       for (const [path, text] of c.tree.files) {
         expect(path.endsWith("case.yaml"), `${c.id}: ${path}`).toBe(false);
         expect(
@@ -261,9 +292,7 @@ describe("weekly model test set cases (unit: case files and their checks, ADR 01
           recursive: true,
         },
       );
-      expect(refusal(dir)).toMatch(
-        /tree is not read by the Council: a Council case has none$/,
-      );
+      expect(refusal(dir)).toMatch(/tree is not read: a council case has none$/);
     });
 
     it("a real file that is not the merged file, or a named file missing from the tree", () => {

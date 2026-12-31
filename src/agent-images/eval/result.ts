@@ -21,6 +21,8 @@
 // before D-494 gives none). No text the model wrote is in it, and no provider error message: a
 // provider error gives only its status and its type.
 import { MAX_PULL_INS } from "../../core/discussion-record.ts";
+import { readBuildFacts, readChatFacts } from "../../core/eval-facts.ts";
+import { EVAL_ROLES, isBuildRole } from "../../core/model-eval.ts";
 import { PERSONAS } from "../../core/personas.ts";
 import type { RunTokens } from "../../core/runs.ts";
 import type { ServedTier, ServiceTier } from "../../core/store.ts";
@@ -272,7 +274,6 @@ function list(value: unknown, at: string, max: number): unknown[] {
   return value as unknown[];
 }
 
-const ROLES: readonly EvalRole[] = ["qa", "triage", "council"];
 export type EvalCaseSet = "open" | "holdout";
 const CASE_SETS: readonly EvalCaseSet[] = ["open", "holdout"];
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
@@ -293,6 +294,10 @@ function checkFacts(value: unknown, at: string, role: EvalRole): AnswerFacts {
     const f = object(value, at, ["itemCount"]);
     return { itemCount: count(f.itemCount, `${at}.itemCount`, MAX_ITEM_COUNT) };
   }
+  if (role === "chat")
+    return readChatFacts(value) ?? fail(at, "is not a chat turn's facts");
+  if (isBuildRole(role))
+    return readBuildFacts(value) ?? fail(at, "is not a building run's facts");
   const f = object(
     value,
     at,
@@ -349,7 +354,7 @@ function checkRecord(value: unknown, at: string): EvalRunRecord {
     ],
     ["caseSet", "providerError", "facts", "rejection"],
   );
-  const role = oneOf(r.role, `${at}.role`, ROLES);
+  const role = oneOf(r.role, `${at}.role`, EVAL_ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, OUTCOMES);
   const reason = matching(r.reason, `${at}.reason`, /^[a-z_]{1,40}$/) as EvalReason;
   if (REASONS[reason] !== outcome)

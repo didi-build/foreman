@@ -101,8 +101,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const onlyKeys = (value: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(value).every((key) => allowed.includes(key));
 
-/** A block opens on a line of three backticks and the info string, and closes on a line of three backticks. Either may be indented. */
-const OPENING = /^[ \t]*```foreman-report[ \t]*$/;
+/**
+ * A block opens on a line of three backticks and the info string, and closes on a line of three
+ * backticks. Either may be indented. MiniMax M3 leaves the end mark of its reasoning in front of the
+ * first line of its message (`</mm:think>`), so the block may open right after one (D-670).
+ */
+const OPENING = /^[ \t]*(?:<\/(?:\w+:)?think>)?[ \t]*```foreman-report[ \t]*$/;
 const CLOSING = /^[ \t]*```[ \t]*$/;
 
 /** The report in the final message, or the reason it is unusable. */

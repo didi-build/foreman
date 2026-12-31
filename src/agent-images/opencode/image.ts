@@ -31,9 +31,6 @@
 // the run's GitHub token (./close.ts) and prints that as its result line. Nothing is written to
 // disk and the checkout is not read.
 import { waitForProxy } from "../shared/proxy-ready.ts";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   errorResult,
@@ -48,33 +45,14 @@ import { CLOSE_MODE } from "../../adapters/agent-runtime/kubernetes/task.ts";
 import { closePullRequest, closeResult } from "./close.ts";
 import { refuseRepositoryConfig } from "./checkout.ts";
 import { checkoutRepository, type CheckoutOptions } from "./repo-checkout.ts";
-import { openCodeCommand } from "./command.ts";
-import { capTier, openCodeConfig, reportTurnConfig } from "./config.ts";
-import { EMPTY_TALLY, addEventLine, type RunTally } from "./events.ts";
 import { finishRun } from "./finish.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
-import {
-  saveRunWork,
-  savedWorkSentence,
-  type SaveOptions,
-  type SaveOutcome,
-} from "./save-work.ts";
+import { savedWorkSentence, type SaveOptions, type SaveOutcome } from "./save-work.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
-import { limitStop, mainRunLimits, type LimitStop } from "./limits.ts";
-import { runOpenCode, SYSTEM_CLOCK, type StopClock } from "./process.ts";
-import { runReportTurn, wantsReportTurn } from "./report-turn.ts";
-import { openCodeResult } from "./result.ts";
+import type { StopClock } from "./process.ts";
+import { runAgentSession } from "./session.ts";
 import { readOpenCodeSettings } from "./settings.ts";
-
-/**
- * How OpenCode starts the context tools' MCP server (ADR 0119 slice 3c): this Node, by its path,
- * and the server's file beside this one, by its path. No shell and no PATH lookup.
- */
-const CONTEXT_SERVER = {
-  node: process.execPath,
-  script: fileURLToPath(new URL("./context-mcp.ts", import.meta.url)),
-};
 
 export interface OpenCodeImageDeps {
   write?: (line: string) => void;
@@ -152,91 +130,21 @@ export async function runOpenCodeImage(
     // on the branch here or before (D-515, D-547, D-548).
     const startSha = await headSha(settings.workDir, env);
     const tmpDir = env.TMPDIR ?? "/tmp";
-    // The config and instructions live outside the repository, readable by this user only. The
-    // config is built first, so a task it refuses leaves nothing behind.
-    const runDir = join(tmpDir, `foreman-opencode-${settings.runId}`);
-    const instructionsPath = join(runDir, "instructions.md");
-    const configPath = join(runDir, "opencode.json");
-    const config = openCodeConfig(
-      settings,
-      task,
-      instructionsPath,
-      deps.magicPathEnabled,
-      CONTEXT_SERVER,
+    const {
+      result: ran,
+      saveRan,
+      saved,
+    } = await runAgentSession(
+      { settings, task, branch, startSha, tmpDir, env },
+      {
+        ...(deps.clock ? { clock: deps.clock } : {}),
+        ...(deps.now ? { now: deps.now } : {}),
+        ...(deps.saveWork ? { saveWork: deps.saveWork } : {}),
+        ...(deps.magicPathEnabled === undefined
+          ? {}
+          : { magicPathEnabled: deps.magicPathEnabled }),
+      },
     );
-    mkdirSync(runDir, { mode: 0o700 });
-    writeFileSync(instructionsPath, task.instructions, { mode: 0o600 });
-    writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
-    const command = openCodeCommand(settings, configPath, tmpDir, env);
-
-    const priceTier = capTier(settings.price, settings.serviceTier);
-    const now = deps.now ?? (() => new Date());
-    const addLine = (current: RunTally, line: string) =>
-      addEventLine(current, line, settings.price, priceTier, now());
-    // A Designer run's main run keeps its last turn for the report turn (D-538).
-    const limits = mainRunLimits(settings);
-    let tally: RunTally = EMPTY_TALLY;
-    let limit: LimitStop | null = null;
-    let end;
-    try {
-      end = await runOpenCode(
-        command,
-        task.input,
-        (line) => {
-          tally = addLine(tally, line);
-          limit = limitStop(tally, limits);
-          return limit === null ? undefined : "stop";
-        },
-        deps.clock ?? SYSTEM_CLOCK,
-      );
-    } catch {
-      throw new Error("OpenCode could not be started");
-    }
-    const stoppedFromOutside = end.stopped && limit === null;
-    let ran = openCodeResult(
-      tally,
-      { exitCode: end.exitCode, limit, stoppedFromOutside },
-      settings.serviceTier,
-    );
-    // The Designer's work committed and pushed whatever the end, unless the run was stopped from
-    // outside (D-538), before the report turn, which cannot change it, and before every step and
-    // the pull request (D-526). A save that throws is "not saved" and never fails the run.
-    const saveRan = settings.role === "designer" && !stoppedFromOutside;
-    let saved: SaveOutcome | null = null;
-    if (saveRan && startSha) {
-      saved = await (deps.saveWork ?? saveRunWork)({
-        workDir: settings.workDir,
-        branch,
-        startSha,
-        env,
-      }).catch(() => null);
-    }
-    // The run's last turn for its report (D-538); one that cannot be set up leaves the main
-    // run's result as it is.
-    const main = { result: ran, limit, tally };
-    const sessionId = tally.sessionId;
-    if (sessionId !== null && wantsReportTurn(settings, main)) {
-      const reportConfigPath = join(runDir, "opencode-report.json");
-      ran = await Promise.resolve()
-        .then(() => {
-          writeFileSync(reportConfigPath, JSON.stringify(reportTurnConfig(config)), {
-            mode: 0o600,
-          });
-          return runReportTurn(main, {
-            command: openCodeCommand(
-              settings,
-              reportConfigPath,
-              tmpDir,
-              env,
-              sessionId,
-            ),
-            clock: deps.clock ?? SYSTEM_CLOCK,
-            addLine,
-            requestedTier: settings.serviceTier,
-          });
-        })
-        .catch(() => main.result);
-    }
     result = await finishRun(ran, {
       github,
       repository: settings.repository,

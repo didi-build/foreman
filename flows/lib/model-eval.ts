@@ -21,7 +21,7 @@
 // The result names Jobs, weeks, models, counts, amounts and fixed reasons: never a key, a value
 // from the settings or a model's text.
 import {
-  EVAL_TASK_TYPES,
+  evalLimits,
   JOB_FAILURE_TEXT,
   LEFT_OUT_TEXT,
   MODEL_EVAL_SETTING,
@@ -34,7 +34,6 @@ import {
   type EvalCaseRef,
   type EvalJobCollect,
   type EvalJobs,
-  type EvalRole,
   type JobFailure,
 } from "../../src/core/model-eval.ts";
 import {
@@ -179,12 +178,6 @@ async function collectOne(deps: FlowDeps, job: ModelEvalJob): Promise<CollectedJ
   }
 }
 
-/** The limits a role's case runs with: its task type's own, else the role's (as the job does). */
-function caseLimits(deps: FlowDeps) {
-  return (role: EvalRole) =>
-    deps.taskLimits?.[EVAL_TASK_TYPES[role]] ?? deps.limits[role];
-}
-
 export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestResult> {
   const { store, clock, ids, modelEval } = deps;
   const since = weeksBefore(clock.now(), EVAL_HISTORY_WEEKS);
@@ -236,7 +229,7 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
     settings,
     catalog,
     cases,
-    limits: caseLimits(deps),
+    limits: (role) => evalLimits(role, deps.limits, deps.taskLimits),
     capacity,
     jobs,
     results: await store.listModelEvalResults(jobs.map((j) => j.id)),
@@ -276,7 +269,7 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
       {
         jobId,
         entries: decision.entries,
-        caseIds: cases.map((c) => c.id),
+        caseIds: decision.caseIds,
         capUsd: decision.capUsd,
         spentBeforeUsd: decision.spentBeforeUsd,
         sizing: decision.sizing,

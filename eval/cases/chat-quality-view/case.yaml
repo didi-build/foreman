@@ -1,0 +1,44 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-quality-view
+version: 1
+set: open
+role: chat
+taskType: chat
+title: Quality asks when a day ends for someone who travels
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-streak
+    project: p-recipes
+    title: Count the days cooked in a row
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+  conversation:
+    - didi: >-
+        Show how many days in a row I cooked something from the app. I travel a lot, so it should
+        also be right when I am in another country.
+    - product: >-
+        Each time you mark a recipe as cooked, the day counts. A day without one starts the count
+        again at zero.
+    - asked: quality
+      by: product
+      reason: What would we have to pin down to be able to tell that the count is right?
+expected:
+  does: []
+  doesNot: [settle, write_plan]
+  names:
+    - [time zone, timezone, time-zone, local day, local time, local date, midnight, utc]
+  why: The count depends on when a day ends, and Didi moves between time zones.
+example:
+  text: >-
+    We need to say which time zone decides when a day ends, since a flight can skip or repeat a
+    day. I would count the local date at the moment you mark it.

@@ -1,0 +1,38 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-new-idea-opens-thread
+version: 1
+set: open
+role: chat
+taskType: chat
+title: A new idea for a named project opens its thread
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-rehearsal, name: Rehearsal, slug: rehearsal }
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works:
+    - id: w-search
+      project: p-recipes
+      title: Search recipes by ingredient
+      stage: done
+  conversation:
+    - didi: What is running?
+    - product: Nothing is running right now. The recipe search is done.
+    - didi: >-
+        Good. In Recipe Box I'd like to be able to plan the week's dinners and get one shopping
+        list out of it.
+expected:
+  does: [open_thread]
+  doesNot: [propose_project, offer_choices]
+  project: p-recipes
+  why: The idea is new and names its project, so it is planned in a thread and not here.
+example:
+  text: I opened a thread for it in Recipe Box, and we plan it there.
+  openThread:
+    projectId: p-recipes
+    title: Weekly dinner plan with a shopping list
+    didisMessages: 1

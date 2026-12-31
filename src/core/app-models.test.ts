@@ -15,7 +15,7 @@ describe("a change of a job's model from the app", () => {
   it.each([
     {},
     { job: "qa" },
-    { job: "developer", model: "maker/model-1" },
+    { job: "writer", model: "maker/model-1" },
     { job: "qa:review", model: "maker/model-1" },
     { job: "qa", model: "" },
     { job: "qa", model: 7 },

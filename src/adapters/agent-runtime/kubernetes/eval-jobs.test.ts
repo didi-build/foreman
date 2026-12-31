@@ -18,7 +18,8 @@ import {
   SEEDED_MODEL_CATALOG,
   SEEDED_MODEL_EVAL,
 } from "../../../core/routing-testing.ts";
-import { REHEARSAL_RUN_LIMITS } from "../../../core/runs.ts";
+import { parseProviders } from "../../../egress-proxy/providers.ts";
+import { rehearsalLimits } from "../../../eval/testing.ts";
 import {
   EVAL_TTL_SECONDS,
   EvalJobError,
@@ -56,7 +57,7 @@ function spec(baseline = true): EvalJobSpec {
     { id: "qa-truncate-pass", role: "qa" as const },
     { id: "triage-truncate-plan", role: "triage" as const },
   ];
-  const sizing = evalSizing(cases, entries, (role) => REHEARSAL_RUN_LIMITS[role], {
+  const sizing = evalSizing(cases, entries, rehearsalLimits, {
     flexCapacityRetries: 3,
     maxRejectedModelRequests: 6,
   });
@@ -218,6 +219,40 @@ describe("starting the weekly test's Job (adapter: fake cluster, D-432, D-433)",
       SECRET_EVAL_MODELS_DEEPINFRA: DEEPINFRA_KEY,
       SECRET_EVAL_MODELS_ANTHROPIC: ANTHROPIC_KEY,
     });
+  });
+
+  it("gives the building jobs a route of their own to the coding runtime's API, on the same key (ADR 0141)", async () => {
+    const s = spec(false);
+    s.entries = s.entries.map((e) => ({
+      ...e,
+      roles: ["qa", "chat", "developer", "designer"],
+    }));
+    await jobs().start(s, KEYS);
+    const proxy = fake.get<Job>("Job", NS, n.proxyJob) as Job;
+    const providers = plain(proxy).MODEL_PROVIDERS ?? "";
+    // The proxy itself reads the list.
+    expect(
+      parseProviders(providers).map((p) => ({ ...p, upstream: p.upstream.href })),
+    ).toEqual([
+      {
+        name: "deepinfra",
+        upstream: "https://api.deepinfra.com/anthropic",
+        credential: "x-api-key",
+        secretPath: "eval/models/deepinfra",
+      },
+      {
+        name: "deepinfra-build",
+        upstream: "https://api.deepinfra.com/",
+        credential: "bearer",
+        secretPath: "eval/models/deepinfra",
+      },
+    ]);
+    expect(envOf(proxy).filter((e) => "valueFrom" in e)).toHaveLength(1);
+    const job = plain(fake.get<Job>("Job", NS, n.job) as Job);
+    expect(Object.keys(JSON.parse(job.FOREMAN_MODEL_BASE_URLS ?? ""))).toEqual([
+      "deepinfra",
+      "deepinfra-build",
+    ]);
   });
 
   it("holds a key in the Secret only: never in a Job, a policy or a Service", async () => {

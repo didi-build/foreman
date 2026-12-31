@@ -11,7 +11,18 @@
 // and bounds, so neither can drift. Errors name the field, never a value.
 import { DISCUSSION_REFUSALS } from "./council-discussion.ts";
 import { MAX_PULL_INS } from "./discussion-record.ts";
-import type { EvalPlanEntry, EvalRole } from "./model-eval.ts";
+import {
+  readBuildFacts,
+  readChatFacts,
+  type BuildFacts,
+  type ChatFacts,
+} from "./eval-facts.ts";
+import {
+  EVAL_ROLES,
+  isBuildRole,
+  type EvalPlanEntry,
+  type EvalRole,
+} from "./model-eval.ts";
 import { PERSONAS, type PersonaId } from "./personas.ts";
 import type {
   EvalCaseSet,
@@ -43,10 +54,21 @@ export const EVAL_REASONS: Readonly<Record<string, EvalOutcome>> = {
   should_resolve: "wrong",
   should_go_to_didi: "wrong",
   wrong_didi_reason: "wrong",
+  missing_act: "wrong",
+  extra_act: "wrong",
+  wrong_target: "wrong",
+  missing_point: "wrong",
+  should_build: "wrong",
+  should_stop: "wrong",
+  outside_scope: "wrong",
+  project_check_fails: "wrong",
+  case_check_fails: "wrong",
   answer_not_json: "unusable",
   answer_rejected: "unusable",
   citation_not_at_head: "unusable",
   discussion_rejected: "unusable",
+  no_report: "unusable",
+  nothing_pushed: "unusable",
   provider_error: "error",
   endpoint_unreachable: "error",
   max_turns: "error",
@@ -94,7 +116,6 @@ const RUN_ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const FACT_PATH =
   /^(?=.{1,200}$)(?!(?:.*\/)?\.{1,2}(?:\/|$))(?:[A-Za-z0-9_.@+-]+\/)*[A-Za-z0-9_.@+-]+$/;
 const ERROR_TYPE = /^[a-z0-9_]{0,64}$/;
-const ROLES: readonly EvalRole[] = ["qa", "triage", "council"];
 const CASE_SETS: readonly EvalCaseSet[] = ["open", "holdout"];
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
 const SERVED: readonly ServedTier[] = [...TIERS, "mixed"];
@@ -106,6 +127,8 @@ const TOKEN_FIELDS = [
 ] as const;
 
 export type EvalFacts =
+  | ChatFacts
+  | BuildFacts
   | { verdict: "pass" | "fail"; findingPaths: string[] }
   | { itemCount: number }
   | {
@@ -249,6 +272,10 @@ function readFacts(value: unknown, at: string, role: EvalRole): EvalFacts {
       itemCount: count(f.itemCount, `${at}.itemCount`, EVAL_RESULT_BOUNDS.maxItemCount),
     };
   }
+  if (role === "chat")
+    return readChatFacts(value) ?? fail(at, "is not a chat turn's facts");
+  if (isBuildRole(role))
+    return readBuildFacts(value) ?? fail(at, "is not a building run's facts");
   const f = object(
     value,
     at,
@@ -309,7 +336,7 @@ function readRecord(value: unknown, at: string): EvalRunRecord {
     "facts",
     "rejection",
   ]);
-  const role = oneOf(r.role, `${at}.role`, ROLES);
+  const role = oneOf(r.role, `${at}.role`, EVAL_ROLES);
   const outcome = oneOf(r.outcome, `${at}.outcome`, EVAL_OUTCOMES);
   const reason = matching(r.reason, `${at}.reason`, /^[a-z_]{1,40}$/);
   if (!Object.hasOwn(EVAL_REASONS, reason) || EVAL_REASONS[reason] !== outcome) {
@@ -448,6 +475,8 @@ function factsJson(facts: EvalFacts): Json {
     return { verdict: facts.verdict, findingPaths: [...facts.findingPaths] };
   }
   if ("itemCount" in facts) return { itemCount: facts.itemCount };
+  if ("speaker" in facts) return { speaker: facts.speaker, acts: [...facts.acts] };
+  if ("ended" in facts) return { ...facts };
   return {
     outcome: facts.outcome,
     changesProductDirection: facts.changesProductDirection,

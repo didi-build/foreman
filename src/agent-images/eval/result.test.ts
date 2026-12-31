@@ -212,7 +212,7 @@ describe("the weekly test job's result (unit: its contract and bounds, ADR 0117,
 
   it("can name every file of every case's tree as a finding's file", () => {
     for (const c of loadCases()) {
-      if (c.role === "council") continue;
+      if (!("tree" in c)) continue;
       for (const path of c.tree.files.keys()) expect(path, c.id).toMatch(FACT_PATH);
     }
   });

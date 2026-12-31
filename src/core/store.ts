@@ -2,6 +2,7 @@
 // implements it (src/adapters/store-postgres/). Shapes follow the factory schema (ADR 0104).
 // Ids and times are always passed in: the core takes them from its injected id source and
 // clock (D-162), so nothing here generates them.
+import type { EvalRole } from "./model-eval.ts";
 import type { DeployTargetName } from "./project-entry.ts";
 import type { RunPrice } from "./routing.ts";
 
@@ -546,7 +547,7 @@ export interface ModelEvalResult {
   caseVersion: number;
   /** The set its case was in when it ran (D-554). `open` for rows before migration 0043. */
   caseSet: EvalCaseSet;
-  role: "qa" | "triage" | "council";
+  role: EvalRole;
   model: string;
   provider: string;
   tier: ServiceTier;

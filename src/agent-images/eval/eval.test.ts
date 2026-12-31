@@ -10,8 +10,9 @@ import {
   readBotFiles,
 } from "../../adapters/contracts-file/bot-files.ts";
 import { firstRunPrice } from "../../core/routing-testing.ts";
-import { loadCases, type EvalCase } from "../../eval/cases.ts";
-import { buildCaseRun, type CaseRun } from "../../eval/inputs.ts";
+import type { AnswerRun, ChatRun } from "../../eval/inputs.ts";
+import type { ChatCase } from "../../eval/cases.ts";
+import { allCases, runOfCase, taskCases, type TaskCase } from "../../eval/testing.ts";
 import { PLACEHOLDER_CREDENTIAL } from "../shared/settings.ts";
 import {
   reply,
@@ -23,7 +24,10 @@ import {
 import { discussionSystemText, fencedInput } from "../claude-api/prompts.ts";
 import { structuredFrame } from "../claude-api/image.ts";
 import { runEvalImage, type EvalImageDeps } from "./image.ts";
-import { STAND_IN_PAGE, caseContextTools, caseDocsLookup } from "./week.ts";
+import { STAND_IN_PAGE } from "./stand-ins.ts";
+import { caseContextTools, caseDocsLookup } from "./week.ts";
+import { errorResult, type AgentResult } from "../shared/result.ts";
+import type { BuildOptions } from "./builder.ts";
 import type { EvalResult } from "./result.ts";
 
 // Integration: the weekly test job (ADR 0117, D-432) against a local fake of its egress proxy,
@@ -54,12 +58,11 @@ const FLEX_PRICE = {
 /** Each reply's usage: at Flex 0.0012 USD, at Standard 0.0024. */
 const USAGE = { input_tokens: 1000, output_tokens: 100, service_tier: "flex" };
 
-const cases = loadCases();
+const cases = taskCases;
+type TaskRun = Exclude<AnswerRun, ChatRun>;
 const bots = readBotFiles();
-const caseRuns = new Map<string, CaseRun>(
-  cases.map((c) => [c.id, buildCaseRun(c, bots, cases)]),
-);
-const caseById = (id: string) => cases.find((c) => c.id === id) as EvalCase;
+const caseRuns = new Map<string, TaskRun>(cases.map((c) => [c.id, runOfCase(c)]));
+const caseById = (id: string) => cases.find((c) => c.id === id) as TaskCase;
 
 const entry = (model: string, over: Record<string, unknown> = {}) => ({
   model,
@@ -99,6 +102,8 @@ function envFor(plan: unknown, extra: Record<string, string> = {}) {
       deepinfra: `${proxy.proxyUrl}/deepinfra`,
     }),
     FOREMAN_FLEX_CAPACITY_RETRIES: "0",
+    FOREMAN_OPENCODE_CLI: "/opt/opencode/bin/opencode",
+    FOREMAN_OPENCODE_CONFIG_HOME: "/opt/opencode/xdg-config",
     SECRET_PROJECTS_FOREMAN_MODELS_DEEPINFRA: FAKE_KEY,
     ...extra,
   };
@@ -137,13 +142,13 @@ function firstText(request: RecordedRequest): string {
 }
 
 /** The case a model request is for: the one whose input its first message carries. */
-function caseOf(request: RecordedRequest): EvalCase {
+function caseOf(request: RecordedRequest): TaskCase {
   const first = firstText(request);
   const found = cases.filter((c) =>
-    first.includes((caseRuns.get(c.id) as CaseRun).task.input),
+    first.includes((caseRuns.get(c.id) as TaskRun).task.input),
   );
   expect(found).toHaveLength(1);
-  return found[0] as EvalCase;
+  return found[0] as TaskCase;
 }
 
 /** A Council discussion's call, by its turn: a persona's view, or Product's answer. */
@@ -215,7 +220,7 @@ function lazyAnswer(request: RecordedRequest): FakeReply {
   );
 }
 
-const lazyOutcome = (c: EvalCase): [string, string] => {
+const lazyOutcome = (c: TaskCase): [string, string] => {
   if (c.role === "triage") return ["unusable", "answer_not_json"];
   if (c.role === "qa") {
     return c.expected.verdict === "pass"
@@ -831,7 +836,7 @@ describe("the weekly test job (integration: every case through the egress proxy,
       envFor([entry(A, { provider: "openai" })], {
         FOREMAN_MODEL_BASE_URLS: JSON.stringify({ openai: `${proxy.proxyUrl}/openai` }),
       }),
-      "FOREMAN_EVAL_PLAN entry 1 names a provider the qa bot file does not list",
+      "FOREMAN_EVAL_PLAN entry 1 names a provider the qa job cannot run on",
     );
     await refused(
       envFor([entry(A)], {
@@ -927,7 +932,7 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
     expect(code).toBe(0);
     const calls = proxy.modelRequests;
     expect(calls.map(speakerOf)).toEqual(["developer", "quality", "product"]);
-    const task = (caseRuns.get(ID) as CaseRun).task;
+    const task = (caseRuns.get(ID) as TaskRun).task;
     expect(task.discussion).toEqual({
       chair: "product",
       cast: ["developer", "quality"],
@@ -1104,8 +1109,8 @@ describe("a Council case as one discussion (integration: the image's runDiscussi
 
 describe("the documentation lookup's stand-in (unit: ADR 0119 slice 4b, never on the network)", () => {
   const triage = () => {
-    const c = cases.find((x) => x.role === "triage") as EvalCase;
-    return buildCaseRun(c, bots, cases) as CaseRun;
+    const c = cases.find((x) => x.role === "triage") as TaskCase;
+    return runOfCase(c) as TaskRun;
   };
 
   it("gives no lookup to a case whose task lists no hosts, as no bot file declares it yet", () => {
@@ -1120,7 +1125,7 @@ describe("the documentation lookup's stand-in (unit: ADR 0119 slice 4b, never on
     const run = {
       ...base,
       task: { ...base.task, docsLookupHosts: ["developer.mozilla.org", "vitest.dev"] },
-    } as CaseRun;
+    } as TaskRun;
     const lookup = caseDocsLookup(run);
     expect(lookup).toBeDefined();
     const frame = structuredFrame(
@@ -1152,6 +1157,115 @@ describe("the documentation lookup's stand-in (unit: ADR 0119 slice 4b, never on
     ).toEqual({
       content: "evil.example is not one of this run's trusted documentation sites.",
       isError: true,
+    });
+  });
+});
+
+describe("the chat and the building jobs (integration: through the fake proxy, ADR 0141)", () => {
+  const only = (...ids: string[]) => ({ FOREMAN_EVAL_CASES: ids.join(",") });
+  const chatCase = allCases.find((c) => c.id === "chat-what-needs-me") as ChatCase;
+  const chatEntry = entry(A, { roles: ["chat"] });
+
+  it("asks a chat case as the app's service asks a turn, and scores what the turn does", async () => {
+    proxy.respond = () => reply.text(JSON.stringify(chatCase.example), usage());
+    const { structured } = await run(envFor([chatEntry], only(chatCase.id)));
+    expect(proxy.modelRequests).toHaveLength(1);
+    const [request] = proxy.modelRequests as [RecordedRequest];
+    expect(request.path).toBe("/deepinfra/v1/messages");
+    expect(JSON.stringify(request.body.system)).toContain(
+      JSON.stringify(runOfCase(chatCase).question.instructions).slice(1, -1),
+    );
+    expect(firstText(request)).toContain("What needs me right now?");
+    expect(structured.runs).toMatchObject([
+      {
+        caseId: chatCase.id,
+        role: "chat",
+        outcome: "correct",
+        facts: { speaker: "product", acts: ["show_work"] },
+      },
+    ]);
+  });
+
+  it("gives a refused form its one second try, and then finds the answer unusable", async () => {
+    proxy.respond = () => reply.text(MODEL_PROSE, usage());
+    const { lines, structured } = await run(envFor([chatEntry], only(chatCase.id)));
+    expect(proxy.modelRequests).toHaveLength(2);
+    expect(structured.runs).toMatchObject([{ outcome: "unusable", turns: 2 }]);
+    expect(lines.join("\n")).not.toContain(MODEL_PROSE);
+  });
+
+  describe("a building case", () => {
+    const ids = ["developer-broken-recipes", "platform-nightly-backup"];
+    const plan = [entry(A, { roles: ["developer", "platform"] })];
+    const success = (costUsd: number): AgentResult => ({
+      ...errorResult(""),
+      status: "success",
+      finalText: MODEL_PROSE,
+      turns: 9,
+      costUsd,
+    });
+    const env = () => ({
+      ...envFor(plan, only(...ids)),
+      FOREMAN_MODEL_BASE_URLS: JSON.stringify({
+        "deepinfra-build": `${proxy.proxyUrl}/deepinfra-build`,
+      }),
+    });
+
+    it("runs on the coding runtime at its own address, with its job's limits, and is scored by its checks", async () => {
+      const asked: BuildOptions[] = [];
+      const { lines, structured } = await run(env(), {
+        runBuild: async (options) => {
+          asked.push(options);
+          const casePasses = asked.length === 1;
+          return {
+            result: success(0.02),
+            outcome: {
+              ended: "built",
+              changed: ["infra/backup.json", "src/store.ts"].slice(
+                casePasses ? 1 : 0,
+                casePasses ? 2 : 1,
+              ),
+              projectPasses: true,
+              casePasses,
+            },
+          };
+        },
+      });
+      expect(asked).toHaveLength(2);
+      expect(asked[0]).toMatchObject({
+        repository: "didi-build/recipe-box",
+        model: A,
+        modelApi: "openai-compatible",
+        modelBaseUrl: `${proxy.proxyUrl}/deepinfra-build/v1/openai`,
+        limits: bots.developer.limits,
+        tools: { cliPath: "/opt/opencode/bin/opencode" },
+      });
+      expect(new Set(asked.map(({ runId }) => runId)).size).toBe(2);
+      expect(structured.runs.map((r) => [r.role, r.outcome, r.reason])).toEqual([
+        ["developer", "correct", "as_expected"],
+        ["platform", "wrong", "case_check_fails"],
+      ]);
+      expect(structured.totals.spentUsd).toBe(0.04);
+      noOutputHolds(lines, MODEL_PROSE);
+    });
+
+    it("gets no more than what is left of the week's cap, and one that breaks ends only itself", async () => {
+      const caps: number[] = [];
+      const { structured } = await run(
+        { ...env(), FOREMAN_EVAL_CAP_USD: "3" },
+        {
+          runBuild: async ({ limits }) => {
+            caps.push(limits.maxUsd);
+            if (caps.length === 2) throw new Error("git is gone");
+            return { result: success(1), outcome: { ended: "no_report" } };
+          },
+        },
+      );
+      expect(caps).toEqual([3, 2]);
+      expect(structured.runs.map((r) => [r.outcome, r.reason])).toEqual([
+        ["unusable", "no_report"],
+        ["error", "run_error"],
+      ]);
     });
   });
 });

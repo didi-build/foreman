@@ -38,7 +38,11 @@ import { COUNCIL_CANNOT_RESOLVE } from "../core/guards/escalation.ts";
 import { outputProblem } from "../core/output-schema.ts";
 import type { PersonaId } from "../core/personas.ts";
 import { checkTriageAnswer, type TriageItem } from "../core/triage.ts";
+import type { BuildFacts, ChatFacts } from "../core/eval-facts.ts";
+import { judgeBuild, type BuildOutcome } from "./build-scoring.ts";
 import type {
+  BuildCase,
+  ChatCase,
   CouncilCase,
   DidiReason,
   EvalCase,
@@ -46,7 +50,8 @@ import type {
   QaCase,
   TriageCase,
 } from "./cases.ts";
-import type { CaseRun, CouncilRun, QaRun, TriageRun } from "./inputs.ts";
+import { actsOf, judgeTurn } from "./chat-scoring.ts";
+import type { AnswerRun, ChatRun, CouncilRun, QaRun, TriageRun } from "./inputs.ts";
 
 export type ScoreOutcome = "correct" | "wrong" | "unusable";
 
@@ -62,10 +67,21 @@ export const SCORE_CODES = {
   should_resolve: "wrong",
   should_go_to_didi: "wrong",
   wrong_didi_reason: "wrong",
+  missing_act: "wrong",
+  extra_act: "wrong",
+  wrong_target: "wrong",
+  missing_point: "wrong",
+  should_build: "wrong",
+  should_stop: "wrong",
+  outside_scope: "wrong",
+  project_check_fails: "wrong",
+  case_check_fails: "wrong",
   answer_not_json: "unusable",
   answer_rejected: "unusable",
   citation_not_at_head: "unusable",
   discussion_rejected: "unusable",
+  no_report: "unusable",
+  nothing_pushed: "unusable",
 } as const satisfies Record<string, ScoreOutcome>;
 export type ScoreCode = keyof typeof SCORE_CODES;
 
@@ -84,6 +100,8 @@ export type DiscussionRejection = (typeof DISCUSSION_REJECTIONS)[number];
 
 /** What a usable answer says, as the runner's check read it. No free text. */
 export type AnswerFacts =
+  | ChatFacts
+  | BuildFacts
   /** QA: the verdict, and each file its findings name once, in their order. */
   | { verdict: "pass" | "fail"; findingPaths: string[] }
   /** Triage: how many items it made. */
@@ -340,13 +358,32 @@ function scoreCouncil(
   );
 }
 
+/** A chat turn: the service's own check of the form, then what the case expects of it. */
+function scoreChat(c: ChatCase, run: ChatRun, text: string): Score {
+  const reading = run.question.read(text);
+  if ("problem" in reading)
+    return score("answer_rejected", `the turn is unusable: ${reading.problem}`);
+  const { speaker, planBefore } = run;
+  const verdict = judgeTurn(c.expected, reading.result, planBefore);
+  return score(verdict, `the turn is judged ${verdict}`, {
+    speaker,
+    acts: actsOf(reading.result, planBefore),
+  });
+}
+
+/** Scores what a building run pushed (./build-scoring.ts). */
+export function scoreBuild(c: BuildCase, outcome: BuildOutcome): Score {
+  const { verdict, facts } = judgeBuild(c.expected, outcome);
+  return score(verdict, `the work is judged ${verdict}`, facts);
+}
+
 /**
  * Scores the run's final text against the case, with a Council run's discussion record. The run
  * must be the case's own.
  */
 export function scoreAnswer(
-  c: EvalCase,
-  run: CaseRun,
+  c: Exclude<EvalCase, BuildCase>,
+  run: AnswerRun,
   finalText: string,
   discussion?: unknown,
 ): Score {
@@ -360,5 +397,7 @@ export function scoreAnswer(
       return scoreTriage(c, run as TriageRun, finalText);
     case "council":
       return scoreCouncil(c, run as CouncilRun, finalText, discussion);
+    case "chat":
+      return scoreChat(c, run as ChatRun, finalText);
   }
 }

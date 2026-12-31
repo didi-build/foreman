@@ -28,22 +28,65 @@
 // - **The sizes**: the proxy's request ceiling, its 429 allowance and the Job's deadline cover the
 //   whole week: every planned run's turn limit and Flex retries, the 429 allowance of each run, and
 //   every run's minute limit, each with a fixed bound.
+import { CHAT_LIMITS, CHAT_TASK_TYPE } from "./chat-run.ts";
 import type { EvalJobResult } from "./model-eval-result.ts";
 import { runPriceOf, type ModelCatalog, type RunPrice } from "./routing.ts";
 import type { RunCapacityLimits, RunLimits } from "./runs.ts";
-import type { Json, ModelEvalJob, ModelEvalResult, ServiceTier } from "./store.ts";
+import type {
+  AgentRole,
+  Json,
+  ModelEvalJob,
+  ModelEvalResult,
+  ServiceTier,
+} from "./store.ts";
 
 /** The setting that holds the weekly model test's plan and cap (migration 0027). */
 export const MODEL_EVAL_SETTING = "model_eval";
 
-/** The roles the weekly cases cover (D-427), each with its one task type. */
-export const EVAL_ROLES = ["qa", "triage", "council"] as const;
+/** The jobs whose cases build something in a repository (ADR 0141). */
+export const EVAL_BUILD_ROLES = ["developer", "platform", "designer"] as const;
+export type EvalBuildRole = (typeof EVAL_BUILD_ROLES)[number];
+export const isBuildRole = (role: string): role is EvalBuildRole =>
+  EVAL_BUILD_ROLES.includes(role as EvalBuildRole);
+
+/** The jobs the weekly cases cover (D-427, ADR 0141), each with its one task type. */
+export const EVAL_ROLES = [
+  "qa",
+  "triage",
+  "council",
+  "chat",
+  ...EVAL_BUILD_ROLES,
+] as const;
 export type EvalRole = (typeof EVAL_ROLES)[number];
 export const EVAL_TASK_TYPES: Readonly<Record<EvalRole, string>> = {
   qa: "qa:review",
   triage: "triage",
   council: "council",
+  chat: CHAT_TASK_TYPE,
+  developer: "developer:code",
+  platform: "developer:infra",
+  designer: "designer",
 };
+
+/** The bot file each job runs on. The chat has none: the app's service runs it. */
+export const EVAL_BOTS: Readonly<Record<Exclude<EvalRole, "chat">, AgentRole>> = {
+  qa: "qa",
+  triage: "triage",
+  council: "council",
+  developer: "developer",
+  platform: "developer",
+  designer: "designer",
+};
+
+/** A job's limits for one run: its bot file's for its task type, or the chat's own. */
+export function evalLimits(
+  role: EvalRole,
+  bots: Readonly<Record<AgentRole, RunLimits>>,
+  taskLimits: Readonly<Record<string, RunLimits>> = {},
+): RunLimits {
+  if (role === "chat") return { ...CHAT_LIMITS };
+  return taskLimits[EVAL_TASK_TYPES[role]] ?? bots[EVAL_BOTS[role]];
+}
 
 /** The baseline's cadences. Only one: the first Job of each calendar month, UTC (see above). */
 export const BASELINE_CADENCES = ["first_run_of_month"] as const;
@@ -520,6 +563,8 @@ export type WeekStart =
       capUsd: number;
       spentBeforeUsd: number;
       sizing: EvalSizing;
+      /** The cases of the jobs the plan covers, in id order. */
+      caseIds: string[];
       deadlineAt: Date;
       /** The key paths of the providers the plan uses, by provider: only these are read. */
       keyPaths: Record<string, string>;
@@ -559,6 +604,10 @@ export function planWeekStart(input: WeekStartInput): WeekStart {
     capUsd: settings.capUsd,
     spentBeforeUsd: spent,
     sizing,
+    // Only these: an image from before a job's first case knows none of them.
+    caseIds: input.cases
+      .filter(({ role }) => entries.some(({ roles }) => roles.includes(role)))
+      .map(({ id }) => id),
     deadlineAt: new Date(now.getTime() + sizing.deadlineMinutes * 60_000),
     keyPaths,
   };

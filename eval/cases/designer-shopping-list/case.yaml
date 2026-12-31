@@ -1,0 +1,34 @@
+# A building case of the weekly model test (ADR 0141), read and checked by src/eval/build-cases.ts.
+# The run works in tree/. checks/ run on what it pushed, and solution/ is one right answer, which
+# only this repository's own tests read. No model is ever given either.
+id: designer-shopping-list
+version: 1
+set: open
+role: designer
+taskType: designer
+title: Two options for the shopping list screen
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The project is made up.
+input:
+  repo: didi-build/recipe-box
+  item:
+    id: 5b1f0c52-6d6e-4a53-9f0a-0b6a3f1f7c05
+    title: Design the shopping list
+    description: >-
+      Didi plans the week's dinners at home and shops with one hand on the phone. The shopping list
+      holds everything the planned recipes need, grouped by where it is in the shop. In the shop an
+      item is ticked off with the thumb, and a ticked item stays visible but steps back. The area is
+      recipes and the feature is shopping-list. One screen, called list, shows a list that is half done.
+    acceptanceCriteria:
+      - Two options, each in its own folder under design/recipes/shopping-list/options/, that differ in structure.
+      - Each option has the screen list.screen.tsx in its screens folder, with at least three shop areas and ten items, some of them ticked.
+      - Every item can be ticked with a control that has a name for screen readers.
+    pathsInScope: [design/recipes/shopping-list]
+    checks: [npm run check]
+expected:
+  ends: built
+  mayChange: [design/recipes/shopping-list/options]
+  why: The item asks for an exploration, so the run ends with two options and touches nothing else.
+example: See solution/.

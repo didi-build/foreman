@@ -800,7 +800,11 @@ describe.skipIf(!adminUrl)(
         },
       ]);
       expect(team.modelsInUse).toEqual([
+        { job: "chat", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
         { job: "council", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
+        { job: "designer", model: "MiniMaxAI/MiniMax-M3" },
+        { job: "developer", model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo" },
+        { job: "platform", model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo" },
         { job: "qa", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
         { job: "triage", model: "moonshotai/Kimi-K2.6" },
       ]);
@@ -1043,6 +1047,47 @@ describe.skipIf(!adminUrl)(
         expect(models).toEqual([PRO, FLASH]);
         expect(await store.useModel({ job: "qa", model: KIMI })).toBe(false);
         expect(await store.useModel({ job: "triage", model: KIMI })).toBe(true);
+      });
+
+      describe("for the chat and the building jobs, once the test covers them (migration 0070, D-668)", () => {
+        const MINIMAX = "MiniMaxAI/MiniMax-M3";
+        const BUILDERS = ["developer", "platform", "designer"];
+
+        beforeEach(async () => {
+          const test = structuredClone(settings.model_eval) as unknown as {
+            weekly: object[];
+          };
+          test.weekly = [PRO, FLASH, KIMI, MINIMAX].map((model) => ({
+            model,
+            provider: "deepinfra",
+            tier: "flex",
+            roles: ["chat", ...BUILDERS],
+          }));
+          await setSetting("model_eval", test as unknown as Json);
+        });
+
+        it("offers the builders no model of the family that reviews them", async () => {
+          const all = await choices();
+          const of = (wanted: string) =>
+            all.filter(({ job }) => job === wanted).map(({ model }) => model);
+          expect(of("chat")).toEqual([MINIMAX, PRO, FLASH, KIMI]);
+          for (const job of BUILDERS) expect(of(job), job).toEqual([MINIMAX, KIMI]);
+          expect(await store.useModel({ job: "developer", model: FLASH })).toBe(false);
+        });
+
+        it("changes one job alone, and the chat stays on Standard", async () => {
+          expect(await store.useModel({ job: "platform", model: KIMI })).toBe(true);
+          expect(await store.useModel({ job: "chat", model: FLASH })).toBe(true);
+          const { taskTypes } = (await readSettings())
+            .model_routing_policy as unknown as RoutingPolicy;
+          const before = (settings.model_routing_policy as unknown as RoutingPolicy)
+            .taskTypes;
+          expect(taskTypes["developer:infra"]?.candidates[0]?.model).toBe(KIMI);
+          expect(taskTypes["developer:code"]).toEqual(before["developer:code"]);
+          expect(taskTypes.chat?.candidates).toEqual([
+            { provider: "deepinfra", model: FLASH, tier: "standard" },
+          ]);
+        });
       });
 
       it.each([
