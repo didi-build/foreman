@@ -14,6 +14,9 @@
 //   starts the next pass once the week has fewer finished Jobs than passes and none is open, so
 //   the fire that reads a pass's result may start the next one. The setting's field is optional
 //   and 1 when missing, so this code and migration 0042, which sets 3, land in either order.
+// - **The models** of a week are picked for each job from the setting's (D-671,
+//   src/core/model-eval-pick.ts): the one in use and the cheaper ones every week, the dearer ones
+//   once a month, and none that keeps losing to a cheaper one.
 // - **The baseline** runs in the first Job of each calendar month (UTC): a week includes Claude
 //   when no Claude run of a Job started in the same month has started (a skipped run does not
 //   count). So it is the first weekly Job of the month, and a month whose first Job ran no Claude
@@ -29,8 +32,14 @@
 //   whole week: every planned run's turn limit and Flex retries, the 429 allowance of each run, and
 //   every run's minute limit, each with a fixed bound.
 import { CHAT_LIMITS, CHAT_TASK_TYPE } from "./chat-run.ts";
+import { pickForWeek, type PickedWeek } from "./model-eval-pick.ts";
 import type { EvalJobResult } from "./model-eval-result.ts";
-import { runPriceOf, type ModelCatalog, type RunPrice } from "./routing.ts";
+import {
+  runPriceOf,
+  type ModelCatalog,
+  type RoutingPolicy,
+  type RunPrice,
+} from "./routing.ts";
 import type { RunCapacityLimits, RunLimits } from "./runs.ts";
 import type {
   AgentRole,
@@ -77,6 +86,16 @@ export const EVAL_BOTS: Readonly<Record<Exclude<EvalRole, "chat">, AgentRole>> =
   platform: "developer",
   designer: "designer",
 };
+
+/** The model each job uses now: the first candidate of its route. */
+export function modelsInUse(policy: RoutingPolicy): Partial<Record<EvalRole, string>> {
+  return Object.fromEntries(
+    EVAL_ROLES.flatMap((role) => {
+      const model = policy.taskTypes[EVAL_TASK_TYPES[role]]?.candidates[0]?.model;
+      return model === undefined ? [] : [[role, model]];
+    }),
+  );
+}
 
 /** A job's limits for one run: its bot file's for its task type, or the chat's own. */
 export function evalLimits(
@@ -139,7 +158,7 @@ export interface ModelEvalSettings {
   capUsd: number;
   /** How many times a week runs the set, one Job per pass (D-553). 1 when the field is missing. */
   passesPerWeek: number;
-  /** The models tested every week (D-429). */
+  /** The open models the test picks from each week (D-429, D-671). */
   weekly: EvalSettingEntry[];
   /** Claude's baseline, run once a month (D-429). */
   baseline: EvalSettingEntry[];
@@ -364,7 +383,7 @@ function planEntry(
   };
 }
 
-/** The week's plan: the weekly models, and Claude's baseline when `baseline` is true. */
+/** The week's plan: the week's models, and Claude's baseline when `baseline` is true. */
 export function weekPlan(
   settings: ModelEvalSettings,
   catalog: ModelCatalog,
@@ -462,6 +481,7 @@ export function weekSpentUsd(weekJobs: readonly ModelEvalJob[]): number | null {
 export interface EvalCaseRef {
   id: string;
   role: EvalRole;
+  version: number;
 }
 
 export interface EvalSizing {
@@ -547,7 +567,9 @@ export interface WeekStartInput {
   /** A role's limits for its case task type, from its bot file. */
   limits: (role: EvalRole) => RunLimits;
   capacity: RunCapacityLimits;
-  /** The stored Jobs since the start of the month and of the week, and every open one. */
+  /** The model each job uses now, by the routing policy (D-671). */
+  inUse: Readonly<Partial<Record<EvalRole, string>>>;
+  /** The stored Jobs of the last weeks, this week's and this month's included, and every open one. */
   jobs: readonly ModelEvalJob[];
   /** Their results. */
   results: readonly ModelEvalResult[];
@@ -560,6 +582,7 @@ export type WeekStart =
       baseline: boolean;
       entries: EvalPlanEntry[];
       leftOut: LeftOutModel[];
+      resting: PickedWeek["resting"];
       capUsd: number;
       spentBeforeUsd: number;
       sizing: EvalSizing;
@@ -589,7 +612,20 @@ export function planWeekStart(input: WeekStartInput): WeekStart {
   if (finishedPasses >= settings.passesPerWeek) return no("week_done");
   const baseline =
     settings.baseline.length > 0 && baselineDue(now, input.jobs, input.results);
-  const { entries, leftOut } = weekPlan(settings, input.catalog, baseline);
+  const picked = pickForWeek({
+    weekStart,
+    entries: settings.weekly,
+    catalog: input.catalog,
+    inUse: input.inUse,
+    cases: input.cases,
+    jobs: input.jobs,
+    results: input.results,
+  });
+  const { entries, leftOut } = weekPlan(
+    { ...settings, weekly: picked.entries },
+    input.catalog,
+    baseline,
+  );
   if (entries.length === 0) return no("no_model", leftOut);
   const sizing = evalSizing(input.cases, entries, input.limits, input.capacity);
   if (sizing === null) return no("plan_too_large", leftOut);
@@ -601,6 +637,7 @@ export function planWeekStart(input: WeekStartInput): WeekStart {
     baseline: entries.some((e) => e.baseline),
     entries,
     leftOut,
+    resting: picked.resting,
     capUsd: settings.capUsd,
     spentBeforeUsd: spent,
     sizing,

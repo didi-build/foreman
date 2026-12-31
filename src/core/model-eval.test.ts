@@ -58,9 +58,18 @@ const CASES: EvalCaseRef[] = [
   ...["a", "b", "c", "d", "e", "f", "g"].map((x) => ({
     id: `qa-${x}`,
     role: "qa" as const,
+    version: 1,
   })),
-  ...["a", "b", "c"].map((x) => ({ id: `triage-${x}`, role: "triage" as const })),
-  ...["a", "b"].map((x) => ({ id: `council-${x}`, role: "council" as const })),
+  ...["a", "b", "c"].map((x) => ({
+    id: `triage-${x}`,
+    role: "triage" as const,
+    version: 1,
+  })),
+  ...["a", "b"].map((x) => ({
+    id: `council-${x}`,
+    role: "council" as const,
+    version: 1,
+  })),
 ];
 const CAPACITY = { flexCapacityRetries: 3, maxRejectedModelRequests: 6 };
 const limits = (role: EvalRole) => evalLimits(role, REHEARSAL_RUN_LIMITS);
@@ -132,6 +141,7 @@ const input = (overrides: Partial<WeekStartInput> = {}): WeekStartInput => ({
   cases: CASES,
   limits,
   capacity: CAPACITY,
+  inUse: {},
   jobs: [],
   results: [],
   ...overrides,
@@ -427,6 +437,7 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
     const many = Array.from({ length: 101 }, (_, i) => ({
       id: `qa-${i}`,
       role: "qa" as const,
+      version: 1,
     }));
     expect(evalSizing(many, plan(false), limits, CAPACITY)).toBeNull();
     const slow = () => ({

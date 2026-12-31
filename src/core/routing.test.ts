@@ -167,7 +167,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
     failFast: false,
     onCapacity: "wait",
     policyVersion: "2026-12-31.1",
-    catalogVersion: "2026-12-06.1",
+    catalogVersion: "2026-12-31.1",
   };
 
   it.each([

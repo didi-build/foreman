@@ -53,9 +53,9 @@ if (!settings || !catalog) throw new Error(problems.join("; "));
 function spec(baseline = true): EvalJobSpec {
   const { entries } = weekPlan(settings as never, catalog as never, baseline);
   const cases = [
-    { id: "council-answer-in-plan", role: "council" as const },
-    { id: "qa-truncate-pass", role: "qa" as const },
-    { id: "triage-truncate-plan", role: "triage" as const },
+    { id: "council-answer-in-plan", role: "council" as const, version: 1 },
+    { id: "qa-truncate-pass", role: "qa" as const, version: 1 },
+    { id: "triage-truncate-plan", role: "triage" as const, version: 1 },
   ];
   const sizing = evalSizing(cases, entries, rehearsalLimits, {
     flexCapacityRetries: 3,

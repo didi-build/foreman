@@ -7,7 +7,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { parseModelEvalSettings } from "../../src/core/model-eval.ts";
+import {
+  EVAL_ROLES,
+  parseModelEvalSettings,
+  weekPlan,
+} from "../../src/core/model-eval.ts";
 import { runCostUsd } from "../../src/core/run-cost.ts";
 import {
   chooseRoute,
@@ -48,6 +52,9 @@ import {
   QWEN_CODER,
   qwenCoderRunPrice,
   SEEDED_MODEL_CATALOG,
+  MINIMAX_MODEL_CATALOG,
+  EVERY_JOB_MODEL_EVAL,
+  MIMO,
   SEEDED_MODEL_EVAL,
   MIGRATED_MODEL_EVAL,
   SEEDED_OUTPUT_TOKEN_NEEDS,
@@ -574,9 +581,10 @@ describe.skipIf(!adminUrl)(
         // Unchanged by 0024: 16000 for each task type, below the model's cap of 16,384. 0038
         // has since added QA's visual comparison's need (D-525) and 0041 removed it (D-551), and 0050 added the app's chat (D-595).
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's, then 0039's.
+        // 0024's change, then 0025's, then 0026's, then 0027's, then 0038's, then 0039's, then
+        // 0071's.
         expect(versionsLogged("model_catalog")).toBe(
-          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1,2026-12-05.1>2026-12-06.1",
+          "2026-10-31.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-18.3,2026-11-18.3>2026-11-19.1,2026-11-19.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-31.1",
         );
       });
 
@@ -1252,7 +1260,8 @@ describe.skipIf(!adminUrl)(
         );
         expect(seeded.ok, seeded.err).toBe(true);
         expect(JSON.parse(seeded.out)).toEqual(SEEDED_MODEL_EVAL);
-        expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
+        // And 0071 every job's models (D-671).
+        expect(evalSetting()).toEqual(EVERY_JOB_MODEL_EVAL);
         const problems: string[] = [];
         const read = parseModelEvalSettings(evalSetting(), problems);
         expect(problems).toEqual([]);
@@ -1359,7 +1368,7 @@ describe.skipIf(!adminUrl)(
           ).toEqual(catalog.models[KIMI]);
         } finally {
           sql(
-            `update factory.settings set value = '${JSON.stringify(MIGRATED_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
+            `update factory.settings set value = '${JSON.stringify(EVERY_JOB_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
           );
           setByHand("model_catalog", before.model_catalog ?? null);
         }
@@ -1385,7 +1394,6 @@ describe.skipIf(!adminUrl)(
       };
 
       it("adds three passes to the seeded setting, which the runner reads", () => {
-        expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
         const problems: string[] = [];
         expect(parseModelEvalSettings(evalSetting(), problems)?.passesPerWeek).toBe(3);
         expect(problems).toEqual([]);
@@ -1394,7 +1402,7 @@ describe.skipIf(!adminUrl)(
       it("changes nothing when it runs again, and keeps an operator's own number of passes", () => {
         try {
           expect(migrate()).not.toContain("NOTICE");
-          expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
+          expect(evalSetting()).toEqual(EVERY_JOB_MODEL_EVAL);
           setEval({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
           migrate();
           expect(evalSetting()).toEqual({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
@@ -1402,7 +1410,77 @@ describe.skipIf(!adminUrl)(
           migrate();
           expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
         } finally {
-          setEval(MIGRATED_MODEL_EVAL);
+          setEval(EVERY_JOB_MODEL_EVAL);
+        }
+      });
+    });
+
+    describe("every job's models in the weekly model test (migration 0071, D-671)", () => {
+      const evalSetting = (): Json =>
+        JSON.parse(
+          sql("select value::text from factory.settings where key = 'model_eval';").out,
+        ) as Json;
+      const setEval = (value: Json): void => {
+        const set = sql(
+          `update factory.settings set value = '${JSON.stringify(value)}'::jsonb, updated_by = 'didi', updated_at = ${AT} where key = 'model_eval';`,
+        );
+        expect(set.ok, set.err).toBe(true);
+      };
+      const migrate = (): string => {
+        const again = sql(
+          readFileSync("db/migrations/0071_model_test_picks_models.sql", "utf8"),
+        );
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+
+      it("names them, each with a price at its service level", () => {
+        const problems: string[] = [];
+        const setting = parseModelEvalSettings(evalSetting(), problems);
+        const catalog = parseModelCatalog(settings().model_catalog, problems);
+        expect(problems).toEqual([]);
+        if (!setting || !catalog) throw new Error("a setting cannot be read");
+        expect(weekPlan(setting, catalog, true).leftOut).toEqual([]);
+        expect(new Set(setting.weekly.flatMap(({ roles }) => roles))).toEqual(
+          new Set(EVAL_ROLES),
+        );
+      });
+
+      it("changes only the list when an operator changed the rest, and nothing when it runs again", () => {
+        try {
+          setEval({ ...MIGRATED_MODEL_EVAL, capUsd: 5 });
+          expect(migrate()).not.toContain("NOTICE");
+          const moved = { ...EVERY_JOB_MODEL_EVAL, capUsd: 5 };
+          expect(evalSetting()).toEqual(moved);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(evalSetting()).toEqual(moved);
+        } finally {
+          setEval(EVERY_JOB_MODEL_EVAL);
+        }
+      });
+
+      it("keeps an operator's own list and catalog entry", () => {
+        const before = settings().model_catalog as {
+          version: string;
+          models: Record<string, Json>;
+        };
+        const own = {
+          ...MIGRATED_MODEL_EVAL,
+          weekly: MIGRATED_MODEL_EVAL.weekly.slice(1),
+        };
+        const priced = {
+          version: "operator.cat",
+          models: { ...before.models, [MIMO]: { ...KIMI_ENTRY, family: "mimo" } },
+        };
+        try {
+          setEval(own);
+          setByHand("model_catalog", priced);
+          expect(migrate()).toContain("0071 left model_eval.weekly as it is");
+          expect(evalSetting()).toEqual(own);
+          expect(settings().model_catalog).toEqual(priced);
+        } finally {
+          setEval(EVERY_JOB_MODEL_EVAL);
+          setByHand("model_catalog", before);
         }
       });
     });
@@ -2491,7 +2569,7 @@ describe.skipIf(!adminUrl)(
           // 0040 has since moved Triage (D-531) and 0041 removed QA's visual route (D-551), each
           // under a new policy version.
           policyVersion: SEEDED_ROUTING_POLICY.version,
-          catalogVersion: "2026-12-06.1",
+          catalogVersion: SEEDED_MODEL_CATALOG.version,
           price: miniMaxRunPrice(),
         });
         // A million of each token served at Flex: 0.224 + 0.0448 + 0.224 (a cache write at the
@@ -2535,7 +2613,7 @@ describe.skipIf(!adminUrl)(
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-05.1'"),
-        ).toEqual([{ old: NEMOTRON_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
+        ).toEqual([{ old: NEMOTRON_MODEL_CATALOG, new: MINIMAX_MODEL_CATALOG }]);
       });
 
       it("admits QA's review after a Designer run on MiniMax M3: another family", () => {
@@ -2706,7 +2784,7 @@ describe.skipIf(!adminUrl)(
           failFast: false,
           onCapacity: "wait",
           policyVersion: SEEDED_ROUTING_POLICY.version,
-          catalogVersion: "2026-12-06.1",
+          catalogVersion: SEEDED_MODEL_CATALOG.version,
           price: kimiRunPrice(),
         });
         // A Triage run of about 14,000 input and 2,000 output tokens at Flex: 0.0084 + 0.0056.
@@ -2752,7 +2830,8 @@ describe.skipIf(!adminUrl)(
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
-        ).toEqual([]);
+          // 0071's later one only.
+        ).toEqual([{ old: MINIMAX_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
       });
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
@@ -2903,9 +2982,9 @@ describe.skipIf(!adminUrl)(
         // Neither visual task type has a route now: the Council's never had one (D-270).
         expect(route("qa", "qa:visual").routed).toBe(false);
         expect(route("council", "council:visual").routed).toBe(false);
-        // The catalog still lists Nemotron, under 0039's version.
+        // The catalog still lists Nemotron, under 0071's version.
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
-        expect((s.model_catalog as Catalog).version).toBe("2026-12-06.1");
+        expect((s.model_catalog as Catalog).version).toBe("2026-12-31.1");
         expect((s.model_catalog as Catalog).models[NEMOTRON]).toEqual(NEMOTRON_ENTRY);
         // One change of each, from the value 0040 and 0038 left: the only migration changes from
         // those values, as the version chain in 0019's block shows for the policy.
@@ -2927,7 +3006,8 @@ describe.skipIf(!adminUrl)(
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
-        ).toEqual([]);
+          // 0071's later one only.
+        ).toEqual([{ old: MINIMAX_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
       });
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
@@ -3044,7 +3124,7 @@ describe.skipIf(!adminUrl)(
           failFast: false,
           onCapacity: "wait",
           policyVersion: SEEDED_ROUTING_POLICY.version,
-          catalogVersion: "2026-12-06.1",
+          catalogVersion: SEEDED_MODEL_CATALOG.version,
           price: kimiRunPrice(),
         });
         // A Triage run of about 14,000 input and 2,000 output tokens at Standard: 0.0105 + 0.007.
@@ -3085,7 +3165,8 @@ describe.skipIf(!adminUrl)(
         ]);
         expect(
           migrationChanges("model_catalog", "old_value ->> 'version' = '2026-12-06.1'"),
-        ).toEqual([]);
+          // 0071's later one only.
+        ).toEqual([{ old: MINIMAX_MODEL_CATALOG, new: SEEDED_MODEL_CATALOG }]);
       });
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
