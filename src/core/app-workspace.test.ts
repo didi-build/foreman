@@ -78,6 +78,7 @@ function show(over: Partial<AppRecords>) {
         modelTest: [],
         modelTestWeeks: [],
         modelsInUse: [],
+        modelChoices: [],
       },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },

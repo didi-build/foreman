@@ -13,6 +13,7 @@ const show = (over: Partial<AppTeamRecords>) =>
       modelTest: [],
       modelTestWeeks: [],
       modelsInUse: [],
+      modelChoices: [],
       ...over,
     },
     TODAY,

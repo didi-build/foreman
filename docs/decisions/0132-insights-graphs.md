@@ -101,6 +101,18 @@ Didi wants the results of the weekly model tests in Insights, and picked "Which 
 4. **The holdout is still never sent** (D-554), and no case, answer or verdict is.
 5. **The older `team.modelTest` stays** for app versions that do not know the new numbers.
 
+## Added on 2026-12-31: Didi changes a job's model in Insights (D-667)
+
+Didi: "it would also be good if I can do that through the app on the insights page", about moving jobs to a cheaper model.
+
+1. **The model test card is where a job's model changes.** That is where the reason for a change shows. It covers reviewing, planning and the Council. The chat, the Developer and the Designer are not in the weekly test, so a change there would be a guess, and it stays a migration.
+2. **A job may use the models that the weekly test tests for it** and that a run could start on: priced, from an approved provider, with room for the job's output, and for QA not of the builders' family (D-158). The service sends these as `team.modelChoices`.
+3. **The database decides, not the service.** `factory.app_model_choices()` lists them and `factory.app_use_model(job, model)` changes one route to one of them (migration 0069). The app's role still cannot write the settings. So a stolen session or a fault in the service can only pick among tested models. The runner checks the same hard rules again for every run.
+4. **The service level of the job stays,** because Triage is at Standard for a reason (D-566). Each change gives the policy a version of its own, which every run records, and the settings log names `didi:app`.
+5. **It holds from the job's next run on.** A run that is going keeps its model.
+6. **Didi's tap is the decision.** The card shows the open cases of the job. The holdout stays out of the app (D-554) and is in the daily check, so a change made there does not cite it as D-555 asks of a migration. The way back is one tap.
+7. **A later migration must leave Didi's choice alone:** it moves an entry only when that is still the one it expects, as those before it do.
+
 ## How success is judged
 
 - The weekly model test's spending shows in the app.

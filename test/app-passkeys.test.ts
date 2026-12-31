@@ -74,6 +74,7 @@ beforeAll(async () => {
       store: {
         readRecords: () => Promise.reject(new Error("not read here")),
         changeSetting: noChat,
+        useModel: noChat,
         addAnswer: noChat,
         addClosure: noChat,
       },

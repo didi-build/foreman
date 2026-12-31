@@ -34,6 +34,7 @@ const NO_TEAM: AppInsightRecords["team"] = {
   modelTest: [],
   modelTestWeeks: [],
   modelsInUse: [],
+  modelChoices: [],
 };
 function show(over: Partial<Omit<AppInsightRecords, "latest">>) {
   return appInsights(

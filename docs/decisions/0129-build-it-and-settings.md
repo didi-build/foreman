@@ -46,6 +46,7 @@ Foreman reads `kill_switch` from the settings before each step. It has no way to
    | `daily_spend_call_usd`            | 1 to 1,000                 |
    - Each change is in the settings log, as every change is, with `didi:app` as its author.
    - It goes around Windmill on purpose. A pause that waits for the thing it should stop is not a pause. This changes one line of ADR 0126, which said that every later write goes through the runner. It still does for Foreman's work: ideas, items, decisions and runs.
+   - Since 2026-12-31 a second function changes the model of a tested job ([ADR 0132](./0132-insights-graphs.md), D-667). This one still refuses the routes.
    - Rejected: a direct right on the settings table. The role could then turn off dry run or change a model's route.
 
 6. **A paused project starts nothing new.** The new setting `paused_projects` lists project ids. For a project in it, the runner starts no agent run, merges no pull request and takes no tap on "Build it". A run that is already going finishes and its result is recorded, with the move it asks for. Its next step waits. The overall pause always wins, and a project cannot undo it.
