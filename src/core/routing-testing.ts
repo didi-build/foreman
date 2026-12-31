@@ -13,10 +13,11 @@ const SONNET = "claude-sonnet-5-5";
 const OPUS = "claude-opus-5-5";
 /** The Developer's model since migration 0024 (D-421); the Designer's from 0024 to 0039. */
 export const QWEN_CODER = "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo";
-/** QA's review and the Council's model since migration 0026 (D-425); Triage's until 0029. */
+/** The chat's model since 0054 (D-609); QA's review and the Council's from 0026 to 0068. */
 export const DEEPSEEK_PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
-/** The weekly model test's two other models, in the catalog since migration 0027 (D-429). */
+/** QA's review and the Council's model since migration 0068 (D-666), in the catalog since 0027. */
 export const DEEPSEEK_FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** Triage's model since migration 0040 (D-531), in the catalog since 0027. */
 export const KIMI = "moonshotai/Kimi-K2.6";
 /** QA's visual comparison's model since migration 0038 (D-525). */
 export const NEMOTRON = "nvidia/NVIDIA-Nemotron-3.5-Super-VL";
@@ -239,10 +240,9 @@ export const CHAT_SONNET_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0054 leaves it (D-609): the app's chat on DeepSeek V4 Pro on
- * DeepInfra, at Standard; every other entry is as 0050 left it. This is what a migrated store
- * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * DeepInfra, at Standard; every other entry is as 0050 left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const CHAT_DEEPSEEK_ROUTING_POLICY = {
   ...CHAT_SONNET_ROUTING_POLICY,
   version: "2026-12-28.1",
   taskTypes: {
@@ -251,6 +251,21 @@ export const SEEDED_ROUTING_POLICY = {
       candidates: [{ provider: "deepinfra", model: DEEPSEEK_PRO, tier: "standard" }],
       onCapacity: "wait",
     },
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0068 leaves it (D-666): QA's review and the Council on DeepSeek
+ * V4.1 Flash on DeepInfra Flex; every other entry is as 0054 left it. This is what a migrated store
+ * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...CHAT_DEEPSEEK_ROUTING_POLICY,
+  version: "2026-12-31.1",
+  taskTypes: {
+    ...CHAT_DEEPSEEK_ROUTING_POLICY.taskTypes,
+    "qa:review": deepInfraFlex(DEEPSEEK_FLASH),
+    council: deepInfraFlex(DEEPSEEK_FLASH),
   },
 } satisfies Json;
 
@@ -592,6 +607,11 @@ export function qwenCoderRunPrice(): RunPrice {
 /** The price a run on DeepSeek V4 Pro records (migration 0026): Standard and Flex. */
 export function deepSeekProRunPrice(): RunPrice {
   return deepInfraRunPrice(DEEPSEEK_PRO_ENTRY);
+}
+
+/** The price a run on DeepSeek V4.1 Flash records (catalog 0027, QA and the Council since 0068). */
+export function deepSeekFlashRunPrice(): RunPrice {
+  return deepInfraRunPrice(DEEPSEEK_FLASH_ENTRY);
 }
 
 /** The price a run on MiniMax M3 records (migration 0039): Standard and Flex. */

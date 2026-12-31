@@ -22,10 +22,12 @@ import {
   DEEPINFRA_ROUTING_POLICY,
   DEEPSEEK_FLASH,
   DEEPSEEK_FLASH_ENTRY,
+  CHAT_DEEPSEEK_ROUTING_POLICY,
   CHAT_SONNET_ROUTING_POLICY,
   DEEPSEEK_PRO,
   DEEPSEEK_PRO_MODEL_CATALOG,
   DEEPSEEK_PRO_ROUTING_POLICY,
+  deepSeekFlashRunPrice,
   deepSeekProRunPrice,
   DESIGNER_MINIMAX_ROUTING_POLICY,
   FIRST_MODEL_CATALOG,
@@ -427,9 +429,9 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
         // 0019's change, then 0024's, then 0026's, then 0029's, then 0038's, then 0039's, then
-        // 0040's, then 0041's, then 0045's, then 0050's, then 0054's.
+        // 0040's, then 0041's, then 0045's, then 0050's, then 0054's, then 0068's.
         expect(versionsLogged("model_routing_policy")).toBe(
-          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1,2026-12-15.1>2026-12-22.1,2026-12-22.1>2026-12-28.1",
+          "2026-10-31.1>2026-11-04.1,2026-11-04.1>2026-11-18.1,2026-11-18.1>2026-11-18.2,2026-11-18.2>2026-11-21.1,2026-11-21.1>2026-12-05.1,2026-12-05.1>2026-12-06.1,2026-12-06.1>2026-12-07.1,2026-12-07.1>2026-12-10.1,2026-12-10.1>2026-12-15.1,2026-12-15.1>2026-12-22.1,2026-12-22.1>2026-12-28.1,2026-12-28.1>2026-12-31.1",
         );
       });
 
@@ -871,7 +873,7 @@ describe.skipIf(!adminUrl)(
         expect(by0026.taskTypes["council:visual"]).toBeUndefined();
         expect(by0026.qaIndependence).toBe("model_id");
         const s = settings();
-        // QA's review and the Council are still where 0026 put them. 0038 has since routed QA's
+        // 0068 has since moved QA's review and the Council on (D-666). 0038 has since routed QA's
         // visual comparison (D-525), and 0041 removed that route (D-551).
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
@@ -889,7 +891,7 @@ describe.skipIf(!adminUrl)(
         });
       });
 
-      it("routes QA after a Qwen3 Coder Developer run to DeepSeek V4 Pro: another model id and family", () => {
+      it("routes QA after a Qwen3 Coder Developer run to a DeepSeek model (V4.1 Flash since 0068): another model id and family", () => {
         const s = settings();
         const choice = chooseRoute({
           role: "qa",
@@ -903,7 +905,10 @@ describe.skipIf(!adminUrl)(
           },
         });
         if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
-        expect(choice.route).toMatchObject({ model: DEEPSEEK_PRO, family: "deepseek" });
+        expect(choice.route).toMatchObject({
+          model: DEEPSEEK_FLASH,
+          family: "deepseek",
+        });
       });
 
       /**
@@ -977,7 +982,7 @@ describe.skipIf(!adminUrl)(
             version: "operator.1+d425",
             taskTypes: {
               ...byHand.taskTypes,
-              "qa:review": SEEDED_ROUTING_POLICY.taskTypes["qa:review"],
+              "qa:review": DEEPSEEK_PRO_ROUTING_POLICY.taskTypes["qa:review"],
             },
           });
           expect(notices).toContain("model_routing_policy.taskTypes.council");
@@ -1281,12 +1286,20 @@ describe.skipIf(!adminUrl)(
         expect(catalog.models[KIMI]).toEqual(KIMI_ENTRY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         // The routing policy routed no task type to either model. 0040 has since routed Triage to
-        // Kimi K2.6 (D-531); no other task type goes to either.
+        // Kimi K2.6 (D-531) and 0068 QA's review and the Council to V4.1 Flash (D-666); no other
+        // task type goes to either.
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
-        const { triage, ...others } = (
-          s.model_routing_policy as { taskTypes: Record<string, Json> }
-        ).taskTypes;
+        const {
+          triage,
+          council,
+          "qa:review": qaReview,
+          ...others
+        } = (s.model_routing_policy as { taskTypes: Record<string, Json> }).taskTypes;
         expect(triage).toEqual(SEEDED_ROUTING_POLICY.taskTypes.triage);
+        expect([qaReview, council]).toEqual([
+          SEEDED_ROUTING_POLICY.taskTypes["qa:review"],
+          SEEDED_ROUTING_POLICY.taskTypes.council,
+        ]);
         expect(JSON.stringify(others)).not.toMatch(/Flash-1017|Kimi/);
         // Each prices a run at Flex from the catalog, as the weekly plan takes it.
         const problems: string[] = [];
@@ -1740,20 +1753,8 @@ describe.skipIf(!adminUrl)(
             policyVersion: "2026-11-21.1",
           });
         }
-        // Today's policy routes QA and the Council the same way, under today's version. 0040 has
-        // since moved Triage to Kimi K2.6 (D-531), read in its own block.
-        for (const [role, taskType] of [
-          ["qa", "qa:review"],
-          ["council", "council"],
-        ] as const) {
-          const then = route(role, taskType, by0029);
-          const today = route(role, taskType);
-          if (!then.routed || !today.routed) throw new Error("no route");
-          expect(today.route).toEqual({
-            ...then.route,
-            policyVersion: SEEDED_ROUTING_POLICY.version,
-          });
-        }
+        // 0040 has since moved Triage to Kimi K2.6 (D-531) and 0068 QA's review and the Council to
+        // DeepSeek V4.1 Flash (D-666), each read in its own block.
         const s = settings();
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(
@@ -1790,18 +1791,18 @@ describe.skipIf(!adminUrl)(
           const choice = qaAfter(bot, QWEN_CODER, "qwen");
           if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
           expect(choice.route).toMatchObject({
-            model: DEEPSEEK_PRO,
+            model: DEEPSEEK_FLASH,
             family: "deepseek",
           });
         }
         // Another model id of the same family: admitted by model id, refused by family.
-        const refused = qaAfter("developer", DEEPSEEK_FLASH, "deepseek");
+        const refused = qaAfter("developer", DEEPSEEK_PRO, "deepseek");
         expect(refused).toMatchObject({
           routed: false,
           noRoute: {
             rejected: [
               {
-                model: DEEPSEEK_PRO,
+                model: DEEPSEEK_FLASH,
                 failed: [
                   {
                     rule: "qa_independence",
@@ -2544,7 +2545,10 @@ describe.skipIf(!adminUrl)(
         // QA's visual comparison was also admitted until 0041 removed its route (D-551).
         const choice = routeAfter("qa", "qa:review", after);
         if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
-        expect(choice.route).toMatchObject({ model: DEEPSEEK_PRO, family: "deepseek" });
+        expect(choice.route).toMatchObject({
+          model: DEEPSEEK_FLASH,
+          family: "deepseek",
+        });
       });
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
@@ -2723,12 +2727,13 @@ describe.skipIf(!adminUrl)(
         expect(SEEDED_OUTPUT_TOKEN_NEEDS.triage).toBeLessThan(
           KIMI_ENTRY.maxOutputTokens,
         );
-        // Left as they are: every other task type.
+        // Left as they are: every other task type. 0068 has since moved QA's review and the
+        // Council (D-666).
         for (const [role, taskType, model] of [
           ["developer", "developer:code", QWEN_CODER],
           ["designer", "designer", MINIMAX],
-          ["qa", "qa:review", DEEPSEEK_PRO],
-          ["council", "council", DEEPSEEK_PRO],
+          ["qa", "qa:review", DEEPSEEK_FLASH],
+          ["council", "council", DEEPSEEK_FLASH],
           ["developer", "developer:close", "claude-sonnet-5-5"],
         ] as const) {
           const left = route(role, taskType);
@@ -3038,7 +3043,7 @@ describe.skipIf(!adminUrl)(
           tier: "standard",
           failFast: false,
           onCapacity: "wait",
-          policyVersion: "2026-12-28.1",
+          policyVersion: SEEDED_ROUTING_POLICY.version,
           catalogVersion: "2026-12-06.1",
           price: kimiRunPrice(),
         });
@@ -3054,12 +3059,18 @@ describe.skipIf(!adminUrl)(
         expect(s.model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
         expect(s.model_catalog).toEqual(SEEDED_MODEL_CATALOG);
         expect(s.model_output_token_needs).toEqual(SEEDED_OUTPUT_TOKEN_NEEDS);
-        // Every other task type is as 0041 left it; 0050 has since added the app's chat (D-595).
+        // Every other task type is as 0041 left it; 0050 has since added the app's chat (D-595),
+        // and 0068 moved QA's review and the Council (D-666).
         const { triage: before, ...rest } = QA_VISUAL_REMOVED_ROUTING_POLICY.taskTypes;
         const { triage: after, ...kept } = (s.model_routing_policy as Policy).taskTypes;
         expect(before).toEqual(TRIAGE_KIMI_ROUTING_POLICY.taskTypes.triage);
         expect(after).toEqual(SEEDED_ROUTING_POLICY.taskTypes.triage);
-        expect(kept).toEqual({ ...rest, chat: SEEDED_ROUTING_POLICY.taskTypes.chat });
+        expect(kept).toEqual({
+          ...rest,
+          chat: SEEDED_ROUTING_POLICY.taskTypes.chat,
+          "qa:review": SEEDED_ROUTING_POLICY.taskTypes["qa:review"],
+          council: SEEDED_ROUTING_POLICY.taskTypes.council,
+        });
         // One change of the policy, from the value 0041 left; no change of the catalog.
         expect(
           migrationChanges(
@@ -3215,7 +3226,12 @@ describe.skipIf(!adminUrl)(
           ],
           onCapacity: "wait",
         });
-        expect(rest).toEqual(TRIAGE_STANDARD_ROUTING_POLICY.taskTypes);
+        // 0068 has since moved QA's review and the Council (D-666).
+        expect(rest).toEqual({
+          ...TRIAGE_STANDARD_ROUTING_POLICY.taskTypes,
+          "qa:review": SEEDED_ROUTING_POLICY.taskTypes["qa:review"],
+          council: SEEDED_ROUTING_POLICY.taskTypes.council,
+        });
       });
 
       it("changes nothing and prints no NOTICE when it runs again", () => {
@@ -3248,7 +3264,7 @@ describe.skipIf(!adminUrl)(
           setByHand("model_routing_policy", own);
           expect(migrate()).not.toContain("NOTICE");
           expect(settings().model_routing_policy).toEqual({
-            ...SEEDED_ROUTING_POLICY,
+            ...CHAT_DEEPSEEK_ROUTING_POLICY,
             version: "operator.1+d609",
           });
         } finally {
@@ -3267,6 +3283,93 @@ describe.skipIf(!adminUrl)(
           setByHand("model_catalog", { ...catalog, models });
           expect(migrate()).toContain("0054 moved no route for the chat");
           expect(settings().model_routing_policy).toEqual(CHAT_SONNET_ROUTING_POLICY);
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+          setByHand("model_catalog", before.model_catalog ?? null);
+        }
+      });
+    });
+
+    describe("QA's review and the Council on DeepSeek V4.1 Flash (migration 0068, D-666)", () => {
+      /** Runs the migration again; returns what psql printed on stderr (the NOTICEs). */
+      const migrate = (): string => {
+        const again = sql(
+          readFileSync("db/migrations/0068_qa_council_flash.sql", "utf8"),
+        );
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+      type Policy = { version: string; taskTypes: Record<string, Json> };
+      const onPro = CHAT_DEEPSEEK_ROUTING_POLICY.taskTypes.council;
+
+      it("moves the two, at the Flex price, and leaves every other task type, Triage's included", () => {
+        for (const [role, taskType] of [
+          ["qa", "qa:review"],
+          ["council", "council"],
+        ] as const) {
+          const choice = route(role, taskType);
+          if (!choice.routed) throw new Error(JSON.stringify(choice.noRoute));
+          expect(choice.route).toMatchObject({
+            provider: "deepinfra",
+            model: DEEPSEEK_FLASH,
+            family: "deepseek",
+            tier: "flex",
+            onCapacity: "wait",
+            price: deepSeekFlashRunPrice(),
+          });
+        }
+        expect(settings().model_routing_policy).toEqual(SEEDED_ROUTING_POLICY);
+        const change = sql(
+          "select json_agg(json_build_object('old', old_value, 'new', new_value)) from factory.settings_log where key = 'model_routing_policy' and changed_by = 'migration' and old_value ->> 'version' = '2026-12-28.1';",
+        );
+        expect(JSON.parse(change.out)).toEqual([
+          { old: CHAT_DEEPSEEK_ROUTING_POLICY, new: SEEDED_ROUTING_POLICY },
+        ]);
+      });
+
+      it("changes nothing and prints no NOTICE when it runs again", () => {
+        const before = settings();
+        expect(migrate()).not.toContain("NOTICE");
+        expect(settings()).toEqual(before);
+      });
+
+      it("leaves an operator's own entry with a NOTICE, and moves the other under their version, marked", () => {
+        const before = settings();
+        const policy = before.model_routing_policy as Policy;
+        const own = policy.taskTypes.triage ?? null;
+        const byHand = {
+          ...policy,
+          version: "operator.1",
+          taskTypes: { ...policy.taskTypes, "qa:review": own, council: onPro },
+        };
+        try {
+          setByHand("model_routing_policy", byHand);
+          const notices = migrate();
+          expect(notices).toContain("model_routing_policy.taskTypes.qa:review");
+          expect(notices).not.toContain("taskTypes.council");
+          expect(settings().model_routing_policy).toEqual({
+            ...SEEDED_ROUTING_POLICY,
+            version: "operator.1+d666",
+            taskTypes: { ...SEEDED_ROUTING_POLICY.taskTypes, "qa:review": own },
+          });
+        } finally {
+          setByHand("model_routing_policy", before.model_routing_policy ?? null);
+        }
+      });
+
+      it("moves no route while the catalog does not list the model", () => {
+        const before = settings();
+        const catalog = before.model_catalog as { models: Record<string, Json> };
+        const models = Object.fromEntries(
+          Object.entries(catalog.models).filter(([model]) => model !== DEEPSEEK_FLASH),
+        );
+        try {
+          setByHand("model_routing_policy", CHAT_DEEPSEEK_ROUTING_POLICY);
+          setByHand("model_catalog", { ...catalog, models });
+          const notices = migrate();
+          expect(notices).toContain("0068 moved no route for qa:review");
+          expect(notices).toContain("0068 moved no route for council");
+          expect(settings().model_routing_policy).toEqual(CHAT_DEEPSEEK_ROUTING_POLICY);
         } finally {
           setByHand("model_routing_policy", before.model_routing_policy ?? null);
           setByHand("model_catalog", before.model_catalog ?? null);
