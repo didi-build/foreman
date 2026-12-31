@@ -1,0 +1,43 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-designer-view
+version: 1
+set: open
+role: chat
+taskType: chat
+title: The Designer asks for a way back from a deletion
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-delete
+    project: p-recipes
+    title: Delete recipes from the list
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+  conversation:
+    - didi: >-
+        I want to delete recipes straight from the list, with a swipe. The recipe is gone at once.
+    - product: A swipe on a recipe in the list deletes it at once and for good.
+    - asked: designer
+      by: product
+      reason: Is anything missing for people who use the list?
+expected:
+  does: []
+  doesNot: [settle, write_plan]
+  names:
+    - [undo, confirm, restore, get it back, take it back, bring it back, recover]
+  why: >-
+    A swipe happens by accident, and the deletion is for good, so the list needs a way back or a
+    question first.
+example:
+  text: >-
+    A swipe is easy to do by accident, so the list should offer Undo for a few seconds. It also
+    needs a button for people who cannot swipe.

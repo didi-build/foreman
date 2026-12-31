@@ -156,9 +156,10 @@ export default tseslint.config(
     },
   },
   {
-    // Nothing outside the flow layer imports a flow: flows sit around the code, not inside it.
+    // Nothing outside the flow layer imports a flow: flows sit around the code, not inside it. The
+    // checks of a building case load the work they are given, by its path (ADR 0141).
     files: [CODE_FILES],
-    ignores: ["flows/**", "test/**"],
+    ignores: ["flows/**", "test/**", "eval/cases/*/checks/**"],
     plugins: { layers: layerBoundaries },
     rules: { "layers/layer-imports": ["error", { forbiddenDirs: ["flows"] }] },
   },

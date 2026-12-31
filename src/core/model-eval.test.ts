@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   baselineDue,
   EVAL_MAX_DEADLINE_MINUTES,
+  evalLimits,
   evalSizing,
   jobPlan,
   parseModelEvalSettings,
@@ -17,8 +18,10 @@ import {
   weekStartOf,
   weeksBefore,
   type EvalCaseRef,
+  type EvalRole,
   type ModelEvalSettings,
   type WeekStartInput,
+  MAX_PLAN_ENTRIES,
 } from "./model-eval.ts";
 import { parseModelCatalog, type ModelCatalog } from "./routing.ts";
 import {
@@ -55,12 +58,21 @@ const CASES: EvalCaseRef[] = [
   ...["a", "b", "c", "d", "e", "f", "g"].map((x) => ({
     id: `qa-${x}`,
     role: "qa" as const,
+    version: 1,
   })),
-  ...["a", "b", "c"].map((x) => ({ id: `triage-${x}`, role: "triage" as const })),
-  ...["a", "b"].map((x) => ({ id: `council-${x}`, role: "council" as const })),
+  ...["a", "b", "c"].map((x) => ({
+    id: `triage-${x}`,
+    role: "triage" as const,
+    version: 1,
+  })),
+  ...["a", "b"].map((x) => ({
+    id: `council-${x}`,
+    role: "council" as const,
+    version: 1,
+  })),
 ];
 const CAPACITY = { flexCapacityRetries: 3, maxRejectedModelRequests: 6 };
-const limits = (role: "qa" | "triage" | "council") => REHEARSAL_RUN_LIMITS[role];
+const limits = (role: EvalRole) => evalLimits(role, REHEARSAL_RUN_LIMITS);
 
 /** Sunday 2026-11-22, 07:17 UTC: the first fire of its week. */
 const SUNDAY = new Date("2026-11-22T07:17:00Z");
@@ -129,6 +141,7 @@ const input = (overrides: Partial<WeekStartInput> = {}): WeekStartInput => ({
   cases: CASES,
   limits,
   capacity: CAPACITY,
+  inUse: {},
   jobs: [],
   results: [],
   ...overrides,
@@ -193,7 +206,7 @@ describe("the model_eval setting (unit: D-204, D-429, D-433)", () => {
       "an unknown role",
       {
         ...SEEDED_MODEL_EVAL,
-        weekly: [{ ...SEEDED_MODEL_EVAL.weekly[0], roles: ["developer"] }],
+        weekly: [{ ...SEEDED_MODEL_EVAL.weekly[0], roles: ["writer"] }],
       },
       /weekly\[0\]\.roles/,
     ],
@@ -243,13 +256,13 @@ describe("the model_eval setting (unit: D-204, D-429, D-433)", () => {
     expect(problems.join("; ")).not.toContain("platform/github");
   });
 
-  it("refuses more than eight models in all, as the test job takes them", () => {
-    const many = Array.from({ length: 7 }, (_, i) => ({
+  it("refuses more than twelve models in all, as the test job takes them", () => {
+    const many = Array.from({ length: MAX_PLAN_ENTRIES - 1 }, (_, i) => ({
       ...SEEDED_MODEL_EVAL.weekly[0],
       model: `org/model-${i}`,
     }));
     expect(problemsOf({ ...SEEDED_MODEL_EVAL, weekly: many }).join()).toMatch(
-      /at most 8 models/,
+      /at most 12 models/,
     );
   });
 });
@@ -424,6 +437,7 @@ describe("the Job's sizes (unit: D-432, O-156)", () => {
     const many = Array.from({ length: 101 }, (_, i) => ({
       id: `qa-${i}`,
       role: "qa" as const,
+      version: 1,
     }));
     expect(evalSizing(many, plan(false), limits, CAPACITY)).toBeNull();
     const slow = () => ({

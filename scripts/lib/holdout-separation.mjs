@@ -5,18 +5,28 @@
 // only; scripts/check-holdout-separation.mjs feeds them a pull request's changed paths.
 
 /**
- * What the weekly set reads, as path prefixes: the bot files and personas, the task types, and
+ * What the weekly set reads, as path prefixes: the bot files and personas, the chat's text, the task
+ * types, and
  * the input builders, frames and answer checks the harness takes from the runner (ADR 0117, "Inputs,
  * built by the runner's own builders" and "Scoring"). A folder ends with a slash.
  */
 export const SET_READS = [
   "contracts/bots/",
   "contracts/personas/",
+  "contracts/chat.yaml",
   "contracts/task-types.yaml",
   "src/eval/inputs.ts",
   "src/eval/change.ts",
   "src/eval/scoring.ts",
+  "src/eval/build-scoring.ts",
+  "src/eval/chat-scoring.ts",
   "src/agent-images/claude-api/",
+  "src/agent-images/opencode/",
+  "src/agent-images/eval/builder.ts",
+  "src/core/chat-forms.ts",
+  "src/core/chat-question.ts",
+  "src/core/chat-text.ts",
+  "src/core/chat.ts",
   "src/core/task-input.ts",
   "src/core/triage.ts",
   "src/core/track-paths.ts",

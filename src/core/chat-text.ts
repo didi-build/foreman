@@ -1,7 +1,7 @@
 // What a chat's model call reads after its instructions (ADR 0128): the conversation as data, then
 // one closing part that says how things stand and who speaks now. Pure. Every quoted text sits
 // between tags that no text inside can close.
-import type { AppWork, AppWorkspace } from "./app-workspace.ts";
+import type { AppHealth, AppWork, AppWorkspace } from "./app-workspace.ts";
 import type { ChatEvent, ChatPlan, NextTurn } from "./chat.ts";
 import type { ProjectProposal } from "./project-proposals.ts";
 import { PERSONA_NAMES, type PersonaId } from "./personas.ts";
@@ -91,9 +91,26 @@ const otherWork = (work: AppWork): string => {
   ].join("\n");
 };
 
+/** What is broken in a project's repository, one line each (ADR 0140). */
+function brokenIn(health: AppHealth | null): string[] {
+  if (health === null) return [];
+  const { mainPasses, pullRequests, securityHoles, codeFindings } = health;
+  return [
+    ...(mainPasses === false ? ["the main code fails its checks"] : []),
+    ...pullRequests
+      .filter(({ passes }) => passes === false)
+      .map(
+        ({ number, title, isUpdate }) =>
+          `${isUpdate ? "version update, " : ""}pull request ${number} fails its checks: ${title}`,
+      ),
+    ...(securityHoles ? [`known security holes: ${securityHoles}`] : []),
+    ...(codeFindings ? [`problems the code scan found: ${codeFindings}`] : []),
+  ];
+}
+
 /** How a thread stands, and who speaks. */
 export function threadTurn(options: {
-  project: { name: string; hosting: string };
+  project: { name: string; hosting: string; health: AppHealth | null };
   title: string;
   plan: ChatPlan;
   team: readonly PersonaId[];
@@ -110,6 +127,12 @@ export function threadTurn(options: {
   const { draft } = plan;
   return [
     quoted("project", `${project.name}, hosted on ${project.hosting}`),
+    quoted(
+      "broken_on_github",
+      brokenIn(project.health)
+        .map((line) => `- ${line}`)
+        .join("\n") || "nothing known",
+    ),
     quoted("idea", title),
     quoted(
       "other_work_in_this_project",
@@ -200,17 +223,40 @@ function statusOf(work: AppWork, projectName: string): string {
   ].join("; ");
 }
 
+/** Whether it waits for Didi, by the rule of the app's own list. */
+const needsDidi = ({ needs, waitsOn }: AppWork): boolean =>
+  needs.some(({ request }) => request?.answered !== true) ||
+  waitsOn.some(({ ended }) => ended);
+
+/** What Didi wrote that nobody has answered yet, oldest first. */
+function unanswered(events: readonly ChatEvent[]): string[] {
+  const seen = Math.max(
+    0,
+    ...events.map((event) => (event.kind === "persona" ? event.seen : 0)),
+  );
+  return events.flatMap((event) =>
+    event.kind === "didi" && event.seq > seen ? [event.text] : [],
+  );
+}
+
 /** What the main chat knows of every project: the short status list of ADR 0125. */
 export function mainTurn(
   workspace: Pick<AppWorkspace, "today" | "projects" | "works" | "costs" | "settings">,
   /** The projects proposed in the chat (./project-proposals.ts). */
   proposals: readonly string[] = [],
+  events: readonly ChatEvent[] = [],
 ): string {
+  const asked = unanswered(events);
   const names = new Map(workspace.projects.map(({ id, name }) => [id, name]));
   const nameOf = (id: string | null): string =>
     id === null ? "the main chat" : (names.get(id) ?? "a removed project");
   const projects = workspace.projects.filter(({ archivedAt }) => archivedAt === null);
   const works = workspace.works.slice(0, STATUS_WORKS);
+  // Counted here, since a model that picks them out of the status list leaves some out.
+  const needing = workspace.works.filter(needsDidi);
+  const broken = projects.flatMap(({ name, health }) =>
+    brokenIn(health).map((line) => `- ${name}: ${line}`),
+  );
   const spent = new Map<string, number>();
   for (const { projectId, usd } of workspace.costs)
     spent.set(nameOf(projectId), (spent.get(nameOf(projectId)) ?? 0) + usd);
@@ -236,7 +282,22 @@ export function mainTurn(
     ...(workspace.works.length > works.length
       ? [`The list shows the newest ${works.length} of ${workspace.works.length}.`]
       : []),
+    quoted(
+      "needs_didi_now",
+      [
+        `${needing.length} in all`,
+        ...needing.map(
+          ({ id, projectId, title }) =>
+            `- id ${id}, project ${nameOf(projectId)}: ${title}`,
+        ),
+      ].join("\n"),
+    ),
+    quoted("broken_on_github", broken.join("\n") || "nothing known"),
     quoted("costs_of_the_last_seven_days", costs.join("\n") || "none"),
+    // Said again after the lists, or a model answers an older message that they fit better.
+    ...(asked.length > 0
+      ? ["Answer this, and nothing older:", quoted("didi", asked.join("\n\n"))]
+      : []),
     speakerLine("product"),
   ].join("\n");
 }

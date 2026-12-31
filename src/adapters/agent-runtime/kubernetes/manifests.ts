@@ -932,10 +932,13 @@ export function modelSecretEnv(
   spec: Pick<KubernetesRunSpec, "providers">,
   secretName: string,
 ): EnvVar[] {
-  return spec.providers.flatMap((provider) => {
-    if (!provider.secretPath) return [];
-    const key = secretEnvName(provider.secretPath);
-    return [secretEnv(key, secretName, key)];
+  // Two routes can share a key, and a variable is named once.
+  const paths = new Set(
+    spec.providers.flatMap(({ secretPath }) => (secretPath ? [secretPath] : [])),
+  );
+  return [...paths].map((path) => {
+    const key = secretEnvName(path);
+    return secretEnv(key, secretName, key);
   });
 }
 

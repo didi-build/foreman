@@ -13,10 +13,11 @@ const SONNET = "claude-sonnet-5-5";
 const OPUS = "claude-opus-5-5";
 /** The Developer's model since migration 0024 (D-421); the Designer's from 0024 to 0039. */
 export const QWEN_CODER = "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo";
-/** QA's review and the Council's model since migration 0026 (D-425); Triage's until 0029. */
+/** The chat's model since 0054 (D-609); QA's review and the Council's from 0026 to 0068. */
 export const DEEPSEEK_PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
-/** The weekly model test's two other models, in the catalog since migration 0027 (D-429). */
+/** QA's review and the Council's model since migration 0068 (D-666), in the catalog since 0027. */
 export const DEEPSEEK_FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+/** Triage's model since migration 0040 (D-531), in the catalog since 0027. */
 export const KIMI = "moonshotai/Kimi-K2.6";
 /** QA's visual comparison's model since migration 0038 (D-525). */
 export const NEMOTRON = "nvidia/NVIDIA-Nemotron-3.5-Super-VL";
@@ -239,10 +240,9 @@ export const CHAT_SONNET_ROUTING_POLICY = {
 
 /**
  * The routing policy as migration 0054 leaves it (D-609): the app's chat on DeepSeek V4 Pro on
- * DeepInfra, at Standard; every other entry is as 0050 left it. This is what a migrated store
- * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ * DeepInfra, at Standard; every other entry is as 0050 left it.
  */
-export const SEEDED_ROUTING_POLICY = {
+export const CHAT_DEEPSEEK_ROUTING_POLICY = {
   ...CHAT_SONNET_ROUTING_POLICY,
   version: "2026-12-28.1",
   taskTypes: {
@@ -251,6 +251,21 @@ export const SEEDED_ROUTING_POLICY = {
       candidates: [{ provider: "deepinfra", model: DEEPSEEK_PRO, tier: "standard" }],
       onCapacity: "wait",
     },
+  },
+} satisfies Json;
+
+/**
+ * The routing policy as migration 0068 leaves it (D-666): QA's review and the Council on DeepSeek
+ * V4.1 Flash on DeepInfra Flex; every other entry is as 0054 left it. This is what a migrated store
+ * holds, so the tests seed it; test/db/runs.test.ts and test/db/schema.test.ts check it is equal.
+ */
+export const SEEDED_ROUTING_POLICY = {
+  ...CHAT_DEEPSEEK_ROUTING_POLICY,
+  version: "2026-12-31.1",
+  taskTypes: {
+    ...CHAT_DEEPSEEK_ROUTING_POLICY.taskTypes,
+    "qa:review": deepInfraFlex(DEEPSEEK_FLASH),
+    council: deepInfraFlex(DEEPSEEK_FLASH),
   },
 } satisfies Json;
 
@@ -420,14 +435,43 @@ export const MINIMAX_ENTRY = {
   priceReadOn: "2026-12-06",
 };
 
+/** The model catalog as migration 0039 leaves it (D-527): MiniMax M3 added, a new version. */
+export const MINIMAX_MODEL_CATALOG = {
+  version: "2026-12-06.1",
+  models: { ...NEMOTRON_MODEL_CATALOG.models, [MINIMAX]: MINIMAX_ENTRY },
+} satisfies Json;
+
+export const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
+export const GLM_FLASH = "zai-org/GLM-5.3-Flash";
+
+/** What migration 0071 adds for the weekly test (D-671): DeepInfra lists no Flex rate for either. */
+const standardOnly = (
+  family: string,
+  standard: { input: number; cachedInput: number; output: number },
+) => ({
+  provider: "deepinfra",
+  family,
+  tiers: ["standard"],
+  pricePerMTok: { standard },
+  maxOutputTokens: 16384,
+  resold: false,
+  priceSource:
+    "DeepInfra public model list (api.deepinfra.com/models/list): input and output prices and the cached input rate",
+  priceReadOn: "2026-12-31",
+});
+
 /**
- * The model catalog as migration 0039 leaves it (D-527): MiniMax M3 added, a new version. This is
- * what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * The model catalog as migration 0071 leaves it (D-671): MiMo V2.6 Pro and GLM 5.3 Flash added, a
+ * new version. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
  * test/db/schema.test.ts check it is equal.
  */
 export const SEEDED_MODEL_CATALOG = {
-  version: "2026-12-06.1",
-  models: { ...NEMOTRON_MODEL_CATALOG.models, [MINIMAX]: MINIMAX_ENTRY },
+  version: "2026-12-31.1",
+  models: {
+    ...MINIMAX_MODEL_CATALOG.models,
+    [MIMO]: standardOnly("mimo", { input: 0.387, cachedInput: 0.00324, output: 0.783 }),
+    [GLM_FLASH]: standardOnly("glm", { input: 0.15, cachedInput: 0.03, output: 0.5 }),
+  },
 } satisfies Json;
 
 /** The `model_eval` setting migration 0027 seeds (D-204, D-429, D-433). */
@@ -456,6 +500,37 @@ export const SEEDED_MODEL_EVAL = {
 export const MIGRATED_MODEL_EVAL = {
   ...SEEDED_MODEL_EVAL,
   passesPerWeek: 3,
+} satisfies Json;
+
+const EVERY_JOB = [
+  "qa",
+  "triage",
+  "council",
+  "chat",
+  "developer",
+  "platform",
+  "designer",
+];
+
+/** The `model_eval` setting after migration 0071: every job's models (D-671). */
+export const EVERY_JOB_MODEL_EVAL = {
+  ...MIGRATED_MODEL_EVAL,
+  weekly: (
+    [
+      [DEEPSEEK_PRO, "flex", ["chat"]],
+      [DEEPSEEK_FLASH, "flex", ["qa", "triage", "council", "chat"]],
+      [KIMI, "flex", EVERY_JOB],
+      [MIMO, "standard", EVERY_JOB],
+      [GLM_FLASH, "standard", EVERY_JOB],
+      [QWEN_CODER, "flex", ["developer", "platform"]],
+      [MINIMAX, "flex", ["developer", "platform", "designer"]],
+    ] as const
+  ).map(([model, tier, roles]) => ({
+    model,
+    provider: "deepinfra",
+    tier,
+    roles: [...roles],
+  })),
 } satisfies Json;
 
 /**
@@ -592,6 +667,11 @@ export function qwenCoderRunPrice(): RunPrice {
 /** The price a run on DeepSeek V4 Pro records (migration 0026): Standard and Flex. */
 export function deepSeekProRunPrice(): RunPrice {
   return deepInfraRunPrice(DEEPSEEK_PRO_ENTRY);
+}
+
+/** The price a run on DeepSeek V4.1 Flash records (catalog 0027, QA and the Council since 0068). */
+export function deepSeekFlashRunPrice(): RunPrice {
+  return deepInfraRunPrice(DEEPSEEK_FLASH_ENTRY);
 }
 
 /** The price a run on MiniMax M3 records (migration 0039): Standard and Flex. */

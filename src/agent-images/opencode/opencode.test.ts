@@ -3341,6 +3341,18 @@ describe("the run's report (unit: the final message's foreman-report block, N-44
     });
   });
 
+  it.each(["</think>", "</mm:think>", " </mm:think> "])(
+    "takes a block right after %s, the end mark of a model's reasoning (D-670)",
+    (mark) => {
+      const block =
+        '```foreman-report\n{"pullRequestTitle": "t", "docsNote": {"impact": "none"}}\n```';
+      expect(parseRunReport(`${mark}${block}`)).toEqual(parseRunReport(block));
+      expect(parseRunReport(`Some words ${block}`)).toEqual({
+        problem: "there is no foreman-report block",
+      });
+    },
+  );
+
   it("does not take a block with another info string", () => {
     expect(
       parseRunReport(

@@ -1693,14 +1693,18 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
       WINDMILL_FORM_USERNAME: "${{ vars.WINDMILL_FORM_USERNAME }}",
     });
     // Then the same upload to Foreman's own Windmill, with its own token and paused schedules, and
-    // a report of its own (D-664).
+    // a report of its own (D-672).
     expect(deploy.steps[4]?.env).toEqual({
       WINDMILL_DEPLOY_TOKEN: "${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}",
       WINDMILL_FORM_USERNAME: "admin",
       WINDMILL_HOST: "windmill.didi.build",
       SCHEDULES: "off",
     });
-    expect(deploy.steps[4]?.run).toBe(
+    // Until Didi has made that token, the step says so and ends well.
+    const own = deploy.steps[4]?.run ?? "";
+    const guard = /if \[ -z "\$WINDMILL_DEPLOY_TOKEN" \]; then\n.*\n\s*exit 0\nfi\n/;
+    expect(own).toMatch(guard);
+    expect(own.replace(guard, "")).toBe(
       deploy.steps[3]?.run?.replace("windmill-deploy.md", "windmill-own-deploy.md"),
     );
     expect(raw.match(/\$\{\{[^}]*vars\.[^}]*\}\}/g)).toEqual([

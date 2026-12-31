@@ -17,6 +17,7 @@ import type { Sessions } from "../src/app-server/sessions.ts";
 import type { AppAnswer } from "../src/core/app-answers.ts";
 import type { ClosureChange } from "../src/core/closures.ts";
 import type { SettingChange } from "../src/core/app-settings.ts";
+import type { AppModelInUse } from "../src/core/app-team.ts";
 import type { AppMessage } from "../src/core/app-chats.ts";
 import {
   appWorkspace,
@@ -74,6 +75,7 @@ let store: MemoryChatStore;
 let chat: Chat;
 let buildStarts: number;
 let changes: SettingChange[];
+let modelChanges: AppModelInUse[];
 let isWindmillDown: boolean;
 let answers: AppAnswer[];
 let answerKept: AnswerKept;
@@ -141,6 +143,7 @@ async function start(): Promise<void> {
         modelTest: [],
         modelTestWeeks: [],
         modelsInUse: [],
+        modelChoices: [],
       },
       latest: { runs: [], moves: [], deliveries: [], scans: [] },
     },
@@ -180,6 +183,10 @@ async function start(): Promise<void> {
           changes.push(change);
           return !JSON.stringify(change).includes("p9");
         },
+        useModel: async (change) => {
+          modelChanges.push(change);
+          return change.model !== "maker/other";
+        },
         addAnswer: async (given) => {
           answers.push(given);
           return answerKept;
@@ -212,6 +219,7 @@ beforeEach(async () => {
   isProxySet = true;
   buildStarts = 0;
   changes = [];
+  modelChanges = [];
   isWindmillDown = false;
   answers = [];
   answerKept = { kept: "added" };
@@ -370,7 +378,7 @@ describe("a thread", () => {
     answer = async (request) => {
       if (conversationOf(request).includes("And on the web")) return { text: "Both." };
       await first.until;
-      return { text: "On the phone." };
+      return { text: "On the phone?" };
     };
     await send("t1", "Search on the phone");
     await expect.poll(() => requests.length).toBe(1);
@@ -378,19 +386,19 @@ describe("a thread", () => {
     first.release();
     await chat.settled();
     expect(inShort(await shown("t1")).slice(2)).toEqual([
-      "product: On the phone.",
+      "product: On the phone?",
       "product: Both.",
     ]);
   });
 
   it("is picked up again after a restart, with the persona whose turn it was", async () => {
     store.put("t1", "p1", didi(), said("product", 1), asked("quality", "product", 1));
-    answer = (request) => ({ text: `I am ${speaker(request)}.` });
+    answer = (request) => ({ text: `Is this ${speaker(request)}?` });
     await chat.resume();
     await chat.settled();
     expect(inShort(await shown("t1")).slice(-2)).toEqual([
-      "quality: I am Quality.",
-      "product: I am Product.",
+      "quality: Is this Quality?",
+      "product: Is this Product?",
     ]);
   });
 });
@@ -580,6 +588,30 @@ describe("the settings", () => {
     const pause = { name: "paused", value: true };
     expect((await post("/settings", pause, { headers })).status).toBe(401);
     expect(changes).toEqual([]);
+  });
+});
+
+describe("a job's model (D-667)", () => {
+  const use = (body: object) => post("/models", body);
+
+  it("is changed to one the job may use", async () => {
+    const change = { job: "qa", model: "maker/model-2" };
+    expect((await use(change)).status).toBe(204);
+    expect(modelChanges).toEqual([change]);
+  });
+
+  it("answers for a model the job may not use, and for no job at all", async () => {
+    expect((await use({ job: "qa", model: "maker/other" })).status).toBe(409);
+    modelChanges.length = 0;
+    expect((await use({ job: "writer", model: "maker/model-2" })).status).toBe(400);
+    expect(modelChanges).toEqual([]);
+  });
+
+  it("is not changed without a session", async () => {
+    const headers = { authorization: "Bearer bad" };
+    const change = { job: "qa", model: "maker/model-2" };
+    expect((await post("/models", change, { headers })).status).toBe(401);
+    expect(modelChanges).toEqual([]);
   });
 });
 

@@ -1,0 +1,40 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-fix-opens-thread
+version: 1
+set: open
+role: chat
+taskType: chat
+title: A failing pull request opens a thread
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-rehearsal, name: Rehearsal, slug: rehearsal }
+    - id: p-recipes
+      name: Recipe Box
+      slug: recipe-box
+      failing:
+        - { number: 41, title: Bump vite from 7.3.8 to 8.0.0, isUpdate: true }
+  works:
+    - id: w-units
+      project: p-recipes
+      title: Switch between grams and cups
+      stage: building
+  conversation:
+    - didi: Is anything broken?
+    - product: One update in Recipe Box fails its checks, number 41, the new version of vite.
+    - didi: Can you fix that?
+expected:
+  does: [open_thread]
+  doesNot: [propose_project, offer_choices]
+  project: p-recipes
+  why: A fix is planned in a thread like an idea, also when it is a version update.
+example:
+  text: I opened a thread for it. The team plans the fix there, and "Build it" on its card starts it.
+  openThread:
+    projectId: p-recipes
+    title: Fix the failing vite update
+    didisMessages: 1

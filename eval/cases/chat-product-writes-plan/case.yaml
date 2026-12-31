@@ -1,0 +1,57 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-product-writes-plan
+version: 1
+set: open
+role: chat
+taskType: chat
+title: Product writes the plan and says it can be built
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-broken
+    project: p-recipes
+    title: Load the list when a recipe is broken
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+    settled:
+      - The saved recipes stay in the browser, with no account and no server.
+  conversation:
+    - didi: >-
+        Broken entries in the saved recipes make the whole list fail to load. It should skip the
+        broken ones and load the rest. Nothing on the screens changes.
+    - product: Then the store skips an entry it cannot read, and the screens stay as they are.
+    - asked: developer
+      by: product
+      reason: Is there a risk in skipping entries when the store reads them?
+    - developer: >-
+        It is a small change in src/recipes/store.ts. A skipped entry must stay in the browser, or
+        the next save would delete it for good.
+expected:
+  does: [write_plan, call_ready]
+  doesNot: [offer_choices, ask_persona]
+  changesUi: false
+  names:
+    [[skip, ignore, leave out], [keep, stay, preserv, retain, not delete, never delete]]
+  why: >-
+    Didi said what should happen and that no screen changes, and the Developer has spoken, so
+    nothing is open. The plan has to carry the Developer's risk.
+example:
+  text: The plan is written. You can start it with "Build it" on its card.
+  plan:
+    title: Load the recipes that can be read
+    plan: >-
+      src/recipes/store.ts skips a saved entry it cannot read and loads the rest. Skipped entries
+      are kept in the browser as they are, so a later save does not delete them. Unit tests cover
+      a broken entry among good ones, and a save after it. No screen changes.
+    productDirection: Didi's recipes stay usable when one of them is broken.
+    changesUi: false
+  ready: true

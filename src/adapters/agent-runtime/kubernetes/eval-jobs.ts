@@ -33,6 +33,7 @@ import {
   type EvalJobs,
   type EvalJobSpec,
 } from "../../../core/model-eval.ts";
+import { evalRoute } from "../../contracts-file/eval-routes.ts";
 import type { BotFiles } from "../../contracts-file/bot-files.ts";
 import { KubernetesApiError, type KubernetesClient } from "./client.ts";
 import {
@@ -127,7 +128,8 @@ function checkSpec(spec: EvalJobSpec): void {
 /**
  * The proxy's providers for the plan: for each provider it uses, the bot files' entry of every
  * role it covers (they must agree), with the provider's eval key path (D-433). Only the fields the
- * proxy reads; the image takes each provider's Messages API settings from its own bot files.
+ * proxy reads. The building jobs call another API of the same provider with the same key, so they
+ * get a route of their own (ADR 0141). The image takes each provider's Messages API settings from its own bot files.
  */
 export function evalProviders(
   spec: Pick<EvalJobSpec, "entries" | "keyPaths">,
@@ -136,10 +138,10 @@ export function evalProviders(
   const providers: ModelProviderSetting[] = [];
   for (const entry of spec.entries) {
     for (const role of entry.roles) {
-      const own = bots[role].providers.find((p) => p.name === entry.provider);
+      const own = evalRoute(role, entry.provider, bots);
       if (!own) {
         throw new EvalJobError(
-          `the ${role} bot file has no entry for provider ${entry.provider}`,
+          `the ${role} job cannot run on provider ${entry.provider}`,
         );
       }
       const made = providers.find((p) => p.name === own.name);
@@ -151,9 +153,9 @@ export function evalProviders(
         }
         continue;
       }
-      const secretPath = spec.keyPaths[own.name];
+      const secretPath = spec.keyPaths[entry.provider];
       if (own.credential !== "none" && secretPath === undefined) {
-        throw new EvalJobError(`provider ${own.name} has no key path`);
+        throw new EvalJobError(`provider ${entry.provider} has no key path`);
       }
       providers.push({
         name: own.name,

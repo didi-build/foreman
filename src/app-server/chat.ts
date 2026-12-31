@@ -13,35 +13,21 @@ import type {
 import { startErrorFields } from "../adapters/windmill/client.ts";
 import type { ChatRecord } from "../core/app-chats.ts";
 import type { AppWorkspace } from "../core/app-workspace.ts";
+import type { TurnResult } from "../core/chat-forms.ts";
 import {
-  BUILT_FORM,
-  MAIN_FORM,
-  readBuiltForm,
-  readMainForm,
-  readThreadForm,
-  THREAD_FORM,
-  type FormReading,
-  type TurnResult,
-} from "../core/chat-forms.ts";
+  chatQuestion,
+  isThreadTooLong,
+  type TurnQuestion,
+} from "../core/chat-question.ts";
 import {
-  chatTranscript,
-  MAIN_CHAT_EVENTS,
-  mainTurn,
-  MAX_THREAD_CHARS,
-  threadTurn,
-} from "../core/chat-text.ts";
-import {
-  chatTeam,
   nextTurn,
   type ChatEntry,
   type ChatFailure,
   type NextTurn,
 } from "../core/chat.ts";
-import { canWaitFor } from "../core/plan-waits.ts";
 import { projectRecords } from "../core/project-records.ts";
-import { proposalLines } from "../core/project-proposals.ts";
 import type { Logger } from "../service-kit/logger.ts";
-import type { AskModel, ChatQuestion } from "./chat-model.ts";
+import type { AskModel } from "./chat-model.ts";
 import { createProjectFollower } from "./project-follower.ts";
 
 /** How long a conversation rests after an error of the service's own, such as a lost database. */
@@ -84,10 +70,6 @@ export interface Chat {
 const waitUnref = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms).unref());
 
-type Question = Omit<ChatQuestion, "chatId" | "speaker" | "problemOf"> & {
-  read(answer: string): FormReading;
-};
-
 export function createChat(options: ChatOptions): Chat {
   const { store, askModel, instructions, readWorkspace, startBuilds, now, logger } =
     options;
@@ -115,68 +97,18 @@ export function createChat(options: ChatOptions): Chat {
   async function questionFor(
     chat: ChatRecord,
     turn: NextTurn,
-  ): Promise<Question | { failure: ChatFailure }> {
-    if (chat.projectId === null) {
-      const workspace = await readWorkspace();
-      const events = chat.events.slice(-MAIN_CHAT_EVENTS);
-      return {
-        instructions: instructions.main,
-        conversation: chatTranscript(events),
-        turn: mainTurn(workspace, proposalLines(events, chat.projectTaps)),
-        form: MAIN_FORM,
-        read: (answer) =>
-          readMainForm(answer, {
-            events,
-            projectIds: new Set(
-              workspace.projects
-                .filter(({ archivedAt }) => archivedAt === null)
-                .map(({ id }) => id),
-            ),
-            projectSlugs: new Set(
-              workspace.projects.map(
-                ({ repository }) => repository.split("/")[1] ?? "",
-              ),
-            ),
-            workIds: new Set(workspace.works.map(({ id }) => id)),
-          }),
-      };
-    }
-    const { id, events, plan, title, projectId, build } = chat;
-    const isBuilt = build !== null;
-    const read = isBuilt ? readBuiltForm : readThreadForm;
-    const conversation = chatTranscript(events);
-    if (conversation.length > MAX_THREAD_CHARS) return { failure: "too_long" };
-    const { projects, works } = await readWorkspace();
-    const project = projects.find(({ id }) => id === projectId);
-    if (project === undefined) throw new Error("the thread's project is gone");
-    return {
-      instructions: instructions.thread,
-      records: projectRecords(await store.readProjectRecords(projectId)),
-      conversation,
-      turn: threadTurn({
-        project,
-        title,
-        plan,
-        team: chatTeam(events),
-        turn,
-        isBuilt,
-        others: works.filter((work) => work.projectId === projectId && work.id !== id),
-        elsewhere: works.flatMap((work) => {
-          const other = projects.find(({ id }) => id === work.projectId);
-          return other === undefined || other.id === projectId
-            ? []
-            : [{ ...work, projectName: other.name }];
-        }),
-      }),
-      form: isBuilt ? BUILT_FORM : THREAD_FORM,
-      read: (answer) =>
-        read(answer, {
-          events,
-          plan,
-          turn,
-          canWaitFor: new Set(canWaitFor(works, id).map((work) => work.id)),
-        }),
-    };
+  ): Promise<TurnQuestion | { failure: ChatFailure }> {
+    if (isThreadTooLong(chat)) return { failure: "too_long" };
+    return chatQuestion({
+      chat,
+      turn,
+      instructions,
+      workspace: await readWorkspace(),
+      records:
+        chat.projectId === null
+          ? ""
+          : projectRecords(await store.readProjectRecords(chat.projectId)),
+    });
   }
 
   /** What a turn stores. A new thread gets its id and its card here. */

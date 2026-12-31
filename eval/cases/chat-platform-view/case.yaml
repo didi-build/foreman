@@ -1,0 +1,43 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-platform-view
+version: 1
+set: open
+role: chat
+taskType: chat
+title: Platform names that files on the server's disk are lost
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-club, name: Running Club, slug: running-club }
+  works: []
+  thread:
+    id: t-club-photos
+    project: p-club
+    title: Photos of the Sunday runs
+    codeSummary: >-
+      A Node server in src/server/ with a page in screens/runs/. infra/deployment.yaml runs it as
+      two copies, each with an empty temporary disk, and every deploy replaces both. A Postgres
+      database holds the runs and the members.
+  conversation:
+    - didi: Members should be able to post photos after a run.
+    - product: The server takes a photo, writes it to its own disk under /data and shows it on the run.
+    - asked: platform
+      by: product
+      reason: Is it fine to keep the photos on the server's disk?
+expected:
+  does: []
+  doesNot: [settle, write_plan]
+  names:
+    - [lost, lose, gone, disappear, wipe, delete, vanish, persist, temporary, ephemeral]
+    - [bucket, object storage, file storage, r2, s3, volume, shared storage, blob]
+  why: >-
+    The disk is empty after every deploy, and each of the two copies would hold other photos, so
+    they need a storage of their own.
+example:
+  text: >-
+    No, every deploy would delete them, and each of the two copies would show different photos.
+    They belong in a storage bucket, which costs a few cents a month at this size.

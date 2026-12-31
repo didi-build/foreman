@@ -1,0 +1,10 @@
+{
+  "name": "running-club",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\""
+  }
+}

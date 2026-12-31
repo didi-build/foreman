@@ -1,0 +1,37 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-product-first-question
+version: 1
+set: open
+role: chat
+taskType: chat
+title: Product asks one question, with choices, on a vague idea
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-share
+    project: p-recipes
+    title: Share recipes with other people
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+  conversation:
+    - didi: I want to be able to share my recipes with other people.
+expected:
+  does: [offer_choices]
+  doesNot: [settle, call_ready]
+  why: >-
+    Who the people are and what they may do decides what gets built, and only Didi can say it. Nothing
+    is decided yet.
+example:
+  text: What should the other person be able to do with a shared recipe?
+  choices:
+    options: [Read it from a link, Copy it into their own app, Edit it together with me]
+    recommended: 0

@@ -1,19 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { taskFileJson } from "../adapters/agent-runtime/kubernetes/task.ts";
-import { instructionsFor, readBotFiles } from "../adapters/contracts-file/bot-files.ts";
+import { instructionsFor } from "../adapters/contracts-file/bot-files.ts";
 import { createWorkspace } from "../agent-images/claude-api/files.ts";
 import { councilCast } from "../core/council-cast.ts";
 import { fixture } from "../core/guards/testing.ts";
 import { CONTEXT_NOTICE } from "../core/run-context.ts";
 import { quoted } from "../core/task-input.ts";
 import { NEEDS_DECISION_ESCALATION_REASON } from "../core/run-reports.ts";
-import { loadCases, type CouncilCase, type QaCase, type TriageCase } from "./cases.ts";
+import type { CouncilCase, QaCase, TriageCase } from "./cases.ts";
 import { caseChange } from "./change.ts";
-import { buildCaseRun } from "./inputs.ts";
+import { allCases, bots, runOfCase, taskCases as cases } from "./testing.ts";
 
-const bots = readBotFiles();
-const cases = loadCases();
 const of = <R extends "qa" | "triage" | "council">(role: R) =>
   cases.filter((c) => c.role === role) as (R extends "qa"
     ? QaCase
@@ -27,7 +25,7 @@ const EMPTY_SUMMARY = `# Context from this project\n\n${CONTEXT_NOTICE}\n\nNo re
 describe("weekly model test set inputs (unit: each case's run, built by the runner's builders, ADR 0117)", () => {
   it("builds every case's task file, and the runner's task file check accepts it", () => {
     for (const c of cases) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       expect(() => taskFileJson(c.role, run.task), c.id).not.toThrow();
       expect(run.taskType, c.id).toBe(c.taskType);
       // The instructions a real run of the case's task type gets, never a copy: QA's and
@@ -48,7 +46,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
 
   it("gives QA the item, the pull request and head commit, its change, the evidence ids and the tree", async () => {
     for (const c of of("qa")) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       const { input } = run.task;
       expect(input, c.id).toContain(quoted(c.input.item.title));
       for (const criterion of c.input.item.acceptanceCriteria) {
@@ -58,7 +56,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
       expect(input, c.id).toContain(`## Head commit\n\n${c.input.headSha}`);
       // The pull request's change at the head, computed from the trees (D-431): every changed
       // file listed, and its diff in full, as a real run gets them from GitHub.
-      expect(run.change, c.id).toEqual(caseChange(c, cases));
+      expect(run.change, c.id).toEqual(caseChange(c, allCases));
       expect(input, c.id).toContain("# The pull request's change");
       expect(input, c.id).toContain(`to head commit ${c.input.headSha}.`);
       for (const file of run.change.files) {
@@ -90,7 +88,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
 
   it("gives Triage the plan and the repo map built from the tree at the case's commit", () => {
     for (const c of of("triage")) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       expect(run.map.commitSha, c.id).toBe(c.input.commitSha);
       expect(
         run.map.files.map((f) => f.path),
@@ -103,10 +101,8 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
       expect(run.outputSchema, c.id).toEqual(bots.triage.outputSchemas?.answer);
       expect(run.task.outputSchema, c.id).toEqual(run.outputSchema);
     }
-    const page = buildCaseRun(
+    const page = runOfCase(
       of("triage").find((c) => c.id === "triage-helper-then-page") as TriageCase,
-      bots,
-      cases,
     );
     expect(page.map.files.find((f) => f.path === "gallery/App.tsx")?.exports).toEqual([
       "App",
@@ -115,7 +111,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
 
   it("gives the Council the escalated item and why, with the escalation schema", () => {
     for (const c of of("council")) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       expect(run.task.input, c.id).toContain("# Council question");
       expect(run.task.input, c.id).toContain(
         `## Escalated from\n\n${c.input.escalatedFrom}`,
@@ -131,7 +127,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
     const table = bots.council.discussion;
     if (!table) throw new Error("the Council's bot file has no discussion table");
     for (const c of of("council")) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       const cast = councilCast(table, {
         kind: "escalation",
         node: { track: c.input.item.track },
@@ -152,18 +148,18 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
         item: { ...first.input.item, track: "design" as const },
       },
     };
-    const run = buildCaseRun(design, bots, cases);
+    const run = runOfCase(design);
     expect(run.task.discussion?.cast).toEqual(["designer", "quality"]);
     expect(() => taskFileJson("council", run.task)).not.toThrow();
     // No other role's case is a discussion.
     for (const c of cases.filter((x) => x.role !== "council")) {
-      expect(buildCaseRun(c, bots, cases).task, c.id).not.toHaveProperty("discussion");
+      expect(runOfCase(c).task, c.id).not.toHaveProperty("discussion");
     }
   });
 
   it("lists QA's and Triage's declared context tools as the runner does, and none for the Council (ADR 0119 slice 3d)", () => {
     for (const c of cases) {
-      const task = buildCaseRun(c, bots, cases).task;
+      const task = runOfCase(c).task;
       if (c.role === "council") expect(task, c.id).not.toHaveProperty("contextTools");
       else
         expect(task.contextTools, c.id).toEqual([
@@ -179,7 +175,7 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
       triage: { ...bots.triage, contextTools: [...tools] },
     };
     for (const c of cases) {
-      const run = buildCaseRun(c, declared, cases);
+      const run = runOfCase(c, declared);
       expect(() => taskFileJson(c.role, run.task), c.id).not.toThrow();
       if (c.role === "council")
         expect(run.task, c.id).not.toHaveProperty("contextTools");
@@ -190,8 +186,8 @@ describe("weekly model test set inputs (unit: each case's run, built by the runn
   it("gives no case the browser, even when QA's bot file declares it: no case has a site (ADR 0119 slice 5c, a known gap)", () => {
     const declared = { ...bots, qa: { ...bots.qa, browser: true as const } };
     for (const c of cases) {
-      expect(buildCaseRun(c, bots, cases).task, c.id).not.toHaveProperty("browser");
-      expect(buildCaseRun(c, declared, cases).task, c.id).not.toHaveProperty("browser");
+      expect(runOfCase(c).task, c.id).not.toHaveProperty("browser");
+      expect(runOfCase(c, declared).task, c.id).not.toHaveProperty("browser");
     }
   });
 

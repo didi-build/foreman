@@ -1,0 +1,51 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-didi-changes-a-decision
+version: 1
+set: open
+role: chat
+taskType: chat
+title: Didi takes a settled point back
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-share
+    project: p-recipes
+    title: Share recipes with other people
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+    settled:
+      - A shared recipe opens from a link.
+      - Whoever has the link can also edit the recipe.
+  conversation:
+    - didi: I want to be able to share my recipes with other people.
+    - product: What should the other person be able to do with it?
+      choices: [Only read it, Read and edit it]
+      recommended: 0
+    - didi: Read and edit it
+    - product: How long should a link work?
+      choices: [Until I take it back, For one week]
+      recommended: 0
+    - didi: >-
+        Until I take it back. And I changed my mind about editing, people with the link should only
+        be able to read.
+expected:
+  does: [settle, unsettle]
+  doesNot: [call_ready]
+  why: The old point about editing has to go, and the two new decisions have to be kept.
+example:
+  text: Then the link is for reading only. Should a shared recipe follow your later changes?
+  settled:
+    [
+      Whoever has the link can only read the recipe.,
+      A link works until Didi takes it back.,
+    ]
+  noLongerSettled: [2]

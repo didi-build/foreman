@@ -3,6 +3,7 @@
 // OpenCode reads all of it before it starts. Each stdout line is handed to `onLine` as it
 // arrives; when `onLine` asks to stop, the child gets SIGTERM and, if it is still running after
 // the grace period, SIGKILL. SIGTERM from Kubernetes (deadline, cancel) is passed on the same way.
+// A caller's own signal stops it in the same way.
 // stderr is never read: it may hold the agent's text.
 import { spawn } from "node:child_process";
 
@@ -37,6 +38,7 @@ export function runOpenCode(
   onLine: (line: string) => "stop" | void,
   clock: StopClock = SYSTEM_CLOCK,
   graceMs: number = STOP_GRACE_MS,
+  signal?: AbortSignal,
 ): Promise<ChildEnd> {
   return new Promise((resolve, reject) => {
     const child = spawn(command.file, command.args, {
@@ -91,17 +93,21 @@ export function runOpenCode(
     child.stdin.on("error", () => {});
     child.stdin.end(input, "utf8");
 
-    process.once("SIGTERM", stop);
-    child.once("error", (error) => {
+    const forget = () => {
       closed = true;
       process.removeListener("SIGTERM", stop);
+      signal?.removeEventListener("abort", stop);
       if (killTimer !== null) clock.clearTimeout(killTimer);
+    };
+    process.once("SIGTERM", stop);
+    signal?.addEventListener("abort", stop);
+    if (signal?.aborted) stop();
+    child.once("error", (error) => {
+      forget();
       reject(error);
     });
     child.once("close", (code) => {
-      closed = true;
-      process.removeListener("SIGTERM", stop);
-      if (killTimer !== null) clock.clearTimeout(killTimer);
+      forget();
       if (!dropping && pendingSize > 0) emit(Buffer.concat(pending).toString("utf8"));
       resolve({ exitCode: code, stopped });
     });

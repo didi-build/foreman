@@ -57,8 +57,9 @@ import type {
   VolumeMount,
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
 import { APP_WINDMILL_TOKEN_PATH } from "../../src/adapters/windmill/app-flows.ts";
-import { CHAT_PROVIDERS, chatKeyPath } from "../../src/app-server/chat-model.ts";
+import { chatKeyPath } from "../../src/app-server/chat-model.ts";
 import { GOOGLE_KEYS_URL, GOOGLE_TOKEN_URL } from "../../src/app-server/google.ts";
+import { CHAT_PROVIDERS } from "../../src/core/chat-run.ts";
 import {
   ANDROID_CERTIFICATE_ENV,
   APP_ORIGIN_ENV,
@@ -156,7 +157,7 @@ export const APP_SERVER = {
   podLabels: { app: "app-server" },
   /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
   tunnelPath:
-    "^/api/app/(session|workspace|messages(/try-again)?|works/(build|start-anyway)|projects/create|team-guide|requests/answer|closures|settings|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
+    "^/api/app/(session|workspace|messages(/try-again)?|works/(build|start-anyway)|projects/create|team-guide|requests/answer|closures|settings|models|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
 } as const;
 
 /**

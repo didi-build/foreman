@@ -68,7 +68,7 @@ export const MAIN_FORM: OutputSchema = {
     works: {
       type: "array",
       description:
-        "The ids of the pieces of work your answer is about, from the status list. Each shows as a card, so do not repeat its details in the text.",
+        "The ids of the pieces of work your answer is about, from the status list. At most 5. Each shows as a card, so do not repeat its details in the text.",
       items: { type: "string" },
     },
     showCosts: {
@@ -78,7 +78,7 @@ export const MAIN_FORM: OutputSchema = {
     openThread: {
       type: "object",
       description:
-        "Only when Didi brings a new idea and you know its project: opens a thread where it is planned.",
+        "Only when Didi brings a new idea or asks for a fix or a change, and you know its project: opens a thread where it is planned.",
       additionalProperties: false,
       required: ["projectId", "title", "didisMessages"],
       properties: {
@@ -394,11 +394,11 @@ export function readMainForm(answer: string, context: MainContext): FormReading 
   return reading<RawMainForm>(MAIN_FORM, answer, (form) => {
     const text = textOf(form.text, "text", FORM_LIMITS.textChars);
     const { choices } = choicesOf(form.choices);
-    const works = [...new Set(form.works ?? [])];
-    if (works.length > FORM_LIMITS.cards)
-      refuse(`works names more than ${FORM_LIMITS.cards} pieces of work`);
-    if (works.some((id) => !context.workIds.has(id)))
+    const named = [...new Set(form.works ?? [])];
+    if (named.some((id) => !context.workIds.has(id)))
       refuse("works names an id that is not in the status list");
+    // An answer is worth more than its sixth card, so the rest is left out.
+    const works = named.slice(0, FORM_LIMITS.cards);
     const { newProject } = form;
     if (newProject !== undefined && choices !== undefined)
       refuse("newProject shows a card while choices still asks Didi something");
@@ -551,6 +551,26 @@ export function readThreadForm(answer: string, context: ThreadContext): FormRead
         if (missing !== null) refuse(missing);
       }
     } else if (form.ready === true) refuse("ready is set, and only Product says so");
+
+    // Words alone start nothing, and the thread would stand still without Didi knowing why.
+    const lastSpoke = events
+      .flatMap((event) => (event.kind === "persona" ? [event] : []))
+      .at(-1);
+    const isAnswerToDidi =
+      lastSpoke !== undefined &&
+      events.some(({ kind, seq }) => kind === "didi" && seq > lastSpoke.seen);
+    if (
+      speaker === "product" &&
+      !isAnswerToDidi &&
+      !turn.last &&
+      ask === undefined &&
+      choices === undefined &&
+      !ready &&
+      !/[?？؟]/.test(text)
+    )
+      refuse(
+        "nothing comes next: fill in ask, put a question to Didi, or send the plan with ready true",
+      );
 
     const entries: ChatEntry[] = [
       {

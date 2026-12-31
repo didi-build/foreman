@@ -261,7 +261,23 @@ describe("agent image Dockerfiles (unit: job image conventions, ADR 0106 section
     const keepTrees = ignored.indexOf("!eval/cases/*/tree/**/*.test.ts");
     expect(dropTests).toBeGreaterThanOrEqual(0);
     expect(keepTrees).toBeGreaterThan(dropTests);
+    // The building cases' checks run in the image, and their right answers stay out (ADR 0141).
+    const keepChecks = ignored.indexOf("!eval/cases/*/checks/*.test.ts");
+    expect(keepChecks).toBeGreaterThan(dropTests);
+    expect(ignored.indexOf("eval/cases/*/solution")).toBeGreaterThan(keepTrees);
     expect(ignoresMajor(entry("npm", "/src/agent-images/eval/deps"))).toBe(true);
+  });
+
+  it("gives the weekly test job the OpenCode image's own git, CLI and config home (ADR 0141)", () => {
+    const steps = (image: string) => {
+      const text = dockerfile(image);
+      return text
+        .slice(text.indexOf("RUN apt-get update"), text.indexOf("WORKDIR /app"))
+        .split("\n")
+        .filter((line) => line !== "" && !line.startsWith("#"));
+    };
+    expect(steps("opencode")).toHaveLength(14);
+    expect(steps("eval")).toEqual(steps("opencode"));
   });
 
   it("builds QA's fetch image from Node and the files it imports only, with fetch through the proxy (O-124)", () => {

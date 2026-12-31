@@ -4,7 +4,15 @@
 // or evidence. The rows are made by the migration's owner. Made-up data only.
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import {
   createAppAnswers,
@@ -18,9 +26,17 @@ import {
 import { createPostgresStore } from "../../src/adapters/store-postgres/store.ts";
 import type { ClosureChange } from "../../src/core/closures.ts";
 import type { AppAnswer } from "../../src/core/app-answers.ts";
+import type { AppModelInUse } from "../../src/core/app-team.ts";
 import { APP_SETTING_KEYS, appWorkspace } from "../../src/core/app-workspace.ts";
 import { ANSWER_PROBLEMS } from "../../src/core/approvals.ts";
-import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
+import { EVAL_TASK_TYPES } from "../../src/core/model-eval.ts";
+import {
+  chooseRoute,
+  ROUTING_SETTINGS,
+  type RoutingPolicy,
+} from "../../src/core/routing.ts";
+import { MIGRATED_MODEL_EVAL } from "../../src/core/routing-testing.ts";
+import type { Json } from "../../src/core/store.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
 const DB = `foreman_app_test_${process.pid}`;
@@ -785,8 +801,12 @@ describe.skipIf(!adminUrl)(
         },
       ]);
       expect(team.modelsInUse).toEqual([
-        { job: "council", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
-        { job: "qa", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "chat", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "council", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
+        { job: "designer", model: "MiniMaxAI/MiniMax-M3" },
+        { job: "developer", model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo" },
+        { job: "platform", model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo" },
+        { job: "qa", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
         { job: "triage", model: "moonshotai/Kimi-K2.6" },
       ]);
       const of = (
@@ -911,6 +931,193 @@ describe.skipIf(!adminUrl)(
         await expect(store.changeSetting({ key, value })).rejects.toThrow(
           /must be|outside its bounds|cannot change|takes one project/,
         );
+      });
+    });
+
+    describe("the model of a tested job (migration 0069, D-667)", () => {
+      const PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
+      const FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+      const KIMI = "moonshotai/Kimi-K2.6";
+      let original: Record<string, Json>;
+      let settings: Record<string, Json>;
+
+      const readSettings = async (): Promise<Record<string, Json>> =>
+        Object.fromEntries(
+          (await owner.query("select key, value from factory.settings")).rows.map(
+            ({ key, value }) => [key, value],
+          ),
+        );
+      const setSetting = (key: string, value: Json) =>
+        owner.query(
+          "update factory.settings set value = $2, updated_by = 'test' where key = $1",
+          [key, JSON.stringify(value)],
+        );
+      const choices = async () =>
+        (await store.readRecords(AT)).insights.team.modelChoices;
+      const routeOf = async (taskType: string) => {
+        const now = await readSettings();
+        return chooseRoute({
+          role: taskType === "qa:review" ? "qa" : (taskType as "triage" | "council"),
+          taskType,
+          earlierRuns: [],
+          settings: {
+            policy: now.model_routing_policy!,
+            catalog: now.model_catalog!,
+            providers: now.model_providers_approved!,
+            outputNeeds: now.model_output_token_needs!,
+          },
+        });
+      };
+
+      beforeEach(async () => {
+        original = await readSettings();
+        // The three jobs that 0069 was written for; the others have tests of their own below.
+        await setSetting("model_eval", MIGRATED_MODEL_EVAL);
+        settings = await readSettings();
+      });
+      afterEach(async () => {
+        for (const key of ["model_routing_policy", "model_catalog", "model_eval"])
+          await setSetting(key, original[key]!);
+      });
+
+      it("may be any model that the weekly test tests for that job", async () => {
+        const all = [PRO, FLASH, KIMI];
+        expect(await choices()).toEqual(
+          ["council", "qa", "triage"].flatMap((job) =>
+            all.map((model) => ({ job, model })),
+          ),
+        );
+      });
+
+      it("is one the runner then starts the job on, with the service level the job had", async () => {
+        for (const { job, model } of await choices()) {
+          const taskType = EVAL_TASK_TYPES[job];
+          const before = await routeOf(taskType);
+          expect(await store.useModel({ job, model })).toBe(true);
+          const after = await routeOf(taskType);
+          expect(after).toMatchObject({ routed: true, route: { model } });
+          expect(after.routed && after.route.tier).toBe(
+            before.routed && before.route.tier,
+          );
+        }
+      });
+
+      it("changes nothing else, and the log says that Didi did it", async () => {
+        await store.useModel({ job: "triage", model: FLASH });
+        const before = settings.model_routing_policy as unknown as RoutingPolicy;
+        const after = (await readSettings())
+          .model_routing_policy as unknown as RoutingPolicy;
+        expect(after.version).not.toBe(before.version);
+        expect(after).toEqual({
+          ...before,
+          version: after.version,
+          taskTypes: {
+            ...before.taskTypes,
+            triage: {
+              ...before.taskTypes.triage,
+              candidates: [{ provider: "deepinfra", model: FLASH, tier: "standard" }],
+            },
+          },
+        });
+        const { rows } = await owner.query(
+          "select changed_by as by from factory.settings_log where key = 'model_routing_policy' order by id desc limit 1",
+        );
+        expect(rows).toEqual([{ by: "didi:app" }]);
+        // The model it has already is no change.
+        await store.useModel({ job: "triage", model: FLASH });
+        expect((await readSettings()).model_routing_policy).toEqual(after);
+      });
+
+      it("takes Standard when the model has not the job's service level", async () => {
+        const catalog = structuredClone(settings.model_catalog) as unknown as {
+          models: Record<string, { tiers: string[] }>;
+        };
+        catalog.models[KIMI]!.tiers = ["standard"];
+        await setSetting("model_catalog", catalog as unknown as Json);
+        await store.useModel({ job: "council", model: KIMI });
+        expect(await routeOf("council")).toMatchObject({
+          route: { model: KIMI, tier: "standard" },
+        });
+      });
+
+      it("is never of the family that builds the work, for QA", async () => {
+        const policy = structuredClone(
+          settings.model_routing_policy,
+        ) as unknown as RoutingPolicy;
+        policy.taskTypes["designer"]!.candidates[0]!.model = KIMI;
+        await setSetting("model_routing_policy", policy as unknown as Json);
+        const models = (await choices())
+          .filter(({ job }) => job === "qa")
+          .map(({ model }) => model);
+        expect(models).toEqual([PRO, FLASH]);
+        expect(await store.useModel({ job: "qa", model: KIMI })).toBe(false);
+        expect(await store.useModel({ job: "triage", model: KIMI })).toBe(true);
+      });
+
+      describe("for the chat and the building jobs, once the test covers them (migration 0070, D-668)", () => {
+        const MINIMAX = "MiniMaxAI/MiniMax-M3";
+        const BUILDERS = ["developer", "platform", "designer"];
+
+        beforeEach(async () => {
+          const test = structuredClone(settings.model_eval) as unknown as {
+            weekly: object[];
+          };
+          test.weekly = [PRO, FLASH, KIMI, MINIMAX].map((model) => ({
+            model,
+            provider: "deepinfra",
+            tier: "flex",
+            roles: ["chat", ...BUILDERS],
+          }));
+          await setSetting("model_eval", test as unknown as Json);
+        });
+
+        it("offers the builders no model of the family that reviews them", async () => {
+          const all = await choices();
+          const of = (wanted: string) =>
+            all.filter(({ job }) => job === wanted).map(({ model }) => model);
+          expect(of("chat")).toEqual([MINIMAX, PRO, FLASH, KIMI]);
+          for (const job of BUILDERS) expect(of(job), job).toEqual([MINIMAX, KIMI]);
+          expect(await store.useModel({ job: "developer", model: FLASH })).toBe(false);
+        });
+
+        it("changes one job alone, and the chat stays on Standard", async () => {
+          expect(await store.useModel({ job: "platform", model: KIMI })).toBe(true);
+          expect(await store.useModel({ job: "chat", model: FLASH })).toBe(true);
+          const { taskTypes } = (await readSettings())
+            .model_routing_policy as unknown as RoutingPolicy;
+          const before = (settings.model_routing_policy as unknown as RoutingPolicy)
+            .taskTypes;
+          expect(taskTypes["developer:infra"]?.candidates[0]?.model).toBe(KIMI);
+          expect(taskTypes["developer:code"]).toEqual(before["developer:code"]);
+          expect(taskTypes.chat?.candidates).toEqual([
+            { provider: "deepinfra", model: FLASH, tier: "standard" },
+          ]);
+        });
+      });
+
+      it.each([
+        ["resold", { resold: true }],
+        ["with a cap below what the job needs", { maxOutputTokens: 8000 }],
+        ["without a price", { pricePerMTok: {} }],
+      ])("is never one %s", async (_what, over) => {
+        const catalog = structuredClone(settings.model_catalog) as unknown as {
+          models: Record<string, object>;
+        };
+        Object.assign(catalog.models[FLASH]!, over);
+        await setSetting("model_catalog", catalog as unknown as Json);
+        expect((await choices()).map(({ model }) => model)).not.toContain(FLASH);
+        expect(await store.useModel({ job: "council", model: FLASH })).toBe(false);
+      });
+
+      it("is not one that the test does not test, and no other job changes", async () => {
+        const claude = "claude-opus-5-5";
+        expect(await store.useModel({ job: "qa", model: claude })).toBe(false);
+        for (const job of ["chat", "developer:code", "qa:review"]) {
+          expect(
+            await store.useModel({ job, model: FLASH } as unknown as AppModelInUse),
+          ).toBe(false);
+        }
+        expect(await readSettings()).toEqual(settings);
       });
     });
 

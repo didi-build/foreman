@@ -8,7 +8,7 @@ import {
   withThread,
   type ChatRecord,
 } from "./app-chats.ts";
-import type { AppWork } from "./app-workspace.ts";
+import type { AppHealth, AppWork } from "./app-workspace.ts";
 import { asked, chatEvents, didi, failed, said } from "./chat-testing.ts";
 import { chatPlanHash, NO_PLAN, type ChatEntry } from "./chat.ts";
 import { chatTranscript, mainTurn, threadTurn } from "./chat-text.ts";
@@ -26,6 +26,28 @@ const thread = (entries: ChatEntry[], over: Partial<ChatRecord> = {}) => ({
   ...over,
   projectId: "p1",
 });
+const HEALTH: AppHealth = {
+  mainPasses: false,
+  pullRequests: [
+    {
+      number: 7,
+      title: "Bump a package",
+      isUpdate: true,
+      openedAt: "2026-12-20T12:00:00.000Z",
+      passes: false,
+    },
+    {
+      number: 8,
+      title: "Bump another",
+      isUpdate: true,
+      openedAt: "2026-12-20T12:00:00.000Z",
+      passes: true,
+    },
+  ],
+  securityHoles: 2,
+  codeFindings: null,
+  readAt: "2026-12-22T10:00:00.000Z",
+};
 const QUESTION = { ...said("product", 1, "Which?"), choices: { options: ["A", "B"] } };
 
 describe("what the app shows of a conversation", () => {
@@ -155,7 +177,7 @@ describe("what a chat's model reads", () => {
 
   it("says how a thread stands and who speaks", () => {
     const text = threadTurn({
-      project: { name: "Notes", hosting: "Cloudflare" },
+      project: { name: "Notes", hosting: "Cloudflare", health: HEALTH },
       title: "Search",
       plan: { ...NO_PLAN, settled: [{ persona: "product", text: "On the phone" }] },
       team: ["product"],
@@ -191,45 +213,67 @@ describe("what a chat's model reads", () => {
     expect(text).toContain(
       "<unfinished_work_in_other_projects>\n- id w8: Send it (Clock): being built\n</unfinished",
     );
+    expect(text).toContain(
+      "- version update, pull request 7 fails its checks: Bump a package",
+    );
     expect(text).toContain("There is no plan yet.");
     expect(text).toContain("You speak now as the Developer");
     expect(text).toContain("Is it hard?");
   });
 
   it("gives the main chat every project's state and costs, by id", () => {
-    const text = mainTurn({
-      today: "2026-12-22",
-      projects: [
-        {
-          id: "p1",
-          name: "Notes",
-          repository: "didi-build/notes",
-          hosting: "",
-          hasFileStorage: false,
-          packageRegistries: [],
+    const text = mainTurn(
+      {
+        today: "2026-12-22",
+        projects: [
+          {
+            id: "p1",
+            name: "Notes",
+            repository: "didi-build/notes",
+            hosting: "",
+            hasFileStorage: false,
+            packageRegistries: [],
+            paused: true,
+            archivedAt: null,
+            health: HEALTH,
+          },
+        ],
+        works: [
+          threadWork(thread([didi(), QUESTION])),
+          { ...threadWork(thread([didi()])), id: "t2" },
+          {
+            ...threadWork(thread([didi()])),
+            id: "t3",
+            waitsOn: [{ workId: "t9", title: "Tags", ended: true }],
+          },
+        ],
+        costs: [
+          { day: "2026-12-21", projectId: "p1", persona: "developer", usd: 0.5 },
+          { day: "2026-12-22", projectId: "p1", persona: "product", usd: 0.25 },
+          { day: "2026-12-22", projectId: null, persona: "product", usd: 0.1 },
+        ],
+        settings: {
           paused: true,
-          archivedAt: null,
-          health: null,
+          dryRun: false,
+          stuckAfterMinutes: null,
+          failedTries: null,
+          dailySpendUsd: null,
+          docsSites: 0,
         },
-      ],
-      works: [threadWork(thread([didi(), QUESTION]))],
-      costs: [
-        { day: "2026-12-21", projectId: "p1", persona: "developer", usd: 0.5 },
-        { day: "2026-12-22", projectId: "p1", persona: "product", usd: 0.25 },
-        { day: "2026-12-22", projectId: null, persona: "product", usd: 0.1 },
-      ],
-      settings: {
-        paused: true,
-        dryRun: false,
-        stuckAfterMinutes: null,
-        failedTries: null,
-        dailySpendUsd: null,
-        docsSites: 0,
       },
-    });
+      [],
+      chatEvents(didi("An old one"), said("product", 1), didi("Fix it")),
+    );
+    expect(text).toContain("nothing older:\n<didi>\nFix it\n</didi>");
     expect(text).toContain("- id p1: Notes (paused)");
     expect(text).toContain("- id t1, project Notes: Search the notes; being planned");
     expect(text).toContain("needs Didi: Which?");
+    expect(text).toContain(
+      "<needs_didi_now>\n2 in all\n- id t1, project Notes: Search the notes\n- id t3, project Notes: Search the notes\n</needs_didi_now>",
+    );
+    expect(text).toContain(
+      "<broken_on_github>\n- Notes: the main code fails its checks\n- Notes: version update, pull request 7 fails its checks: Bump a package\n- Notes: known security holes: 2\n</broken_on_github>",
+    );
     expect(text).toContain("- Notes: 0.75 dollars");
     expect(text).toContain("- the main chat: 0.10 dollars");
     expect(text).toContain("Everything is paused");

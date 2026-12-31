@@ -7,6 +7,9 @@ node_modules
 # The weekly test set's case trees hold their fixtures' own tests, which the eval image needs byte
 # for byte: the case loader checks each tree against its source (src/agent-images/eval/, ADR 0117).
 !eval/cases/*/tree/**/*.test.ts
+# And the checks of its building cases (ADR 0141). Their right answers are only for this repo's tests.
+!eval/cases/*/checks/*.test.ts
+eval/cases/*/solution
 coverage
 test-results
 dist
