@@ -12,8 +12,8 @@ import { createRunStart } from "../../src/core/run-start.ts";
 import { ROUTING_SETTINGS } from "../../src/core/routing.ts";
 import { hashRunToken } from "../../src/core/run-tokens.ts";
 import {
-  DEEPSEEK_PRO,
-  deepSeekProRunPrice,
+  DEEPSEEK_FLASH,
+  deepSeekFlashRunPrice,
   FIRST_APPROVED_PROVIDERS,
   KIMI,
   kimiRunPrice,
@@ -431,13 +431,13 @@ describe.skipIf(!adminUrl)(
     });
 
     it.each(["qa", "council"] as const)(
-      "routes a %s run to DeepSeek V4 Pro on DeepInfra Flex and prices its Flex end at the Flex price (migration 0026, D-425)",
+      "routes a %s run to DeepSeek V4.1 Flash on DeepInfra Flex and prices its Flex end at the Flex price (migration 0068, D-666)",
       async (role) => {
         const nodeId = await item(await project());
         const result = await runs.dispatch(request(nodeId, role), credential());
         if (!result.admitted) throw new Error(result.reason);
         expect(await store.getRun(result.run.id)).toMatchObject({
-          model: DEEPSEEK_PRO,
+          model: DEEPSEEK_FLASH,
           taskType: role === "qa" ? "qa:review" : role,
           provider: "deepinfra",
           modelFamily: "deepseek",
@@ -450,7 +450,7 @@ describe.skipIf(!adminUrl)(
           modelCatalogVersion: SEEDED_MODEL_CATALOG.version,
         });
         expect((await store.getRun(result.run.id))?.modelPrice).toEqual(
-          deepSeekProRunPrice(),
+          deepSeekFlashRunPrice(),
         );
         await runs.recordEnd(result.run.id, {
           outcome: "success",
@@ -464,11 +464,11 @@ describe.skipIf(!adminUrl)(
           },
           serviceTierServed: "flex",
         });
-        // 500 x 1.04 + 20000 x 0.08 + 100 x 1.04 (no cache-write price, so the Flex input rate)
-        // + 300 x 2.08, per million.
+        // 500 x 0.16 + 20000 x 0.0048 + 100 x 0.16 (no cache-write price, so the Flex input
+        // rate) + 300 x 0.48, per million.
         expect(await store.getRun(result.run.id)).toMatchObject({
           serviceTierServed: "flex",
-          costUsd: 0.002848,
+          costUsd: 0.000336,
         });
       },
     );
@@ -512,17 +512,17 @@ describe.skipIf(!adminUrl)(
       const result = await runs.dispatch(request(nodeId, "qa"), credential());
       if (!result.admitted) throw new Error(result.reason);
       expect((await store.getRun(result.run.id))?.modelPrice).toEqual(
-        deepSeekProRunPrice(),
+        deepSeekFlashRunPrice(),
       );
       const catalog = SEEDED_MODEL_CATALOG;
       try {
-        // A new catalog version at ten times DeepSeek V4 Pro's price, set after admission.
-        const deepseek = catalog.models[DEEPSEEK_PRO];
+        // A new catalog version at many times DeepSeek V4.1 Flash's price, set after admission.
+        const deepseek = catalog.models[DEEPSEEK_FLASH];
         await setting(ROUTING_SETTINGS.catalog, {
           version: "test.2",
           models: {
             ...catalog.models,
-            [DEEPSEEK_PRO]: {
+            [DEEPSEEK_FLASH]: {
               ...deepseek,
               pricePerMTok: {
                 standard: { input: 13, cachedInput: 1, output: 26 },
@@ -544,11 +544,11 @@ describe.skipIf(!adminUrl)(
           serviceTierServed: "standard",
           reportedCostUsd: 0.5,
         });
-        // 1000 x 1.3 + 4000 x 0.1 + 4000 x 1.3 (no cache-write price, so the input rate) + 170 x
-        // 2.6, per million, at the recorded Standard price.
+        // 1000 x 0.2 + 4000 x 0.006 + 4000 x 0.2 (no cache-write price, so the input rate) + 170 x
+        // 0.6, per million, at the recorded Standard price.
         expect(await store.getRun(result.run.id)).toMatchObject({
           modelCatalogVersion: catalog.version,
-          costUsd: 0.007342,
+          costUsd: 0.001126,
           reportedCostUsd: 0.5,
         });
       } finally {
@@ -566,7 +566,7 @@ describe.skipIf(!adminUrl)(
       const result = await runs.dispatch(request(nodeId, "qa"), credential());
       if (!result.admitted) throw new Error(result.reason);
       expect(await store.getRun(result.run.id)).toMatchObject({
-        model: DEEPSEEK_PRO,
+        model: DEEPSEEK_FLASH,
         taskType: "qa:review",
         provider: "deepinfra",
         modelFamily: "deepseek",
@@ -586,7 +586,7 @@ describe.skipIf(!adminUrl)(
       expect(records.rows[0]).toMatchObject({
         decider_id: "model_route_rule_v1",
         confidence: "1",
-        output: { runId: result.run.id, model: DEEPSEEK_PRO, tier: "flex" },
+        output: { runId: result.run.id, model: DEEPSEEK_FLASH, tier: "flex" },
       });
       expect(records.rows[0].input_hash).toMatch(/^[0-9a-f]{64}$/);
     });

@@ -9,8 +9,8 @@ import { createMemoryStore } from "./memory-store.ts";
 import { routeInputHash } from "./routing.ts";
 import { hashRunToken, RUN_TOKEN_MARGIN_MINUTES } from "./run-tokens.ts";
 import {
-  DEEPSEEK_PRO,
-  deepSeekProRunPrice,
+  DEEPSEEK_FLASH,
+  deepSeekFlashRunPrice,
   FIRST_APPROVED_PROVIDERS,
   FIRST_MODEL_CATALOG,
   FIRST_ROUTING_POLICY,
@@ -573,12 +573,12 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
     serviceTierRequested: "flex",
     modelPrice: miniMaxRunPrice(),
   } as const;
-  const onDeepSeekPro = {
-    model: DEEPSEEK_PRO,
+  const onDeepSeekFlash = {
+    model: DEEPSEEK_FLASH,
     provider: "deepinfra",
     modelFamily: "deepseek",
     serviceTierRequested: "flex",
-    modelPrice: deepSeekProRunPrice(),
+    modelPrice: deepSeekFlashRunPrice(),
   } as const;
   const onKimi = {
     model: KIMI,
@@ -590,11 +590,11 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
   it.each([
     ["developer", "developer:code", onQwenCoder],
     ["designer", "designer", onMiniMax],
-    ["qa", "qa:review", onDeepSeekPro],
-    ["council", "council", onDeepSeekPro],
+    ["qa", "qa:review", onDeepSeekFlash],
+    ["council", "council", onDeepSeekFlash],
     ["triage", "triage", onKimi],
   ] as const)(
-    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the Developer (D-421), MiniMax M3 on DeepInfra Flex for the Designer (D-527), DeepSeek V4 Pro on DeepInfra Flex for QA and the Council (D-425), Kimi K2.6 on DeepInfra Standard for Triage (D-531, D-566)",
+    "records the seeded policy's route on a %s run: Qwen3 Coder on DeepInfra Flex for the Developer (D-421), MiniMax M3 on DeepInfra Flex for the Designer (D-527), DeepSeek V4.1 Flash on DeepInfra Flex for QA and the Council (D-666), Kimi K2.6 on DeepInfra Standard for Triage (D-531, D-566)",
     async (role, taskType, route) => {
       const t = await setup();
       const runId = await t.started(t.request(await t.item(), role));
@@ -727,7 +727,7 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
     });
     await t.setting("model_routing_policy", SEEDED_ROUTING_POLICY);
     const result = await t.runs.dispatch(t.request(nodeId, "qa"), credential());
-    expect(result.admitted && result.run.model).toBe(DEEPSEEK_PRO);
+    expect(result.admitted && result.run.model).toBe(DEEPSEEK_FLASH);
   });
 
   it("checks the other admission rules before the route", async () => {
@@ -745,7 +745,7 @@ describe("the model route at admission (ADR 0114 sections 2 and 5)", () => {
     const plan = await t.runs.planDispatch(t.request(nodeId, "qa"));
     expect(plan.admitted && plan.run).toMatchObject({
       id: plannedRunId(nodeId, "qa"),
-      model: DEEPSEEK_PRO,
+      model: DEEPSEEK_FLASH,
       taskType: "qa:review",
       provider: "deepinfra",
       serviceTierRequested: "flex",
@@ -801,17 +801,17 @@ describe("run ends (ADR 0107 outcomes)", () => {
   });
 
   it.each(["qa", "council"] as const)(
-    "prices a %s run that reports Flex at DeepSeek V4 Pro's Flex price (D-207, D-425)",
+    "prices a %s run that reports Flex at DeepSeek V4.1 Flash's Flex price (D-207, D-666)",
     async (role) => {
       const t = await setup();
       const runId = await t.started(t.request(await t.item(), role));
       await t.runs.recordEnd(runId, t.report({ serviceTierServed: "flex" }));
-      // 1200 x 1.04 + 48000 x 0.08 + 3000 x 1.04 (no cache-write price, so the Flex input rate) +
-      // 900 x 2.08, per million.
+      // 1200 x 0.16 + 48000 x 0.0048 + 3000 x 0.16 (no cache-write price, so the Flex input
+      // rate) + 900 x 0.48, per million.
       expect(await t.store.getRun(runId)).toMatchObject({
-        model: DEEPSEEK_PRO,
+        model: DEEPSEEK_FLASH,
         serviceTierServed: "flex",
-        costUsd: 0.01008,
+        costUsd: 0.0013344,
       });
     },
   );
