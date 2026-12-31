@@ -1,10 +1,10 @@
 // The weekly model test's pass (ADR 0117, D-204, D-427 to D-433, O-156). The scheduled flow
-// f/foreman/weekly_model_test runs it once a day:
+// f/foreman/weekly_model_test runs it every two hours (D-672):
 //
 // 1. **Read** each started Job of the weekly test that has no end yet (`collect`): still running,
 //    or ended. An ended Job's result is checked against the Job it came from, stored as one row
 //    per run with the Job's end in one transaction, and only then are the Job's objects deleted,
-//    so a failed write reads the Job again the next day. A Job that failed is ended with its fixed
+//    so a failed write reads the Job again on the next run. A Job that failed is ended with its fixed
 //    reason. Its key Secret and its proxy are deleted as soon as the read sees the Job ended.
 // 2. **Start** this week's Job when the week has none yet (src/core/model-eval.ts
 //    `planWeekStart`): never under the kill switch or in dry run, never while the test job's image
@@ -16,7 +16,7 @@
 //
 // Why the flow never waits for the Job: Windmill counts one execution per second of a job's run
 // (D-369), and a week's Job runs for an hour or more, so a waiting flow would spend thousands of
-// the 10,000 a month. Reading it the next day costs a few seconds.
+// the 10,000 a month. Reading it on a later run costs a few seconds.
 //
 // The result names Jobs, weeks, models, counts, amounts and fixed reasons: never a key, a value
 // from the settings or a model's text.
@@ -80,7 +80,7 @@ export interface ModelEvalPorts {
 export interface CollectedJob {
   jobId: string;
   weekStart: string;
-  /** `unread`: the cluster could not be read; the next day tries again. */
+  /** `unread`: the cluster could not be read; the next run tries again. */
   outcome: "running" | "finished" | "failed" | "unread";
   reason?: JobFailure;
   runs?: number;
@@ -180,7 +180,7 @@ async function collectOne(deps: FlowDeps, job: ModelEvalJob): Promise<CollectedJ
     return { jobId: job.id, weekStart: job.weekStart, outcome: "running" };
   }
   const collected = await record(deps, job, read);
-  // Only once the result is stored: a failed write finds the Job again the next day.
+  // Only once the result is stored: a failed write finds the Job again on the next run.
   try {
     await modelEval.jobs.remove(job.id);
     return { ...collected, removed: true };

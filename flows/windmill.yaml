@@ -119,25 +119,25 @@ flows:
     entry: flows/weekly-model-test.ts
     trigger: schedule
     job_token_scopes: ["variables:read:f/foreman/*"]
-    # The weekly model test (ADR 0117, D-427 to D-433, O-156): once a day at 07:17 UTC (2:17 or
-    # 3:17 am in Toronto), a quiet hour outside 9 am to noon US Eastern, at an odd minute so it
-    # does not start with the jobs everyone puts on the hour, and before the 06:00 Toronto daily
-    # check, which shows its summary. Each run first reads the weekly test's Job that has not ended
+    # The weekly model test (ADR 0117, D-427 to D-433, O-156, D-672): every two hours, at an odd
+    # minute so it does not start with the jobs everyone puts on the hour. Its Job's result is only
+    # in the log on the agents' server, which goes once it has been idle for longer than two hours,
+    # so a finished Job must be read before that. Each run first reads the weekly test's Job that has not ended
     # yet: still running, or ended, when it checks the result line, stores one row per run in
     # factory.model_eval_results with the Job's end, and deletes the Job's objects. Then, on the
     # first run of each week (weeks start on Sunday, UTC), it starts the week's Job in the
     # foreman-eval namespace behind its egress proxy, with the keys at f/foreman/eval/models/
     # <provider> for only the providers the week's plan uses (D-433), inside the weekly cap of the
     # model_eval setting (D-204), with Claude's baseline in the first Job of each month (D-429).
-    # It runs daily rather than weekly so it never waits on the Job: Windmill counts one execution
-    # per second of a job's run (D-369), and a week's Job runs an hour or more; a day with nothing
-    # to do takes a second or two. About 30 runs a month (D-164). Under the kill switch or in dry
+    # It never waits on the Job: Windmill counts one execution per second of a job's run (D-369),
+    # and a week's Job runs an hour or more; a run with nothing to do takes a second or two. About
+    # 360 runs a month (D-164). Under the kill switch or in dry
     # run it starts nothing; until runSettings.evalImage is pinned it starts nothing and says so.
     # No new credential: the two key variables are Didi's copies of the existing provider keys
     # (first-hosting runbook step 17), read with this folder's scope.
     schedule:
-      every_minutes: 1440
-      cron: "0 17 7 * * *"
+      every_minutes: 120
+      cron: "0 17 1-23/2 * * *"
       timezone: UTC
 
   - name: dispatch

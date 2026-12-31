@@ -7,8 +7,8 @@
 //   week and Claude's baseline (D-429), the baseline's cadence, and the Windmill key path of each
 //   provider (D-433). Read strictly: a malformed setting starts nothing, and each problem names
 //   the field, never a value.
-// - **The week** runs from Sunday 00:00 UTC to the next Sunday. The weekly flow fires once a day
-//   (flows/windmill.yaml); the first fire of a week starts the week's first Job, and later fires
+// - **The week** runs from Sunday 00:00 UTC to the next Sunday. The weekly flow fires every two
+//   hours (flows/windmill.yaml); the first fire of a week starts the week's first Job, and later fires
 //   read its result, so the flow never waits on the Job (O-156).
 // - **The passes** (D-553): a week runs the set `passesPerWeek` times, one Job per pass. A fire
 //   starts the next pass once the week has fewer finished Jobs than passes and none is open, so
@@ -135,7 +135,7 @@ export const EVAL_MAX_REJECTED_MODEL_REQUESTS = 1_000;
 /** Time the Job takes before its first run: the proxy's start and the cases' loading. */
 export const EVAL_START_MINUTES = 10;
 /**
- * The longest deadline a week's Job may have: one day, so the next day's fire reads it. A plan
+ * The longest deadline a week's Job may have: one day. A plan
  * whose runs' minute limits add up to more still starts, with this deadline: the job skips each
  * run that could no longer end inside it (`time_reached`, D-562).
  */
