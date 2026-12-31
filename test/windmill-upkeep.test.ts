@@ -216,7 +216,11 @@ describe("server-memory.sh (integration: bash, jq, a fake kubectl)", () => {
     pods: {
       items: [
         {
-          metadata: { namespace: "kube-system" },
+          // As long as a real cluster's answer: more than one argument can hold.
+          metadata: {
+            namespace: "kube-system",
+            annotations: { a: "a".repeat(2 ** 18) },
+          },
           spec: { containers: [container("cilium-agent", "300Mi", "0.3")] },
         },
         {
