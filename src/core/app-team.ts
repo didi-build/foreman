@@ -55,7 +55,7 @@ export interface AppModelTestResult extends AppModelTest {
   baseline: boolean;
 }
 
-/** The model the routing policy gives a tested job today. */
+/** A tested job and a model for it. */
 export interface AppModelInUse {
   job: AppTestedJob;
   model: string;
@@ -68,6 +68,8 @@ export interface AppTeamRecords {
   modelTest: AppModelTest[];
   modelTestWeeks: { week: string; results: AppModelTestResult[] }[];
   modelsInUse: AppModelInUse[];
+  /** The models Didi may give each job in the app, the one in use too when it is one (D-667). */
+  modelChoices: AppModelInUse[];
 }
 
 export interface AppTeam {
@@ -85,6 +87,8 @@ export interface AppTeam {
   /** Oldest first. A week between two tested ones that has no results is there, empty. */
   modelTestWeeks: { week: string; results: AppModelTestResult[] }[];
   modelsInUse: AppModelInUse[];
+  /** The models Didi may give each job in the app, the one in use too when it is one (D-667). */
+  modelChoices: AppModelInUse[];
 }
 
 function dayAfter(day: string, days: number): string {
@@ -151,5 +155,6 @@ export function appTeam(records: AppTeamRecords, today: string): AppTeam {
     modelTest: records.modelTest,
     modelTestWeeks: testWeeksOf(records.modelTestWeeks),
     modelsInUse: records.modelsInUse,
+    modelChoices: records.modelChoices,
   };
 }

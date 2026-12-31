@@ -8,6 +8,7 @@ import type { AppStore } from "../adapters/store-postgres/app-store.ts";
 import { appMessages, NEWEST_MESSAGES, type ChatRecord } from "../core/app-chats.ts";
 import { readAppAnswer } from "../core/app-answers.ts";
 import { readClosureChange } from "../core/closures.ts";
+import { modelChange } from "../core/app-models.ts";
 import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
@@ -64,6 +65,7 @@ export const APP_ROUTES = [
   "POST /api/app/requests/answer",
   "POST /api/app/closures",
   "POST /api/app/settings",
+  "POST /api/app/models",
 ] as const;
 type AppRoute = (typeof APP_ROUTES)[number];
 
@@ -110,7 +112,10 @@ export const WAIT_MS = 25_000;
 const LOOK_AGAIN_MS = 3_000;
 
 export interface AppHandlerOptions {
-  store: Pick<AppStore, "readRecords" | "changeSetting" | "addAnswer" | "addClosure">;
+  store: Pick<
+    AppStore,
+    "readRecords" | "changeSetting" | "useModel" | "addAnswer" | "addClosure"
+  >;
   sessions: Sessions;
   google: GoogleSignIn;
   passkeys: Passkeys;
@@ -569,6 +574,21 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     if (fields.name === "paused" && fields.value === false) await chat.startWaiting();
   };
 
+  /** Gives a tested job another model, from its next run on (D-667). */
+  const useModel: Route = async (request, response) => {
+    const change = modelChange(await readFields(request));
+    if (change === null) {
+      sendJson(response, 400, { error: "not a job and a model" });
+      return;
+    }
+    if (!(await store.useModel(change))) {
+      sendJson(response, 409, { error: "the job may not use this model" });
+      return;
+    }
+    logger.info("model changed", { job: change.job, model: change.model });
+    sendNothing(response);
+  };
+
   /** The messages before one the app has, newest page first and oldest message first. */
   const olderMessages: Route = async (request, response) => {
     const query = queryOf(request.url);
@@ -618,6 +638,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "POST /api/app/requests/answer": signedIn(answerRequest),
     "POST /api/app/closures": signedIn(changeClosure),
     "POST /api/app/settings": signedIn(changeSetting),
+    "POST /api/app/models": signedIn(useModel),
   };
 
   return async (request, response) => {

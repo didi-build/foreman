@@ -102,6 +102,8 @@ export interface AppStore {
   readRecords(now: Date): Promise<AppRecords>;
   /** Changes a setting. False for a project that does not exist. */
   changeSetting(change: SettingChange): Promise<boolean>;
+  /** Gives a tested job another model (D-667). False when the job may not use it. */
+  useModel(change: AppModelInUse): Promise<boolean>;
   /** Keeps Didi's answer to an open request for the runner to take (ADR 0131). */
   addAnswer(answer: AppAnswer, at: Date): Promise<AnswerKept>;
   /**
@@ -265,6 +267,9 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
          where model is not null order by job`,
         [EVAL_TASK_TYPES.qa, EVAL_TASK_TYPES.triage, EVAL_TASK_TYPES.council],
       ),
+      modelChoices: await rows<AppModelInUse>(
+        "select job, model from factory.app_model_choices() order by job, model",
+      ),
     },
     latest: {
       runs: await rows<AppRunRow>(
@@ -420,6 +425,14 @@ export function createAppStore(pool: pg.Pool): AppStore {
         [key, JSON.stringify(value)],
       );
       return rows[0]!.known;
+    },
+
+    async useModel({ job, model }) {
+      const { rows } = await pool.query<{ taken: boolean }>(
+        "select factory.app_use_model($1, $2) as taken",
+        [job, model],
+      );
+      return rows[0]!.taken;
     },
 
     async addAnswer(answer, at) {

@@ -42,7 +42,14 @@ const NO_INSIGHTS: AppRecords["insights"] = {
   costs: [],
   reports: [],
   usage: { counted: [], deepInfraDays: [], hostingBills: [], serverUse: [] },
-  team: { reviews: [], runs: [], modelTest: [], modelTestWeeks: [], modelsInUse: [] },
+  team: {
+    reviews: [],
+    runs: [],
+    modelTest: [],
+    modelTestWeeks: [],
+    modelsInUse: [],
+    modelChoices: [],
+  },
   latest: { runs: [], moves: [], deliveries: [], scans: [] },
 };
 let logs: string[];
@@ -118,6 +125,7 @@ beforeAll(async () => {
       store: {
         readRecords: async () => records,
         changeSetting: noChat,
+        useModel: noChat,
         addAnswer: noChat,
         addClosure: noChat,
       },
@@ -784,6 +792,10 @@ describe("the workspace", () => {
             },
           ],
           modelsInUse: [{ job: "qa", model: "maker/model-1" }],
+          modelChoices: [
+            { job: "qa", model: "maker/model-1" },
+            { job: "qa", model: "maker/model-2" },
+          ],
         },
         latest: {
           runs: [

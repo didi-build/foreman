@@ -757,6 +757,16 @@
         "job": "qa",
         "model": "maker/model-1"
       }
+    ],
+    "modelChoices": [
+      {
+        "job": "qa",
+        "model": "maker/model-1"
+      },
+      {
+        "job": "qa",
+        "model": "maker/model-2"
+      }
     ]
   },
   "log": [
