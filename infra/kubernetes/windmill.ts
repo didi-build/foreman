@@ -1,5 +1,5 @@
-// Foreman's own Windmill (ADR 0136, D-638 to D-642): the free edition, on its own node pool and in
-// its own namespace, as data. `render.ts` prints these objects with the platform's.
+// Foreman's own Windmill (ADR 0136, D-638 to D-642): the free edition, on the platform's server and
+// in its own namespace, as data. `render.ts` prints these objects with the platform's.
 //
 // One pod holds all of it: Postgres, Windmill's server and its workers. They talk to the database
 // over a Unix socket in a folder only that pod has, and Postgres listens on no network address, so
@@ -11,6 +11,11 @@
 // the disk when the claim is deleted, and Kubernetes attaches the same disk again when the server
 // or the pod is replaced. One pod at a time may use it, so an update stops the old pod first and
 // Windmill is away for about a minute.
+//
+// The chat runs on the same server and comes first (D-675). Two jobs run at once and the rest wait in
+// Windmill's queue. Its memory limits together fit in what the platform's services leave. When both
+// want the processor, the services get four times its share. When the server is short of memory,
+// Kubernetes takes it from Windmill first.
 //
 // Only the tunnel connector may call this pod, on Windmill's port (D-645). Its jobs reach cluster DNS, 443 and the database port
 // on public addresses, as they do on Windmill Cloud, and nothing inside the cluster.
@@ -29,7 +34,6 @@ import type {
   Resources,
   SecurityContext,
   Service,
-  Toleration,
   Volume,
   VolumeMount,
 } from "../../src/adapters/agent-runtime/kubernetes/objects.ts";
@@ -38,15 +42,15 @@ const MANAGED_BY_INFRA = "foreman-infra";
 
 export const WINDMILL_NAMESPACE = "foreman-windmill";
 
-/** Windmill's own node pool (D-640). The DigitalOcean module sets the same label and taint. */
-export const WINDMILL_POOL = { key: AGENTS_POOL.key, value: "windmill" } as const;
+/** The node pool Windmill runs on: the platform's (D-675). */
+export const WINDMILL_POOL = { key: AGENTS_POOL.key, value: "platform" } as const;
 
 export const WINDMILL = {
   name: "windmill",
   port: 8000,
   podLabels: { app: "windmill" },
   /** How many jobs run at once: a Windmill worker runs one at a time. */
-  workers: 3,
+  workers: 2,
   /** The image's own non-root user. */
   user: 1000,
   /** Windmill 1.921.2, the free edition, index digest read from GitHub's registry on 2026-12-28. */
@@ -75,6 +79,19 @@ export const WINDMILL_DATABASE = {
   /** The folder of Postgres's socket, shared by the pod's containers. */
   socketPath: "/var/run/postgresql",
 } as const;
+
+/** Below every other pod's priority, which is 0, and never taking another pod's place (D-675). */
+export const WINDMILL_PRIORITY = "foreman-windmill";
+
+export interface PriorityClass {
+  apiVersion: "scheduling.k8s.io/v1";
+  kind: "PriorityClass";
+  metadata: { name: string; labels: Labels; namespace?: undefined };
+  value: number;
+  globalDefault: false;
+  preemptionPolicy: "Never";
+  description: string;
+}
 
 export interface WindmillSettings {
   /** The tunnel connector's pods, the only ones that may call Windmill. */
@@ -127,7 +144,7 @@ export interface WindmillDeployment {
         hostIPC: false;
         terminationGracePeriodSeconds: number;
         nodeSelector: Labels;
-        tolerations: Toleration[];
+        priorityClassName: string;
         securityContext: {
           runAsNonRoot: true;
           fsGroup: number;
@@ -143,7 +160,12 @@ export interface WindmillDeployment {
 }
 
 export type WindmillObject =
-  Namespace | NetworkPolicy | PersistentVolumeClaim | Service | WindmillDeployment;
+  | Namespace
+  | NetworkPolicy
+  | PersistentVolumeClaim
+  | PriorityClass
+  | Service
+  | WindmillDeployment;
 
 const labels = (): Labels => ({ [LABEL_MANAGED_BY]: MANAGED_BY_INFRA });
 
@@ -187,8 +209,8 @@ function database(): WindmillContainer {
     startupProbe: { ...answers, periodSeconds: 2, failureThreshold: 300 },
     livenessProbe: { ...answers, periodSeconds: 30, failureThreshold: 5 },
     resources: {
-      requests: { cpu: "200m", memory: "256Mi", "ephemeral-storage": "64Mi" },
-      limits: { cpu: "1", memory: "768Mi", "ephemeral-storage": "256Mi" },
+      requests: { cpu: "50m", memory: "128Mi", "ephemeral-storage": "64Mi" },
+      limits: { cpu: "1", memory: "384Mi", "ephemeral-storage": "256Mi" },
     },
     securityContext: secured(user),
     volumeMounts: [
@@ -268,6 +290,16 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
           "pod-security.kubernetes.io/warn": "restricted",
         },
       },
+    },
+    {
+      apiVersion: "scheduling.k8s.io/v1",
+      kind: "PriorityClass",
+      metadata: { name: WINDMILL_PRIORITY, labels: labels() },
+      value: -10,
+      globalDefault: false,
+      preemptionPolicy: "Never",
+      description:
+        "Foreman's own Windmill gives way to the platform's services (D-675).",
     },
     policy("default-deny", undefined, [], []),
     policy(
@@ -360,14 +392,7 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
             // Time for the running jobs to end, then for Postgres to close its files.
             terminationGracePeriodSeconds: 180,
             nodeSelector: { [WINDMILL_POOL.key]: WINDMILL_POOL.value },
-            tolerations: [
-              {
-                key: WINDMILL_POOL.key,
-                operator: "Equal",
-                value: WINDMILL_POOL.value,
-                effect: "NoSchedule",
-              },
-            ],
+            priorityClassName: WINDMILL_PRIORITY,
             securityContext: {
               runAsNonRoot: true,
               // The disk belongs to Postgres. Set once, on a new disk: Postgres refuses to start
@@ -387,22 +412,23 @@ export function windmillObjects(settings: WindmillSettings): WindmillObject[] {
                 livenessProbe: { ...alive, periodSeconds: 30, failureThreshold: 20 },
                 resources: {
                   requests: {
-                    cpu: "100m",
-                    memory: "256Mi",
+                    cpu: "50m",
+                    memory: "128Mi",
                     "ephemeral-storage": "64Mi",
                   },
-                  limits: { cpu: "1", memory: "768Mi", "ephemeral-storage": "1Gi" },
+                  limits: { cpu: "1", memory: "384Mi", "ephemeral-storage": "1Gi" },
                 },
               }),
               ...workers.map((name) =>
                 windmill(name, "worker", {
                   resources: {
                     requests: {
-                      cpu: "200m",
-                      memory: "256Mi",
+                      cpu: "50m",
+                      memory: "128Mi",
                       "ephemeral-storage": "256Mi",
                     },
-                    limits: { cpu: "1", memory: "768Mi", "ephemeral-storage": "2Gi" },
+                    // A job used at most 318 MB in December, and the worker itself about 60.
+                    limits: { cpu: "1", memory: "512Mi", "ephemeral-storage": "2Gi" },
                   },
                 }),
               ),

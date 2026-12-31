@@ -13,7 +13,7 @@
 # network: default deny holds: a probe pod with no allow policy, in the platform namespace and in
 #          each agent namespace, reaches neither cluster DNS, a public address on 443, nor the API
 #          server. It lands on its own pool.
-# pools:   platform pods run on platform nodes, Windmill's on Windmill's node, agent pods on agent
+# pools:   platform pods and Windmill's run on platform nodes, agent pods on agent
 #          nodes, and agent nodes carry the NoSchedule taint.
 # all:     the four, then windmill-check.sh: Foreman's own Windmill works (ADR 0136).
 # The checks read names and answers only, never a Secret or a pod's log beyond the probe's own.
@@ -270,7 +270,7 @@ pools() {
   for ns in "$platform_ns" "$windmill_ns" "${agent_namespaces[@]+"${agent_namespaces[@]}"}"; do
     local want="agents"
     [ "$ns" = "$platform_ns" ] && want="platform"
-    [ "$ns" = "$windmill_ns" ] && want="windmill"
+    [ "$ns" = "$windmill_ns" ] && want="platform"
     while IFS=$'\t' read -r pod node; do
       [ -n "$pod" ] || continue
       row "pod \`$ns/$pod\` runs on the $want pool" "$want" \
@@ -291,6 +291,7 @@ case "$which" in
     network
     pools
     "$(dirname "${BASH_SOURCE[0]}")/windmill-check.sh" || failures=$((failures + 1))
+    "$(dirname "${BASH_SOURCE[0]}")/server-memory.sh" || failures=$((failures + 1))
     ;;
   *)
     echo "usage: platform-checks.sh <manifests> [services|rbac|network|pools|all]" >&2

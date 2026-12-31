@@ -147,17 +147,17 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     });
   });
 
-  it("labels and taints the Windmill pool exactly as Windmill's pod expects (D-640)", () => {
+  it("keeps every other pod off the Windmill pool, which goes away once Windmill has moved to the platform's (D-675)", () => {
     const windmill = only(
       doCode,
       /resource\s+"digitalocean_kubernetes_node_pool"\s+"windmill"/,
     );
     expect(attrs(only(windmill, /labels\s*=/))).toEqual({
-      [WINDMILL_POOL.key]: WINDMILL_POOL.value,
+      [WINDMILL_POOL.key]: "windmill",
     });
     expect(attrs(only(windmill, /taint/))).toEqual({
       key: WINDMILL_POOL.key,
-      value: WINDMILL_POOL.value,
+      value: "windmill",
       effect: "NoSchedule",
     });
   });

@@ -1,6 +1,6 @@
 # 0136. Foreman's own Windmill
 
-- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-672).
+- **Status:** accepted on 2026-12-28 for the server, the disk and the free edition (D-638). Merging its pull request accepts how it is done (D-640 to D-675).
 - **Date:** 2026-12-28
 - **Related:** D-163, D-337, D-453, D-637, N-107, O-123, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0130](./0130-merge-approves-the-deploy.md)
 
@@ -36,7 +36,15 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
    - Rejected: copying by hand. It is slow, and one slip breaks a flow after the switch-over.
    - Rejected: exporting Windmill Cloud's workspace to a file. The file would hold every key.
    - The job and its token go away with Windmill Cloud.
-8. **Until the switch-over, each deploy goes to both (D-672).** The deploy uploads the same scripts to Windmill Cloud and then to our own Windmill, where new schedules are paused. So nothing runs twice, and both hold the same code on the day of the switch-over. Our own takes a deploy token with the same narrow limits as the other's.
+8. **Until the switch-over, each deploy goes to both (D-674).** The deploy uploads the same scripts to Windmill Cloud and then to our own Windmill, where new schedules are paused. So nothing runs twice, and both hold the same code on the day of the switch-over. Our own takes a deploy token with the same narrow limits as the other's.
+
+9. **Windmill moves to the platform's server (D-675).** This replaces decision 1. Didi, 2026-12-31: "I like the idea of putting windmill on the platform server. so we would have 2 servers: one always on and one on demand", with "give chat priority and utilize queues so if we are approaching a threshold, work is queued instead of running in parallel".
+   - Real jobs need little. From December 14 to 31, Windmill Cloud ran a job in under 1% of the time, more than two at once for 14 seconds in all, and none used over 318 MB.
+   - So Windmill gets two workers instead of three. The rest waits in its queue. Its memory limits add up to 1,792 MiB, which is what the server had free next to the services on December 28 to 31. The free edition cannot hold jobs back by memory in use, and a fixed number of workers is easier to reason about.
+   - The chat comes first. When both want the processor, the services get four times Windmill's share. When memory runs short, Windmill's lowest priority makes Kubernetes stop it first.
+   - The move happens while our own Windmill is still empty. A job then runs heavy made-up work and times the app's service. If that passes, Windmill's own server goes away and saves 24 USD a month. If it does not, one server of 8 GB (42 USD) replaces the two of 4 GB (48 USD), which Didi agreed to on 2026-12-31.
+   - Rejected: switching over first and combining later. Windmill would then move while Foreman depends on it.
+   - Rejected: a small server for the chat only. It would not be cheaper, and the limits above protect the chat on the shared one.
 
 ## Constraints
 
