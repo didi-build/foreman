@@ -41,7 +41,14 @@ import {
 } from "./bot-files.ts";
 import { PERSONAS_DIR, readPersonas } from "./personas.ts";
 
-const D196 = ["Read", "Edit", "Write", "Glob", "Grep", "Bash(git *)", "Bash(npm *)"];
+/** D-196's tools and, since D-674, the everyday commands. Never one that prints the environment. */
+const BUILDER_TOOLS = [
+  ...["Read", "Edit", "Write", "Glob", "Grep"],
+  ...`git npm npx node cat cd cp cut date diff echo find grep head ls mkdir mv printf pwd rm sed
+    sort tail test touch tr uniq wc which xargs`
+    .split(/\s+/)
+    .map((command) => `Bash(${command} *)`),
+];
 /** A value shaped like a provider key. Not a real key. */
 const PASTED_KEY = "sk-ant-api03-not-a-real-key-0123456789abcdef";
 
@@ -101,11 +108,11 @@ describe("the bot files in contracts/bots (unit: contracts-file adapter)", () =>
     expect(loadBotFiles(dir).council.version).toBe(real().council.version);
   });
 
-  it("run the Developer and Designer on OpenCode with D-196's tools, and the rest on the Messages API", () => {
+  it("run the Developer and Designer on OpenCode with the builders' tools, and the rest on the Messages API", () => {
     const bots = readBotFiles();
     for (const role of ["developer", "designer"] as const) {
       expect(bots[role].image).toBe("opencode");
-      expect(bots[role].allowedTools).toEqual(D196);
+      expect(bots[role].allowedTools).toEqual(BUILDER_TOOLS);
       expect(bots[role].providers.every((p) => p.api !== undefined)).toBe(true);
     }
     for (const role of ["qa", "council", "triage"] as const) {
@@ -717,8 +724,8 @@ describe("a malformed bot file (unit: contracts-file adapter)", () => {
       "designer:close": small,
     });
     // The close run uses the role's own tools list unchanged: no GitHub tool is added.
-    expect(bots.developer.allowedTools).toEqual(D196);
-    expect(bots.designer.allowedTools).toEqual(D196);
+    expect(bots.developer.allowedTools).toEqual(BUILDER_TOOLS);
+    expect(bots.designer.allowedTools).toEqual(BUILDER_TOOLS);
     expect(bots.developer.taskTypes).toMatchObject({
       allowed: expect.arrayContaining(["developer:close"]) as unknown,
       default: "developer:code",

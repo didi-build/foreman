@@ -380,10 +380,11 @@ const RUN_SETTINGS_KEYS = [
 ] as const;
 const RESOURCE_KINDS = ["agent", "proxy", "fetch", "repoMap"] as const;
 /**
- * Taken when the file has it, and left out when it does not: QA's browser pod (ADR 0119 slice 5b),
- * whose sizes the file pins in slice 5d. Without it the pod gets the runtime's D-480 sizes.
+ * Taken when the file has it, and left out when it does not. Without `browser`, QA's browser pod
+ * (ADR 0119 slice 5b) gets the runtime's D-480 sizes; without `builder` (D-674), the Developer's
+ * and Designer's agent pod gets `agent`'s.
  */
-const OPTIONAL_RESOURCE_KINDS = ["browser"] as const;
+const OPTIONAL_RESOURCE_KINDS = ["browser", "builder"] as const;
 const RESOURCE_NAMES = ["cpu", "memory", "ephemeral-storage"] as const;
 
 /**

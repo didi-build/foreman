@@ -428,6 +428,8 @@ describe("the bundle job's manifest (integration: esbuild on the real entries, D
       proxy: ["50m", "64Mi", "250m", "128Mi"],
       fetch: ["100m", "128Mi", "500m", "256Mi"],
       repoMap: ["250m", "1Gi", "1", "1536Mi"],
+      // The Developer's and Designer's own: room for a project's checks (D-674).
+      builder: ["250m", "512Mi", "2", "2Gi"],
       // QA's browser pod (D-480, ADR 0119 slice 5d).
       browser: ["250m", "384Mi", "1", "768Mi"],
     });

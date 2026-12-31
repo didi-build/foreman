@@ -93,6 +93,11 @@ export interface KubernetesRunSettings {
      * pod gets `BROWSER_RESOURCES` (D-480).
      */
     browser?: Resources;
+    /**
+     * The Developer's and Designer's agent pod (D-674), which runs the project's own checks and so
+     * needs more than a pod that only calls a model. Absent, it gets `agent`'s.
+     */
+    builder?: Resources;
   };
   /** Size limit of each `emptyDir` (the work folder and `/tmp`). */
   scratchSizeLimit: string;
@@ -574,7 +579,10 @@ export function agentStage(
       job(spec, settings, names.agentJob, "agent", deadline, {
         image: spec.image,
         env: agentEnv(spec, limits, settings, names, proxyAddress, browserAddress),
-        resources: settings.resources.agent,
+        resources:
+          (OPENCODE_ROLES.includes(spec.role)
+            ? settings.resources.builder
+            : undefined) ?? settings.resources.agent,
         ...agentVolumes(spec, settings, names),
       }),
   });

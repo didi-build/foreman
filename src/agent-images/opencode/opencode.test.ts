@@ -73,6 +73,8 @@ import { openCodePermissions } from "./permissions.ts";
 import type { StopClock } from "./process.ts";
 import { openOrReusePullRequest } from "./pull-request.ts";
 import { MAX_STOP_REASON, MAX_SUMMARY, parseRunReport } from "./report.ts";
+import { NOTHING_CHANGED_PROMPT } from "./session.ts";
+import type { InstallOptions } from "./install-packages.ts";
 import { REPORT_TURN_PROMPT, wantsReportTurn, type MainRun } from "./report-turn.ts";
 import { OPENCODE_RETRIES, openCodeResult } from "./result.ts";
 import { SAVED_WORK } from "./save-work.ts";
@@ -305,7 +307,7 @@ describe("OpenCode config (unit: one provider at the proxy, catalog prices, limi
         bash: { "*": "deny", "git *": "allow", "npm *": "allow" },
       },
       instructions: ["/tmp/run/instructions.md"],
-      agent: { build: { steps: 100 } },
+      agent: { build: { steps: 99 } },
     });
   });
 
@@ -334,7 +336,7 @@ describe("OpenCode config (unit: one provider at the proxy, catalog prices, limi
       cost: { input: 0.3, output: 1.2, cache_read: 0.06, cache_write: 0.3 },
       options: { service_tier: "flex", prompt_cache_key: RUN_ID },
     });
-    expect(config.agent.build.steps).toBe(7);
+    expect(config.agent.build.steps).toBe(6);
   });
 
   it("prices a Priority route at Priority, and sends no tier on Standard", () => {
@@ -606,6 +608,11 @@ describe("OpenCode command (unit: exact flags, no shell, the spike's switches)",
       OPENCODE_DISABLE_CLAUDE_CODE: "1",
       OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
       OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
+      // A shell command gets 15 minutes, no commit runs the project's hooks, and npm's cache
+      // stays out of the project (D-674).
+      OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: "900000",
+      HUSKY: "0",
+      npm_config_cache: "/tmp/foreman-npm-cache",
     });
     expect(Object.keys(OPENCODE_SWITCHES)).toHaveLength(7);
   });
@@ -938,23 +945,15 @@ describe("OpenCode result (unit: the tally as the result line, mapped by the run
   });
 });
 
-describe("the Designer's report turn (unit: limits, config, command, session and when it runs, D-538)", () => {
+describe("the report turn (unit: limits, config, command, session and when it runs, D-538, D-674)", () => {
   const designer = { ...settings, role: "designer" as const };
 
-  it("holds a Designer's main run to one turn fewer, only with two turns or more, and never a Developer's", () => {
-    expect(mainRunLimits(designer)).toEqual({ maxTurns: 99, maxUsd: 5 });
-    expect(mainRunLimits({ ...designer, maxTurns: 2 })).toEqual({
-      maxTurns: 1,
-      maxUsd: 5,
-    });
-    expect(mainRunLimits({ ...designer, maxTurns: 1 })).toEqual({
-      maxTurns: 1,
-      maxUsd: 5,
-    });
-    expect(mainRunLimits(settings)).toEqual({ maxTurns: 100, maxUsd: 5 });
-    expect(reservesReportTurn({ role: "designer", maxTurns: 2 })).toBe(true);
-    expect(reservesReportTurn({ role: "designer", maxTurns: 1 })).toBe(false);
-    expect(reservesReportTurn({ role: "developer", maxTurns: 100 })).toBe(false);
+  it("holds the main run to one turn fewer, only with two turns or more", () => {
+    expect(mainRunLimits(settings)).toEqual({ maxTurns: 99, maxUsd: 5 });
+    expect(mainRunLimits({ maxTurns: 2, maxUsd: 5 }).maxTurns).toBe(1);
+    expect(mainRunLimits({ maxTurns: 1, maxUsd: 5 }).maxTurns).toBe(1);
+    expect(reservesReportTurn({ maxTurns: 2 })).toBe(true);
+    expect(reservesReportTurn({ maxTurns: 1 })).toBe(false);
   });
 
   it("gives OpenCode the same advisory steps as the wrapper's limit for the main run", () => {
@@ -962,8 +961,8 @@ describe("the Designer's report turn (unit: limits, config, command, session and
       openCodeConfig({ ...settings, ...over }, { allowedTools: TOOLS }, "/tmp/i.md")
         .agent.build.steps;
     expect(steps({ role: "designer" })).toBe(99);
-    expect(steps({ role: "designer", maxTurns: 1 })).toBe(1);
-    expect(steps({ role: "developer" })).toBe(100);
+    expect(steps({ role: "developer" })).toBe(99);
+    expect(steps({ maxTurns: 1 })).toBe(1);
   });
 
   it("builds the report turn's config from the main run's: every tool denied, no MCP server, steps at 2", () => {
@@ -1037,7 +1036,7 @@ describe("the Designer's report turn (unit: limits, config, command, session and
   });
 
   describe("when it runs", () => {
-    const limits = { role: "designer" as const, maxTurns: 10, maxUsd: 1 };
+    const limits = { maxTurns: 10, maxUsd: 1 };
     const tally = (over: Partial<RunTally> = {}): RunTally => ({
       ...EMPTY_TALLY,
       turns: 9,
@@ -1117,9 +1116,8 @@ describe("the Designer's report turn (unit: limits, config, command, session and
       expect(wantsReportTurn(limits, atCap)).toBe(false);
     });
 
-    it("never runs on a Developer run, or a Designer run with one turn", () => {
+    it("never runs on a run with one turn", () => {
       const main = ended({ status: "max_turns" }, "max_turns", { turns: 0 });
-      expect(wantsReportTurn({ ...limits, role: "developer" }, main)).toBe(false);
       expect(wantsReportTurn({ ...limits, maxTurns: 1 }, main)).toBe(false);
     });
   });
@@ -1147,6 +1145,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
   let github: FakeGitHub;
   let proxy: FakeProxy;
   let checkouts: CheckoutOptions[];
+  let installs: InstallOptions[];
 
   const writeTask = (input: string, extra: Record<string, unknown> = {}) => {
     const file = join(dir, "task.json");
@@ -1167,6 +1166,10 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
   /** A success run whose final message is `text`. */
   const withFinal = (text: string) =>
     `scenario=success final64=${Buffer.from(text, "utf8").toString("base64")}`;
+  /** The same, when the run's report turn gives no final answer either (D-674). */
+  const withFinalOnly = (text: string) => `${withFinal(text)} report=tool`;
+  /** A failed run's error: these runs' work folder is no repository, so nothing could be saved. */
+  const failedWith = (text: string) => `${text}; ${SAVED_WORK.notSaved}`;
   const call = () =>
     JSON.parse(readFileSync(join(work, "fake-opencode-call.json"), "utf8")) as {
       args: string[];
@@ -1189,6 +1192,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       checkout: async (options) => {
         checkouts.push(options);
       },
+      install: async (options) => {
+        installs.push(options);
+      },
     });
     return { code, result: parseAgentResult(lines.join("\n")) };
   };
@@ -1199,6 +1205,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
 
   beforeEach(async () => {
     checkouts = [];
+    installs = [];
     github = createFakeGitHub(REPOSITORY);
     github.branches.set(BRANCH, HEAD_SHA);
     proxy = await startFakeProxy(github);
@@ -1407,17 +1414,17 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
 
   it("stops OpenCode at the turn limit (max_turns)", async () => {
     env.FOREMAN_MAX_TURNS = "7";
-    writeTask("scenario=forever");
+    writeTask("scenario=forever report=tool");
     const { result } = await run();
     expect(result).toMatchObject({ status: "max_turns", turns: 7 });
   });
 
   it("kills OpenCode after the grace period when it ignores SIGTERM", async () => {
     env.FOREMAN_MAX_TURNS = "3";
-    writeTask("scenario=forever-ignore-term");
+    writeTask("scenario=forever-ignore-term report=crash");
     const clock = fakeClock();
     const { result } = await run(clock);
-    expect(result).toMatchObject({ status: "max_turns", turns: 3 });
+    expect(result).toMatchObject({ status: "max_turns", turns: 2 });
     expect(clock.waits).toEqual([10_000]);
   });
 
@@ -1468,13 +1475,14 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         expect(result?.turns).toBe(1);
       }
       if (scenario === "rejected-ceiling")
-        expect(result?.errorText).toBe(REJECTED_CEILING_MESSAGE);
-      if (scenario === "generic") expect(result?.errorText).toBe("Something broke");
+        expect(result?.errorText).toBe(failedWith(REJECTED_CEILING_MESSAGE));
+      if (scenario === "generic")
+        expect(result?.errorText).toBe(failedWith("Something broke"));
     },
   );
 
   it("never prints a credential, even when the agent echoes them", async () => {
-    writeTask("scenario=echo-secrets");
+    writeTask("scenario=echo-secrets report=tool");
     await run();
     const output = lines.join("\n");
     for (const secret of [STATE_TOKEN, GITHUB_TOKEN, PLACEHOLDER_CREDENTIAL]) {
@@ -1488,7 +1496,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     const { result } = await run();
     expect(result).toMatchObject({
       status: "error",
-      errorText: "OpenCode exited with code 2 before any model step",
+      errorText: failedWith("OpenCode exited with code 2 before any model step"),
       turns: 0,
     });
   });
@@ -1885,10 +1893,12 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     ])(
       "fails clearly on a final message with %s, calling neither GitHub nor the state API",
       async (_case, text, problem) => {
-        writeTask(withFinal(text));
+        writeTask(withFinalOnly(text));
         const { code, result } = await run();
         expect(code).toBe(1);
-        expect(result?.errorText).toBe(`${FINISH_FAILURES.report}: ${problem}`);
+        expect(result?.errorText).toBe(
+          failedWith(`${FINISH_FAILURES.report}: ${problem}`),
+        );
         expect(github.calls).toEqual([]);
         expect(proxy.stateApiRequests).toEqual([]);
         expect(mapRunEnd("failed", null, result, "m")).toMatchObject({
@@ -2035,14 +2045,16 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
 
     it("fails clearly on malformed site requests, opening no PR", async () => {
       writeTask(
-        withFinal(
+        withFinalOnly(
           '```foreman-report\n{"pullRequestTitle": "t", "docsNote": {"impact": "none"}, "siteRequests": [{"host": "https://docs.example.dev/", "reason": "r"}]}\n```',
         ),
       );
       const { code, result } = await run();
       expect(code).toBe(1);
       expect(result?.errorText).toBe(
-        `${FINISH_FAILURES.report}: a site request's host must be a plain host name, with no scheme, path, port, IP address or wildcard`,
+        failedWith(
+          `${FINISH_FAILURES.report}: a site request's host must be a plain host name, with no scheme, path, port, IP address or wildcard`,
+        ),
       );
       expect(github.calls).toEqual([]);
       expect(proxy.stateApiRequests).toEqual([]);
@@ -2050,14 +2062,16 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
 
     it("fails clearly on malformed findings, opening no PR", async () => {
       writeTask(
-        withFinal(
+        withFinalOnly(
           '```foreman-report\n{"pullRequestTitle": "t", "docsNote": {"impact": "none"}, "outOfScopeFindings": [{"title": "t"}]}\n```',
         ),
       );
       const { code, result } = await run();
       expect(code).toBe(1);
       expect(result?.errorText).toBe(
-        `${FINISH_FAILURES.report}: each of outOfScopeFindings must have title and detail only`,
+        failedWith(
+          `${FINISH_FAILURES.report}: each of outOfScopeFindings must have title and detail only`,
+        ),
       );
       expect(github.calls).toEqual([]);
       expect(proxy.stateApiRequests).toEqual([]);
@@ -2069,7 +2083,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       const { code, result } = await run();
       expect(code).toBe(1);
       expect(result?.errorText).toBe(
-        `${FINISH_FAILURES.pullRequest}: the run's branch is not on GitHub: nothing was pushed`,
+        failedWith(
+          `${FINISH_FAILURES.pullRequest}: the run's branch is not on GitHub: nothing was pushed`,
+        ),
       );
       expect(github.pulls).toEqual([]);
       expect(proxy.stateApiRequests).toEqual([]);
@@ -2103,7 +2119,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         writeTask("scenario=success");
         const { code, result } = await run();
         expect(code).toBe(1);
-        expect(result?.errorText).toBe(`${FINISH_FAILURES.pullRequest}: ${text}`);
+        expect(result?.errorText).toBe(
+          failedWith(`${FINISH_FAILURES.pullRequest}: ${text}`),
+        );
         expect(proxy.stateApiRequests).toEqual([]);
       },
     );
@@ -2115,7 +2133,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       const { result } = await run();
       await refusing.close();
       expect(result?.errorText).toBe(
-        `${FINISH_FAILURES.pullRequest}: GitHub could not be reached through the egress proxy while reading the run's branch`,
+        failedWith(
+          `${FINISH_FAILURES.pullRequest}: GitHub could not be reached through the egress proxy while reading the run's branch`,
+        ),
       );
     });
 
@@ -2128,7 +2148,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       writeTask("scenario=success");
       const { code, result } = await run();
       expect(code).toBe(1);
-      expect(result?.errorText).toBe(`${FINISH_FAILURES.docsNote}: ${text}`);
+      expect(result?.errorText).toBe(
+        failedWith(`${FINISH_FAILURES.docsNote}: ${text}`),
+      );
       expect(result?.structured).toBeUndefined();
     });
 
@@ -2256,8 +2278,9 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       removeOptions: (options: RemoveOptions) => Promise<unknown> = async () =>
         undefined,
       saveWork: (options: SaveOptions) => Promise<SaveOutcome> = async () => ({
-        saved: false,
-        reason: "nothing_to_save",
+        saved: true,
+        committed: true,
+        head: HEAD_SHA,
       }),
     ) => {
       const steps: { step: string; githubCallsBefore: number; options: unknown }[] = [];
@@ -2425,7 +2448,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(existsSync(join(work, "fake-opencode-call.json"))).toBe(false);
     });
 
-    describe("committing and pushing the Designer's work first (D-526)", () => {
+    describe("committing and pushing the run's work first (D-526)", () => {
       it("saves first, from the run's starting head on the run's branch, before every other step and the PR", async () => {
         gitWork();
         const startSha = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -2445,12 +2468,12 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         expect(github.pulls).toHaveLength(1);
       });
 
-      it("never saves a Developer run", async () => {
+      it("saves a Developer run too (D-674)", async () => {
         gitWork();
         writeTask("scenario=success");
         const { code, steps } = await runSteps();
         expect(code).toBe(0);
-        expect(steps.map((s) => s.step)).toEqual(["format"]);
+        expect(steps.map((s) => s.step)).toEqual(["save", "format"]);
       });
 
       it("a save that throws neither stops the other steps nor fails the run", async () => {
@@ -2468,7 +2491,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     });
   });
 
-  describe("the Designer's report turn and saved work (D-538)", () => {
+  describe("the report turn and saved work (D-538, D-674)", () => {
     const SAVED_HEAD = "d".repeat(40);
     const SAVED: SaveOutcome = { saved: true, committed: true, head: SAVED_HEAD };
     /** A closing message in OpenCode's own last-step shape: no foreman-report block. */
@@ -2495,7 +2518,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         input: string;
         config: Record<string, unknown>;
       };
-    const runDesigner = async (
+    const runSaved = async (
       save: (options: SaveOptions) => Promise<SaveOutcome> = async () => SAVED,
     ) => {
       lines = [];
@@ -2547,7 +2570,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("stops the main run one turn early, then the report turn's report opens the PR (turn limit)", async () => {
       env.FOREMAN_MAX_TURNS = "7";
       writeTask(`scenario=forever reportfinal64=${b64(REPORT)}`);
-      const { code, result } = await runDesigner();
+      const { code, result } = await runSaved();
       expect(code).toBe(0);
       expect(result).toMatchObject({
         status: "success",
@@ -2598,7 +2621,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       writeTask(
         `scenario=success final64=${b64(NO_REPORT)} reportfinal64=${b64(REPORT)}`,
       );
-      const { code, result } = await runDesigner();
+      const { code, result } = await runSaved();
       expect(code).toBe(0);
       expect(result).toMatchObject({ status: "success", finalText: REPORT, turns: 3 });
       expect(call().config).toMatchObject({ agent: { build: { steps: 99 } } });
@@ -2606,26 +2629,53 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(github.calls.at(-1)?.body).toMatchObject({ title: REPORT_TITLE });
     });
 
-    it("leaves a Developer run as it was: the whole turn limit, no report turn, no save, no sentence", async () => {
+    it("gives a Developer run the same: one turn early, its work saved, and the report turn (D-674)", async () => {
       env.FOREMAN_ROLE = "developer";
       env.FOREMAN_MAX_TURNS = "7";
-      writeTask("scenario=forever");
-      const { result } = await runDesigner();
-      expect(result).toMatchObject({
-        status: "max_turns",
-        turns: 7,
-        errorText: TURN_LIMIT,
-      });
-      expect(call().config).toMatchObject({ agent: { build: { steps: 7 } } });
-      expect(existsSync(reportCallPath())).toBe(false);
-      expect(saves).toEqual([]);
+      writeTask(`scenario=forever reportfinal64=${b64(REPORT)}`);
+      const { result } = await runSaved();
+      expect(result).toMatchObject({ status: "success", turns: 7, finalText: REPORT });
+      expect(saves).toEqual([
+        expect.objectContaining({ workDir: work, branch: BRANCH, startSha }),
+      ]);
+      expect(github.calls.at(-1)?.body).toMatchObject({ title: REPORT_TITLE });
+    });
 
-      env.TMPDIR = join(dir, "tmp-2");
-      mkdirSync(env.TMPDIR);
-      writeTask(`scenario=success final64=${b64(NO_REPORT)}`);
-      const noReport = await runDesigner();
-      expect(noReport.result?.errorText).toBe(NO_BLOCK);
-      expect(existsSync(reportCallPath())).toBe(false);
+    describe("a report of finished work when the run changed nothing (D-674)", () => {
+      const NOTHING: SaveOutcome = { saved: false, reason: "nothing_to_save" };
+
+      it("sends the model back once, in the same session with its tools, and saves what it then did", async () => {
+        writeTask("scenario=success");
+        const { result } = await runSaved(async () =>
+          saves.length === 1 ? NOTHING : SAVED,
+        );
+        expect(result).toMatchObject({ status: "success", turns: 3 });
+        const again = reportCall();
+        expect(again.input).toBe(NOTHING_CHANGED_PROMPT);
+        expect(again.args).toContain("--session");
+        expect(again.config).toEqual(call().config);
+        expect(saves).toHaveLength(2);
+      });
+
+      it("sends it back only once, and reads a stop it then gives", async () => {
+        writeTask(
+          `scenario=success final64=${b64(FINAL)} reportfinal64=${b64(STOPPED)}`,
+        );
+        const { result } = await runSaved(async () => NOTHING);
+        expect(result).toMatchObject({ status: "needs_decision", turns: 3 });
+        expect(saves).toHaveLength(2);
+      });
+
+      it("does not send back a run that stopped, or one with no turn left", async () => {
+        writeTask(`scenario=success final64=${b64(STOPPED)}`);
+        await runSaved(async () => NOTHING);
+        env.TMPDIR = join(dir, "tmp-2");
+        mkdirSync(env.TMPDIR);
+        env.FOREMAN_MAX_TURNS = "3";
+        writeTask("scenario=success");
+        await runSaved(async () => NOTHING);
+        expect(existsSync(reportCallPath())).toBe(false);
+      });
     });
 
     it.each([
@@ -2655,7 +2705,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       async (_case, input, extraEnv, status) => {
         Object.assign(env, extraEnv);
         writeTask(input);
-        const { result } = await runDesigner();
+        const { result } = await runSaved();
         expect(result?.status).toBe(status);
         expect(existsSync(reportCallPath())).toBe(false);
         expect(saves).toHaveLength(1);
@@ -2669,7 +2719,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       // its last step 0.01083. The run itself never stops at either cap.
       env.FOREMAN_MAX_BUDGET_USD = "0.01";
       writeTask(`scenario=block-only final64=${b64(NO_REPORT)}`);
-      const capped = await runDesigner();
+      const capped = await runSaved();
       expect(capped.result).toMatchObject({ status: "error", turns: 3 });
       expect(capped.result?.errorText).toBe(`${NO_BLOCK}${savedAt}`);
       expect(existsSync(reportCallPath())).toBe(false);
@@ -2678,7 +2728,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       mkdirSync(env.TMPDIR);
       env.FOREMAN_MAX_BUDGET_USD = "0.011";
       writeTask(`scenario=block-only final64=${b64(NO_REPORT)}`);
-      const room = await runDesigner();
+      const room = await runSaved();
       expect(room.result).toMatchObject({ status: "success", turns: 4 });
       expect(existsSync(reportCallPath())).toBe(true);
     });
@@ -2692,7 +2742,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       async (_case, report, turns) => {
         env.FOREMAN_MAX_TURNS = "8";
         writeTask(`scenario=forever report=${report}`);
-        const { code, result } = await runDesigner();
+        const { code, result } = await runSaved();
         expect(code).toBe(1);
         expect(result).toMatchObject({
           status: "max_turns",
@@ -2718,7 +2768,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
 
     it("keeps the main run's no-report error when the report turn after it gives no final answer", async () => {
       writeTask(`scenario=success final64=${b64(NO_REPORT)} report=tool`);
-      const { code, result } = await runDesigner();
+      const { code, result } = await runSaved();
       expect(code).toBe(1);
       expect(result).toMatchObject({
         status: "error",
@@ -2736,7 +2786,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("reads the report turn's own final answer: one with no report is the no-report error, the stopped form needs a decision", async () => {
       env.FOREMAN_MAX_TURNS = "8";
       writeTask("scenario=forever report=silent");
-      const silent = await runDesigner();
+      const silent = await runSaved();
       expect(silent.result).toMatchObject({
         status: "error",
         turns: 8,
@@ -2748,7 +2798,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       env.TMPDIR = join(dir, "tmp-2");
       mkdirSync(env.TMPDIR);
       writeTask(`scenario=success final64=${b64(NO_REPORT)} report=silent`);
-      const silentAfterAnswer = await runDesigner();
+      const silentAfterAnswer = await runSaved();
       expect(silentAfterAnswer.result).toMatchObject({
         status: "error",
         turns: 3,
@@ -2759,7 +2809,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       env.TMPDIR = join(dir, "tmp-3");
       mkdirSync(env.TMPDIR);
       writeTask(`scenario=forever reportfinal64=${b64(STOPPED)}`);
-      const stopped = await runDesigner();
+      const stopped = await runSaved();
       expect(stopped.code).toBe(0);
       expect(stopped.result).toMatchObject({
         status: "needs_decision",
@@ -2773,7 +2823,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("counts only the report turn's one step, so the run's turns never pass its limit", async () => {
       env.FOREMAN_MAX_TURNS = "3";
       writeTask(`scenario=success final64=${b64(NO_REPORT)} report=answer-then-more`);
-      const { result } = await runDesigner();
+      const { result } = await runSaved();
       expect(result).toMatchObject({ status: "success", turns: 3, finalText: FINAL });
       expect(result?.costUsd).toBeCloseTo(0.025881 + REPORT_STEP, 12);
     });
@@ -2781,7 +2831,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("saves the work on every end but a stop from outside", async () => {
       env.FOREMAN_MAX_TURNS = "4";
       writeTask("scenario=forever report=crash");
-      const { result } = await runDesigner();
+      const { result } = await runSaved();
       expect(result?.status).toBe("max_turns");
       expect(saves).toEqual([
         expect.objectContaining({
@@ -2795,7 +2845,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("saves nothing, gives no report turn and adds no sentence when the run is stopped from outside", async () => {
       writeTask("scenario=hang");
       const before = new Set(process.listeners("SIGTERM"));
-      const running = runDesigner();
+      const running = runSaved();
       for (
         let i = 0;
         i < 500 && !existsSync(join(work, "fake-opencode-call.json"));
@@ -2838,7 +2888,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       "ends a failed run's error with where its work is: %s",
       async (_case, save, ending) => {
         writeTask("scenario=generic");
-        const { code, result } = await runDesigner(save);
+        const { code, result } = await runSaved(save);
         expect(code).toBe(1);
         expect(result?.errorText).toBe(`Something broke${ending}`);
         // A provider's own words are not kept, so neither is the sentence after them (D-385).
@@ -2850,21 +2900,21 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       rmSync(join(work, ".git"), { recursive: true, force: true });
       env.FOREMAN_MAX_TURNS = "4";
       writeTask("scenario=forever report=error");
-      const { result } = await runDesigner();
+      const { result } = await runSaved();
       expect(saves).toEqual([]);
       expect(result?.errorText).toBe(`${TURN_LIMIT}; ${SAVED_WORK.notSaved}`);
     });
 
     it("adds no sentence to a success or a stop for a decision", async () => {
       writeTask("scenario=success");
-      expect((await runDesigner()).result).toMatchObject({
+      expect((await runSaved()).result).toMatchObject({
         status: "success",
         errorText: "",
       });
       env.TMPDIR = join(dir, "tmp-2");
       mkdirSync(env.TMPDIR);
       writeTask(`scenario=success final64=${b64(STOPPED)}`);
-      expect((await runDesigner()).result).toMatchObject({
+      expect((await runSaved()).result).toMatchObject({
         status: "needs_decision",
         errorText: "",
       });
@@ -2874,7 +2924,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     it("adds the sentence after a step that failed once the report was read", async () => {
       github.branches.delete(BRANCH);
       writeTask("scenario=success");
-      const { result } = await runDesigner();
+      const { result } = await runSaved();
       expect(result?.errorText).toBe(
         `${FINISH_FAILURES.pullRequest}: the run's branch is not on GitHub: nothing was pushed${savedAt}`,
       );

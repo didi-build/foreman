@@ -10,6 +10,8 @@
 // its events carry the same session id, and it makes no title request: `--session` reuses the
 // session as it is, `--title` is read only when a session is created, and OpenCode asks the
 // model for a title only for a session's first message.
+import { join } from "node:path";
+
 import { passedThrough } from "../shared/environment.ts";
 import { PROVIDER_ID } from "./config.ts";
 import type { OpenCodeSettings } from "./settings.ts";
@@ -36,6 +38,17 @@ export const OPENCODE_SWITCHES: Readonly<Record<string, string>> = {
   OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
   OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
 };
+
+/**
+ * How long OpenCode lets one shell command run when the model names no time (D-674). Its own
+ * default is 2 minutes, and a project's whole check takes longer than that in a run's pod, so
+ * every run that did as it was told had its check cut off. Well below the run's own deadline.
+ */
+export const SHELL_COMMAND_TIMEOUT_MS = 15 * 60_000;
+
+/** npm's cache for one run: outside the project, and shared by every step of the run. */
+export const npmCacheDir = (tmpDir: string): string =>
+  join(tmpDir, "foreman-npm-cache");
 
 export function openCodeCommand(
   settings: Pick<
@@ -76,6 +89,11 @@ export function openCodeCommand(
       XDG_CONFIG_HOME: settings.configHome,
       OPENCODE_CONFIG: configPath,
       ...OPENCODE_SWITCHES,
+      OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: String(SHELL_COMMAND_TIMEOUT_MS),
+      // A project's husky hook runs its whole check on every commit. The model runs that check
+      // itself and CI runs it on the pushed head, as for the wrapper's own commits (D-674).
+      HUSKY: "0",
+      npm_config_cache: npmCacheDir(tmpDir),
     },
   };
 }

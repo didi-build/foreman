@@ -1206,6 +1206,20 @@ describe("QA's browser pod (unit: the sealed pod, ADR 0119 slice 5b, D-476)", ()
     expect(set.job.spec.template.spec.containers[0]?.resources).toEqual(sized);
   });
 
+  it("gives a builder's agent pod resources.builder when it is set, and no other role's (D-674)", () => {
+    const builder = {
+      requests: { cpu: "250m", memory: "512Mi", "ephemeral-storage": "1Gi" },
+      limits: { cpu: "2", memory: "2Gi", "ephemeral-storage": "2Gi" },
+    };
+    const sized = { ...SETTINGS, resources: { ...SETTINGS.resources, builder } };
+    const resources = (spec: typeof DEVELOPER, settings: typeof SETTINGS) =>
+      agentStage(spec, LIMITS, settings).clientJob(PROXY_IP).spec.template.spec
+        .containers[0]?.resources;
+    expect(resources(DEVELOPER, sized)).toEqual(builder);
+    expect(resources(DEVELOPER, SETTINGS)).toEqual(SETTINGS.resources.agent);
+    expect(resources(COUNCIL, sized)).toEqual(SETTINGS.resources.agent);
+  });
+
   it("puts a ClusterIP Service in front of the browser pod alone", () => {
     expect(stage.service.metadata.name).toBe(n.browserService);
     expect(stage.service.spec).toEqual({

@@ -47,7 +47,45 @@ task_limits:
     max_usd: 0.01
 
 # D-196. Run with every other tool denied.
-allowed_tools: [Read, Edit, Write, Glob, Grep, "Bash(git *)", "Bash(npm *)"]
+# The commands after npm came with D-674: each refused command costs a turn, and models reach for
+# these whatever the instructions say. npm could already run anything (`npm exec`), so they open
+# nothing new: the egress proxy is the wall (D-196). No command that prints the environment.
+allowed_tools:
+  - Read
+  - Edit
+  - Write
+  - Glob
+  - Grep
+  - Bash(git *)
+  - Bash(npm *)
+  - Bash(npx *)
+  - Bash(node *)
+  - Bash(cat *)
+  - Bash(cd *)
+  - Bash(cp *)
+  - Bash(cut *)
+  - Bash(date *)
+  - Bash(diff *)
+  - Bash(echo *)
+  - Bash(find *)
+  - Bash(grep *)
+  - Bash(head *)
+  - Bash(ls *)
+  - Bash(mkdir *)
+  - Bash(mv *)
+  - Bash(printf *)
+  - Bash(pwd *)
+  - Bash(rm *)
+  - Bash(sed *)
+  - Bash(sort *)
+  - Bash(tail *)
+  - Bash(test *)
+  - Bash(touch *)
+  - Bash(tr *)
+  - Bash(uniq *)
+  - Bash(wc *)
+  - Bash(which *)
+  - Bash(xargs *)
 
 # ADR 0106 section 3: the GitHub hosts git and the API need. The project's package registries
 # are added per run from the `package_registries` setting (D-187).
@@ -88,6 +126,11 @@ instructions: |
     own check command from AGENTS.md or package.json. Make them pass by fixing your work. Never
     skip, disable or weaken a test or check to get it green. If a check fails for a reason
     outside your item, stop and say so in your final message.
+  - The project's packages are installed before you start; if one is missing, run npm ci. In the
+    shell you may use git, npm, npx, node and the usual commands that read, search, copy, move and
+    delete files, joined with pipes or && when you like. Any other command is refused: do not
+    try it again, use another way. The write tool creates missing folders itself. A command may
+    run for 15 minutes, so let the project's checks finish.
   - If the input says why the item came back, fix exactly what it names on the same branch; do
     not start over. If you are sure a finding is wrong, change nothing for it, and stop with the
     reason in your final message, so the Council decides.
@@ -95,7 +138,8 @@ instructions: |
     wiring, never how a component or screen looks or behaves. If wiring needs a change to a
     component's or screen's look or behaviour, stop and say so in your final message.
   - Work on the branch the input names. Commit your work there and push it with git. Never push
-    to another branch and never force push.
+    to another branch and never force push. Before you end, git status must show nothing left to
+    commit: a change you did not push does not count as done.
   - If code needs a secret that does not exist yet, stop and say so in your final message.
   - For details beyond the short summary at the end of the input, you can look up this project's
     records with the read-only tools foreman_search_decisions, foreman_find_similar_items and

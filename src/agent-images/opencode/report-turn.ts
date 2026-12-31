@@ -1,4 +1,4 @@
-// A Designer run's report turn (D-538): plain code keeps the run's last turn for its report. The
+// A run's report turn (D-538 for the Designer, D-674 for the Developer): plain code keeps the run's last turn for its report. The
 // main OpenCode run is held to one turn fewer (./limits.ts). When it ends at that limit, or ends
 // with a final answer whose report is not usable, the wrapper gives the model one more turn in the
 // same OpenCode session, with every tool denied, and the fixed prompt below on stdin. Why: a
@@ -6,7 +6,7 @@
 // last-step text, which asks for a closing message of its own shape; the model wrote one, the
 // final message had no usable report, and the run failed with nothing to show for its turns.
 //
-// When it runs (`wantsReportTurn`): only on a Designer run of 2 turns or more, and only when the
+// When it runs (`wantsReportTurn`): only on a run of 2 turns or more, and only when the
 // main run was stopped at its turn limit, or ended with the model's final answer whose report
 // `parseRunReport` refuses. Never after the dollar cap, a provider or OpenCode error, a non-zero
 // exit, a stop from outside, the stopped form or a usable report; never when the cap could be
@@ -50,7 +50,7 @@ export interface MainRun {
 
 /** Whether the run gets its report turn. */
 export function wantsReportTurn(
-  settings: Pick<OpenCodeSettings, "role" | "maxTurns" | "maxUsd">,
+  settings: Pick<OpenCodeSettings, "maxTurns" | "maxUsd">,
   main: MainRun,
 ): boolean {
   if (!reservesReportTurn(settings) || main.tally.sessionId === null) return false;
