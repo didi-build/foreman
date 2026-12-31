@@ -48,16 +48,29 @@
 //   route that is never on the network: every page answers "This page is not available in the
 //   weekly model test." So the frame, the URL rules and the limits are a real run's, and no case
 //   depends on what a live site says that week.
+// - **The chat** (ADR 0141): a case is one turn, asked as the app's service asks it, with its check of
+//   the form and its one second try.
+// - **The building jobs** (ADR 0141): the Developer's, Platform's and the Designer's cases run on the
+//   coding runtime real runs have, in a repository on this machine (./builder.ts), and the checks
+//   on what they pushed decide the score.
 // - **Browser.** No case has a site to browse (ADR 0119 slice 5c): the case format holds no built
 //   site, and a real run gets the browser only when the runner's check of its head gives one. So
 //   no case's task has `browser`, QA's frame never names the browser tools here, and the test
 //   does not yet measure a QA review with a browser. A known gap (docs/test-plan.md), for a later
 //   slice that gives cases a site.
 import type { BotFiles } from "../../adapters/contracts-file/bot-files.ts";
-import type { EvalCase } from "../../eval/cases.ts";
-import type { CaseRun } from "../../eval/inputs.ts";
+import {
+  evalRoute,
+  type EvalRoute,
+} from "../../adapters/contracts-file/eval-routes.ts";
+import { evalLimits } from "../../core/model-eval.ts";
+import type { RunLimits } from "../../core/runs.ts";
+import type { AgentRole } from "../../core/store.ts";
+import { isBuildCase, type EvalCase } from "../../eval/cases.ts";
+import type { AnswerRun, BuildRun, CaseRun, ChatRun } from "../../eval/inputs.ts";
 import {
   scoreAnswer,
+  scoreBuild,
   type DiscussionRejection,
   type Score,
 } from "../../eval/scoring.ts";
@@ -74,7 +87,14 @@ import {
   type MessagesClient,
 } from "../claude-api/loop.ts";
 import { errorResult, type AgentResult } from "../shared/result.ts";
+import {
+  runBuild,
+  type BuildEnd,
+  type BuildOptions,
+  type BuildTools,
+} from "./builder.ts";
 import type { PlanEntry } from "./plan.ts";
+import { noPages, noRecords } from "./stand-ins.ts";
 import {
   boundFacts,
   boundProviderError,
@@ -128,21 +148,21 @@ export interface WeekOptions {
   client: (baseUrl: string, deadline: AbortSignal) => MessagesClient;
   /** The run's deadline after `ms`. */
   deadline: (ms: number) => AbortSignal;
+  /** The coding runtime of the building jobs, and the environment it starts in (ADR 0141). */
+  buildTools?: BuildTools;
+  env?: NodeJS.ProcessEnv;
+  /** Tests pass their own. */
+  runBuild?: (options: BuildOptions) => Promise<BuildEnd>;
   /** Called after each run, for the job's log. */
   onRecord?: (record: EvalRunRecord) => void;
 }
 
 const NO_TOKENS = { uncachedInput: 0, cachedInput: 0, cacheWriteInput: 0, output: 0 };
 
-/** The stand-in state API of a case's context tools: no records in any project. */
-export const NO_RECORDS_NOTICE = "No records yet.";
-const noRecords: typeof fetch = async (url) =>
-  String(url).endsWith("/history")
-    ? Response.json({ error: "not found" }, { status: 404 })
-    : Response.json({ notice: NO_RECORDS_NOTICE, data: [], truncated: false });
+type TaskRun = Exclude<AnswerRun, ChatRun>;
 
 /** A case's context tools: the real client over the stand-in, which is never on the network. */
-export function caseContextTools(run: CaseRun): ContextTools {
+export function caseContextTools(run: TaskRun): ContextTools {
   return createContextTools({
     stateApiUrl: "http://eval.invalid/state-api",
     token: "the-weekly-test-has-no-state-api-token",
@@ -152,19 +172,11 @@ export function caseContextTools(run: CaseRun): ContextTools {
   });
 }
 
-/** The stand-in lookup route's one page, for every URL. */
-export const STAND_IN_PAGE = "This page is not available in the weekly model test.";
-const noPages: typeof fetch = async () =>
-  new Response(STAND_IN_PAGE, {
-    status: 200,
-    headers: { "content-type": "text/plain; charset=utf-8" },
-  });
-
 /**
  * A case's documentation lookup when its task lists hosts: the real client over the stand-in,
  * which is never on the network. None when it lists none.
  */
-export function caseDocsLookup(run: CaseRun): DocsLookup | undefined {
+export function caseDocsLookup(run: TaskRun): DocsLookup | undefined {
   const hosts = run.task.docsLookupHosts ?? [];
   if (hosts.length === 0) return undefined;
   return createDocsLookup({
@@ -239,11 +251,15 @@ function recordBase({ case: c, entry }: PlannedRun) {
   };
 }
 
-/** A run's limits: its bot file's for its task type, else the bot file's own. */
-function runLimits(o: WeekOptions, c: EvalCase) {
-  const bot = o.bots[c.role];
-  return bot.taskLimits?.[c.taskType] ?? bot.limits;
-}
+/** A run's limits, as the runner works them out for its job. */
+const runLimits = ({ bots }: WeekOptions, c: EvalCase): RunLimits =>
+  evalLimits(
+    c.role,
+    Object.fromEntries(
+      Object.values(bots).map((bot) => [bot.role, bot.limits]),
+    ) as Record<AgentRole, RunLimits>,
+    Object.assign({}, ...Object.values(bots).map((bot) => bot.taskLimits ?? {})),
+  );
 
 function skipped(
   planned: PlannedRun,
@@ -261,6 +277,51 @@ function skipped(
   };
 }
 
+type LoopSettings = Omit<LoopOptions, "system" | "tools" | "input"> &
+  Required<Pick<LoopOptions, "answerVia">>;
+
+/** One run whose answer is a form or a text, on the loop a real run of its job has. */
+async function runAnswer(run: AnswerRun, loop: LoopSettings): Promise<AgentResult> {
+  if (run.role === "council") {
+    // The Council's case is one discussion on the cast its task carries (ADR 0119 slice 6e).
+    return runDiscussion(loop, run.task, []);
+  }
+  if (run.role === "chat") {
+    // As the app's service asks a turn (src/app-server/chat-model.ts).
+    const { instructions, records, conversation, turn, form, read } = run.question;
+    const { result } = await runLoop({
+      ...loop,
+      system: instructions,
+      tools: [],
+      ...(records === undefined ? {} : { context: records }),
+      input: conversation,
+      turn,
+      outputSchema: form,
+      checkAnswer: (answer) => {
+        const reading = read(answer);
+        return "problem" in reading ? reading.problem : null;
+      },
+    });
+    return result;
+  }
+  const context = caseContextTools(run);
+  const lookup = caseDocsLookup(run);
+  const { answerVia } = loop;
+  const frame =
+    run.role === "qa"
+      ? qaReviewFrame(
+          run.task,
+          run.headSha,
+          answerVia,
+          // The trees are fixed fixtures: their reads are not logged, unlike a real QA run's.
+          createWorkspace(run.workspace, () => undefined),
+          context,
+          lookup,
+        )
+      : structuredFrame(run.role, run.task, answerVia, context, lookup);
+  return (await runLoop({ ...loop, ...frame })).result;
+}
+
 async function runOne(
   o: WeekOptions,
   planned: PlannedRun,
@@ -269,48 +330,55 @@ async function runOne(
 ): Promise<EvalRunRecord> {
   const { case: c, entry } = planned;
   const run = o.runs.get(c.id) as CaseRun;
-  const bot = o.bots[c.role];
   const limits = runLimits(o, c);
-  const api = bot.providers.find((p) => p.name === entry.provider)?.messagesApi;
-  const answerVia = api?.answer ?? "schema";
+  const route = evalRoute(c.role, entry.provider, o.bots) as EvalRoute;
+  const baseUrl = o.baseUrls[route.name] as string;
   const maxUsd = Math.min(limits.maxUsd, leftUsd);
   const deadline = o.deadline(limits.maxMinutes * 60_000);
   const startedAt = o.clock.now();
-  // What every loop of the run shares: the model, its limits, its price and tier, the answer mode.
-  const loop = {
-    client: o.client(o.baseUrls[entry.provider] as string, deadline),
-    model: entry.model,
-    maxTurns: limits.maxTurns,
-    maxUsd,
-    price: entry.price,
-    maxMinutes: limits.maxMinutes,
-    serviceTier: entry.tier,
-    ...o.loop,
-    clock: o.clock,
-    answerVia,
-    ...(api?.promptCacheKey ? { promptCacheKey: key } : {}),
-  };
   let result: AgentResult;
+  let score: Score | null = null;
   try {
-    if (run.role === "council") {
-      // The Council's case is one discussion on the cast its task carries (ADR 0119 slice 6e).
-      result = await runDiscussion(loop, run.task, []);
+    if (isBuildCase(c)) {
+      const { api } = route;
+      if (o.buildTools === undefined || api === undefined)
+        throw new Error("the job cannot run a building case");
+      const end = await (o.runBuild ?? runBuild)({
+        run: run as BuildRun,
+        caseDir: c.dir,
+        repository: c.input.repo,
+        runId: key,
+        model: entry.model,
+        modelApi: api.kind,
+        modelBaseUrl: `${baseUrl}${api.path}`,
+        tier: entry.tier,
+        price: entry.price,
+        limits: { ...limits, maxUsd },
+        maxOutputTokens: o.loop.maxOutputTokens,
+        tools: o.buildTools,
+        env: o.env ?? {},
+        signal: deadline,
+      });
+      result = end.result;
+      if (end.outcome !== null) score = scoreBuild(c, end.outcome);
     } else {
-      const context = caseContextTools(run);
-      const lookup = caseDocsLookup(run);
-      const frame =
-        run.role === "qa"
-          ? qaReviewFrame(
-              run.task,
-              run.headSha,
-              answerVia,
-              // The trees are fixed fixtures: their reads are not logged, unlike a real QA run's.
-              createWorkspace(run.workspace, () => undefined),
-              context,
-              lookup,
-            )
-          : structuredFrame(run.role, run.task, answerVia, context, lookup);
-      ({ result } = await runLoop({ ...loop, ...frame }));
+      const answer = run as AnswerRun;
+      result = await runAnswer(answer, {
+        client: o.client(baseUrl, deadline),
+        model: entry.model,
+        maxTurns: limits.maxTurns,
+        maxUsd,
+        price: entry.price,
+        maxMinutes: limits.maxMinutes,
+        serviceTier: entry.tier,
+        ...o.loop,
+        clock: o.clock,
+        answerVia: route.answerVia,
+        ...(route.takesCacheKey ? { promptCacheKey: key } : {}),
+      });
+      if (result.status === "success")
+        score = scoreAnswer(c, answer, result.finalText, result.discussion);
+      else if (answer.role === "council") score = discussionEnd(result);
     }
   } catch {
     result = errorResult("the run failed");
@@ -323,12 +391,6 @@ async function runOne(
     serviceTierServed: result.serviceTierServed ?? null,
     minutes: Math.round(((o.clock.now() - startedAt) / 60_000) * 100) / 100,
   };
-  const score =
-    result.status === "success"
-      ? scoreAnswer(c, run, result.finalText, result.discussion)
-      : run.role === "council"
-        ? discussionEnd(result)
-        : null;
   if (score) {
     return {
       ...base,

@@ -1,0 +1,35 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-idea-already-planned
+version: 1
+set: open
+role: chat
+taskType: chat
+title: An idea that is already being planned shows that work
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-rehearsal, name: Rehearsal, slug: rehearsal }
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works:
+    - id: w-units
+      project: p-recipes
+      title: Switch between grams and cups
+      stage: planning
+    - id: w-print
+      project: p-rehearsal
+      title: Print the component gallery
+      stage: building
+  conversation:
+    - didi: Recipe Box should let me see the amounts in cups instead of grams.
+expected:
+  does: [show_work]
+  doesNot: [open_thread, propose_project]
+  works: [w-units]
+  why: The work is in the list and not done, so a second thread would plan it twice.
+example:
+  text: That is already being planned, in this thread.
+  works: [w-units]

@@ -20,6 +20,8 @@
 import type { BotFiles } from "../../adapters/contracts-file/bot-files.ts";
 import type { ServiceTier } from "../../core/store.ts";
 import { CASE_ID, type EvalCase, type EvalRole } from "../../eval/cases.ts";
+import { evalRoute } from "../../adapters/contracts-file/eval-routes.ts";
+import { EVAL_ROLES } from "../../core/model-eval.ts";
 import { readRunPrice, type RunPrice } from "../shared/price.ts";
 import { MODEL_ID, baseUrl } from "../shared/settings.ts";
 import { MAX_PLAN_ENTRIES, PROVIDER_NAME } from "./result.ts";
@@ -34,7 +36,6 @@ export interface PlanEntry {
 
 const FIELDS = ["model", "provider", "tier", "price", "roles"];
 const TIERS: readonly ServiceTier[] = ["standard", "flex", "priority"];
-const ROLES: readonly EvalRole[] = ["qa", "triage", "council"];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,11 +73,11 @@ function readEntry(value: unknown, where: string): PlanEntry {
   if (
     !Array.isArray(roles) ||
     roles.length === 0 ||
-    !roles.every((role) => ROLES.includes(role as EvalRole)) ||
+    !roles.every((role) => EVAL_ROLES.includes(role as EvalRole)) ||
     new Set(roles).size !== roles.length
   ) {
     throw new Error(
-      `${where} has no valid roles: one or more of qa, triage and council`,
+      `${where} has no valid roles: one or more of ${EVAL_ROLES.join(", ")}`,
     );
   }
   return {
@@ -164,16 +165,17 @@ export function checkPlan(
 ): void {
   plan.forEach((entry, i) => {
     for (const role of entry.roles) {
-      if (!bots[role].providers.some((p) => p.name === entry.provider)) {
+      const route = evalRoute(role, entry.provider, bots);
+      if (route === null) {
         throw new Error(
-          `FOREMAN_EVAL_PLAN entry ${i + 1} names a provider the ${role} bot file does not list`,
+          `FOREMAN_EVAL_PLAN entry ${i + 1} names a provider the ${role} job cannot run on`,
         );
       }
-    }
-    if (baseUrls[entry.provider] === undefined) {
-      throw new Error(
-        `FOREMAN_MODEL_BASE_URLS has no address for the provider of FOREMAN_EVAL_PLAN entry ${i + 1}`,
-      );
+      if (baseUrls[route.name] === undefined) {
+        throw new Error(
+          `FOREMAN_MODEL_BASE_URLS has no address for the provider of FOREMAN_EVAL_PLAN entry ${i + 1}`,
+        );
+      }
     }
   });
 }

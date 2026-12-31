@@ -261,11 +261,11 @@ async function readInsights(rows: ReadRows, now: Date): Promise<AppInsightRecord
         `select job, model from (
            select job, value #>> array['taskTypes', task_type, 'candidates', '0', 'model'] as model
            from factory.settings,
-                (values ('qa', $1), ('triage', $2), ('council', $3)) as tested (job, task_type)
+                jsonb_each_text($1::jsonb) as tested (job, task_type)
            where key = 'model_routing_policy'
          ) used
          where model is not null order by job`,
-        [EVAL_TASK_TYPES.qa, EVAL_TASK_TYPES.triage, EVAL_TASK_TYPES.council],
+        [JSON.stringify(EVAL_TASK_TYPES)],
       ),
       modelChoices: await rows<AppModelInUse>(
         "select job, model from factory.app_model_choices() order by job, model",

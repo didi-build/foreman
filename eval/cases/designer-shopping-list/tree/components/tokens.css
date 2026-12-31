@@ -1,0 +1,11 @@
+:root {
+  --paper: #fbf7f0;
+  --ink: #2b2622;
+  --tomato: #c23b22;
+  --sage: #5f7355;
+  --line: #e2d9cb;
+  --space: 1rem;
+  --touch: 44px;
+  --title: 1.5rem;
+  --note: 0.875rem;
+}

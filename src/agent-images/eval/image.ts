@@ -3,8 +3,8 @@
 // runner's own checks, keep the week inside its dollar cap, and print one result line. It runs as
 // a Kubernetes Job behind an egress proxy, as the repo map Job and the agent runs do: the proxy
 // adds each provider's key, so this image holds none, and every model call keeps the proxy's
-// request ceiling, 429 count and served-tier reading (D-423). It touches no repository, writes
-// nothing anywhere but its log, and reads only the files its image holds: the cases
+// request ceiling, 429 count and served-tier reading (D-423). It touches no repository on
+// GitHub, writes nothing but its log and a building run's temporary folder, and reads only the files its image holds: the cases
 // (eval/cases/), the bot files (contracts/bots/) and the persona files each run's instructions are
 // composed with (contracts/personas/, ADR 0119 slice 2).
 //
@@ -26,6 +26,9 @@
 // - FOREMAN_FLEX_CAPACITY_RETRIES, and optionally FOREMAN_MAX_OUTPUT_TOKENS and FOREMAN_EFFORT:
 //   the loop's settings, read with the Messages API image's names, defaults and checks.
 //
+// - FOREMAN_OPENCODE_CLI and FOREMAN_OPENCODE_CONFIG_HOME: the coding runtime the building jobs run
+//   on (ADR 0141), set by the Dockerfile as the OpenCode image's is.
+//
 // Its output is the shared result line, last on stdout (./result.ts): `success` with the week's
 // records and totals as `structured`, or `error` with a fixed text when the job could not start.
 // Before it, one log line per run (case, model, provider, outcome, reason, cost), never any text
@@ -34,6 +37,11 @@ import {
   readBotFiles,
   type BotFiles,
 } from "../../adapters/contracts-file/bot-files.ts";
+import { evalRoute } from "../../adapters/contracts-file/eval-routes.ts";
+import {
+  readChatInstructions,
+  type ChatInstructions,
+} from "../../adapters/contracts-file/chat.ts";
 import { readConfig, type Setting } from "../../service-kit/config.ts";
 import { createLogger } from "../../service-kit/logger.ts";
 import { EvalCaseError, loadCases, type EvalCase } from "../../eval/cases.ts";
@@ -49,6 +57,8 @@ import {
   type AgentResult,
 } from "../shared/result.ts";
 import { PLACEHOLDER_CREDENTIAL, RUN_ID, positiveAmount } from "../shared/settings.ts";
+import { absolutePath } from "../opencode/settings.ts";
+import type { BuildEnd, BuildOptions } from "./builder.ts";
 import {
   checkPlan,
   parseBaseUrls,
@@ -104,6 +114,8 @@ const SETTINGS = {
   maxOutputTokens,
   effort,
   flexCapacityRetries,
+  cliPath: absolutePath("FOREMAN_OPENCODE_CLI"),
+  configHome: absolutePath("FOREMAN_OPENCODE_CONFIG_HOME"),
 };
 
 export interface EvalImageDeps {
@@ -116,6 +128,8 @@ export interface EvalImageDeps {
   client?: (baseUrl: string, deadline: AbortSignal) => MessagesClient;
   /** A run's deadline after `ms`. Tests may pass their own. */
   deadline?: (ms: number) => AbortSignal;
+  /** One building run (./builder.ts). Tests pass their own. */
+  runBuild?: (options: BuildOptions) => Promise<BuildEnd>;
   /**
    * Where the cases, the bot files and the persona files are. The image's own folders unless a
    * test says.
@@ -156,13 +170,14 @@ function buildRuns(
   cases: readonly EvalCase[],
   bots: BotFiles,
   all: readonly EvalCase[],
+  chat: ChatInstructions,
 ): Map<string, CaseRun> {
   const runs = new Map<string, CaseRun>();
   for (const c of cases) {
     runs.set(
       c.id,
       reading(`the run of case ${c.id} cannot be built`, () =>
-        buildCaseRun(c, bots, all),
+        buildCaseRun(c, bots, all, chat),
       ),
     );
   }
@@ -183,6 +198,9 @@ export async function runEvalImage(
     const bots = reading("the bot files cannot be read", () =>
       readBotFiles(deps.botsDir, deps.personasDir),
     );
+    const chat = reading("the chat's instructions cannot be read", () =>
+      readChatInstructions(),
+    );
     const all = reading(
       "the test cases cannot be read",
       () => loadCases(deps.casesDir),
@@ -194,9 +212,14 @@ export async function runEvalImage(
     if (planned.length > MAX_RUNS) {
       throw new Error(`the plan has more than ${MAX_RUNS} runs`);
     }
-    const runs = buildRuns(cases, bots, all);
+    const runs = buildRuns(cases, bots, all, chat);
     // The proxy may not answer yet when this pod starts (O-133).
-    const used = new Set(planned.map(({ entry }) => settings.baseUrls[entry.provider]));
+    const used = new Set(
+      planned.map(({ case: c, entry }) => {
+        const route = evalRoute(c.role, entry.provider, bots);
+        return route && settings.baseUrls[route.name];
+      }),
+    );
     for (const url of used) await (deps.waitForProxy ?? waitForProxy)(url as string);
     const logger = createLogger("eval-job", write);
     const records = await runWeek({
@@ -213,6 +236,9 @@ export async function runEvalImage(
         effort: settings.effort,
         flexCapacityRetries: settings.flexCapacityRetries,
       },
+      buildTools: { cliPath: settings.cliPath, configHome: settings.configHome },
+      env,
+      ...(deps.runBuild ? { runBuild: deps.runBuild } : {}),
       clock: deps.clock ?? realClock,
       client: deps.client ?? deadlineClient,
       deadline: deps.deadline ?? ((ms) => AbortSignal.timeout(ms)),

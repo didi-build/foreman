@@ -1,0 +1,84 @@
+main {
+  max-width: 400px;
+  margin: 0 auto;
+  padding: var(--space);
+}
+
+main h1 {
+  font-size: var(--title);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.aisle-note {
+  color: var(--sage);
+  font-size: var(--note);
+  margin: 0.25rem 0 1rem;
+}
+
+.aisle {
+  margin-bottom: var(--space);
+}
+
+.aisle h2 {
+  font-size: var(--note);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  margin: 0 0 0.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.5rem 0.25rem;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tick-row-box {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border: 2px solid var(--tomato);
+  border-radius: 0.25rem;
+  color: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tick-row-name {
+  flex: 1;
+}
+
+.tick-row-quantity {
+  font-size: var(--note);
+  color: var(--ink);
+}
+
+.tick-row.is-done .tick-row-box {
+  border-color: var(--sage);
+  background: var(--sage);
+}
+
+.tick-row.is-done .tick-row-name,
+.tick-row.is-done .tick-row-quantity {
+  color: var(--sage);
+}
+
+.tick-row:focus-visible {
+  outline: 2px solid var(--tomato);
+  outline-offset: -2px;
+}

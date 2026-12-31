@@ -6,10 +6,8 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import type { ChatCall } from "../adapters/store-postgres/chat-store.ts";
 import { runLoop, type MessagesClient } from "../agent-images/claude-api/loop.ts";
-import {
-  PLACEHOLDER_CREDENTIAL,
-  type AnswerVia,
-} from "../agent-images/shared/settings.ts";
+import { PLACEHOLDER_CREDENTIAL } from "../agent-images/shared/settings.ts";
+import { CHAT_LIMITS, CHAT_PROVIDERS, CHAT_TASK_TYPE } from "../core/chat-run.ts";
 import type { ChatFailure } from "../core/chat.ts";
 import type { OutputSchema } from "../core/output-schema.ts";
 import type { PersonaId } from "../core/personas.ts";
@@ -21,39 +19,11 @@ import {
 } from "../core/routing.ts";
 import type { Logger } from "../service-kit/logger.ts";
 
-/** The chat's entry in the routing policy and the output needs. */
-export const CHAT_TASK_TYPE = "chat";
-
-interface ChatProvider {
-  /** Its address behind the proxy, where the proxy serves it at `/<name>`. */
-  upstream: string;
-  /** How its endpoint takes a form (O-152). */
-  answerVia: AnswerVia;
-  takesCacheKey: boolean;
-}
-
-/** The providers the chat can run on. Both take Anthropic's Messages API. */
-export const CHAT_PROVIDERS: Readonly<Record<string, ChatProvider>> = {
-  anthropic: {
-    upstream: "https://api.anthropic.com",
-    answerVia: "schema",
-    takesCacheKey: false,
-  },
-  deepinfra: {
-    upstream: "https://api.deepinfra.com/anthropic",
-    answerVia: "tool",
-    takesCacheKey: true,
-  },
-};
-
 /** The key's path for a provider. Only the egress proxy reads it. */
 export const chatKeyPath = (provider: string): string =>
   `platform/app-server/models/${provider}`;
 
-const MAX_MINUTES = 3;
 const REQUEST_TIMEOUT_MS = 120_000;
-/** Stops one turn that runs away. An ordinary one costs a few cents. */
-const MAX_TURN_USD = 2;
 
 export interface ChatQuestion {
   chatId: string;
@@ -144,9 +114,7 @@ export function createChatModel(options: ChatModelOptions): AskModel {
     const { result } = await runLoop({
       client: clientFor(`${proxyUrl}/${route.provider}`),
       model: route.model,
-      maxTurns: 2,
-      maxUsd: MAX_TURN_USD,
-      maxMinutes: MAX_MINUTES,
+      ...CHAT_LIMITS,
       price: route.price,
       serviceTier: route.tier,
       flexCapacityRetries: 0,

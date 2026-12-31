@@ -1,0 +1,9 @@
+.button {
+  min-height: var(--touch);
+  padding: 0 var(--space);
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--tomato);
+  color: var(--paper);
+  font: inherit;
+}

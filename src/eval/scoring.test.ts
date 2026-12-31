@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { readBotFiles } from "../adapters/contracts-file/bot-files.ts";
 import { parseVerdict } from "../agent-images/claude-api/verdict.ts";
 import { readEscalationAnswer } from "../core/council.ts";
 import { DISCUSSION_REFUSALS } from "../core/council-discussion.ts";
@@ -8,14 +7,7 @@ import type { DiscussionRecord } from "../core/discussion-record.ts";
 import { fixture } from "../core/guards/testing.ts";
 import { outputProblem } from "../core/output-schema.ts";
 import { checkTriageAnswer } from "../core/triage.ts";
-import { loadCases, type EvalCase } from "./cases.ts";
-import {
-  buildCaseRun,
-  type CaseRun,
-  type CouncilRun,
-  type QaRun,
-  type TriageRun,
-} from "./inputs.ts";
+import type { AnswerRun, CouncilRun, QaRun, TriageRun } from "./inputs.ts";
 import {
   DISCUSSION_REJECTIONS,
   SCORE_CODES,
@@ -23,21 +15,20 @@ import {
   scoreAnswer,
   type ScoreOutcome,
 } from "./scoring.ts";
+import { runOfCase, taskCases as cases, type TaskCase } from "./testing.ts";
 
-const bots = readBotFiles();
-const cases = loadCases();
-const caseOf = (id: string): EvalCase => {
+const caseOf = (id: string): TaskCase => {
   const c = cases.find((x) => x.id === id);
   if (!c) throw new Error(`no case ${id}`);
   return c;
 };
-const runOf = (id: string) => buildCaseRun(caseOf(id), bots, cases);
+const runOf = (id: string) => runOfCase(caseOf(id));
 
 /**
  * The discussion record the image gives for a Council run's task (ADR 0119 slice 6e): each persona
  * of the cast speaks once, nobody is pulled in. Nothing for another role's run.
  */
-function discussionOf(run: CaseRun): DiscussionRecord | undefined {
+function discussionOf(run: AnswerRun): DiscussionRecord | undefined {
   if (run.role !== "council") return undefined;
   const { chair, cast } = run.discussion;
   return {
@@ -60,7 +51,7 @@ const example = (id: string) =>
 describe("weekly model test set scoring (unit: answers checked by the runner's own checks, ADR 0117)", () => {
   it("passes every case's example answer through the runner's check for its role, and scores it correct", () => {
     for (const c of cases) {
-      const run = buildCaseRun(c, bots, cases);
+      const run = runOfCase(c);
       const text = JSON.stringify(c.example);
       if (run.role === "qa") {
         expect("verdict" in parseVerdict(text, (run as QaRun).evidenceIds), c.id).toBe(

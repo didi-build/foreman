@@ -1,0 +1,43 @@
+{
+  "apiVersion": "batch/v1",
+  "kind": "CronJob",
+  "metadata": { "name": "backup", "namespace": "running-club" },
+  "spec": {
+    "schedule": "30 3 * * *",
+    "timeZone": "Etc/UTC",
+    "concurrencyPolicy": "Forbid",
+    "jobTemplate": {
+      "spec": {
+        "activeDeadlineSeconds": 1800,
+        "template": {
+          "spec": {
+            "restartPolicy": "Never",
+            "containers": [
+              {
+                "name": "backup",
+                "image": "registry.example.com/running-club/server:1.4.2",
+                "command": ["node", "/app/scripts/backup.ts"],
+                "env": [
+                  {
+                    "name": "DATABASE_URL",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "server-secrets",
+                        "key": "DATABASE_URL"
+                      }
+                    }
+                  }
+                ],
+                "envFrom": [{ "secretRef": { "name": "backup-bucket" } }],
+                "resources": {
+                  "requests": { "cpu": "100m", "memory": "128Mi" },
+                  "limits": { "memory": "256Mi" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

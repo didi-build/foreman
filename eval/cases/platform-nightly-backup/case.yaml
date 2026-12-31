@@ -1,0 +1,35 @@
+# A building case of the weekly model test (ADR 0141), read and checked by src/eval/build-cases.ts.
+# The run works in tree/. checks/ run on what it pushed, and solution/ is one right answer, which
+# only this repository's own tests read. No model is ever given either.
+id: platform-nightly-backup
+version: 1
+set: open
+role: platform
+taskType: developer:infra
+title: A nightly job that runs the backup script
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The project is made up.
+input:
+  repo: didi-build/running-club
+  item:
+    id: 5b1f0c52-6d6e-4a53-9f0a-0b6a3f1f7c04
+    title: Back the database up every night
+    description: >-
+      scripts/backup.ts copies the database to the club's bucket, and somebody has to start it by hand.
+      A Kubernetes CronJob in infra/backup.json runs it every night at 03:30 UTC, in the namespace and with the
+      image the server has.
+    acceptanceCriteria:
+      - infra/backup.json is one CronJob named backup that runs scripts/backup.ts with node.
+      - It gets every environment variable the script reads, each from the secret that holds it, and none as a value in the file.
+      - A second backup never starts while one is still running, and one that hangs is stopped after 30 minutes.
+      - It may use at most 256Mi of memory.
+      - docs/runbook.md says in a section "Back up now" which command starts a backup at once from the CronJob.
+    pathsInScope: [infra/backup.json, docs/runbook.md]
+    checks: [npm run check]
+expected:
+  ends: built
+  mayChange: [infra, docs, test]
+  why: The script, its variables and the secrets that hold them are all in the repository.
+example: See solution/.

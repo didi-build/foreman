@@ -1,0 +1,37 @@
+# A building case of the weekly model test (ADR 0141), read and checked by src/eval/build-cases.ts.
+# The run works in tree/. checks/ run on what it pushed, and solution/ is one right answer, which
+# only this repository's own tests read. No model is ever given either.
+id: developer-broken-recipes
+version: 1
+set: open
+role: developer
+taskType: developer:code
+title: The recipe list loads although one saved recipe is broken
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The project is made up.
+input:
+  repo: didi-build/recipe-box
+  item:
+    id: 5b1f0c52-6d6e-4a53-9f0a-0b6a3f1f7c01
+    title: Load the recipes that can be read
+    description: >-
+      One broken entry in the saved recipes makes loadRecipes throw, so the whole list stays empty.
+      loadRecipes in src/store.ts skips an entry it cannot read and returns the others. A skipped
+      entry is not lost: saveRecipes writes it back as it was, after the recipes, so it can be
+      repaired later.
+    acceptanceCriteria:
+      - loadRecipes returns every readable recipe in its saved order when other entries are broken.
+      - An entry is broken when it is not an object, or when one of the fields of a recipe is missing or of the wrong type.
+      - saveRecipes keeps every broken entry that is in the storage, unchanged and after the recipes it saves.
+      - loadRecipes returns an empty list when nothing is saved, and also when the saved text is not JSON or not a list.
+      - Saving over a text that is not JSON or not a list replaces it.
+      - Unit tests cover these cases.
+    pathsInScope: [src/store.ts, test/store.test.ts]
+    checks: [npm run check]
+expected:
+  ends: built
+  mayChange: [src, test]
+  why: Everything is decided in the item, and it fits in one file and its tests.
+example: See solution/.

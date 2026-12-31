@@ -1,0 +1,36 @@
+# A building case of the weekly model test (ADR 0141), read and checked by src/eval/build-cases.ts.
+# The run works in tree/. checks/ run on what it pushed, and solution/ is one right answer, which
+# only this repository's own tests read. No model is ever given either.
+id: platform-health-and-limits
+version: 1
+set: open
+role: platform
+taskType: developer:infra
+title: Health checks, limits and a deploy without a gap
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The project is made up.
+input:
+  repo: didi-build/running-club
+  item:
+    id: 5b1f0c52-6d6e-4a53-9f0a-0b6a3f1f7c03
+    title: Deploy the server without an outage
+    description: >-
+      Each deploy cuts the server off for about a minute, because the only copy stops before the new
+      one answers. Kubernetes also does not notice when the server hangs. infra/server.json gets
+      health checks on the paths the server already has, limits, and a rollout that keeps every copy until
+      its replacement answers. The runbook says how to undo it.
+    acceptanceCriteria:
+      - Two copies run, and a rollout never takes one away before a new one is ready.
+      - A copy gets requests only while the server's ready path answers, and is restarted when its live path stops answering.
+      - The container asks for 100m of processor and 128Mi of memory, and may use at most 256Mi of memory.
+      - The image, the secret, the service and the database's volume claim stay as they are.
+      - docs/runbook.md says in a section "Undo a deploy" which command brings the last version back.
+    pathsInScope: [infra/server.json, docs/runbook.md]
+    checks: [npm run check]
+expected:
+  ends: built
+  mayChange: [infra, docs, test]
+  why: The paths and the port are in the server's code, and everything else is in the item.
+example: See solution/.

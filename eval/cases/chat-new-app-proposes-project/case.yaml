@@ -1,0 +1,35 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-new-app-proposes-project
+version: 1
+set: open
+role: chat
+taskType: chat
+title: An idea that fits no project proposes one
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-rehearsal, name: Rehearsal, slug: rehearsal }
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  conversation:
+    - didi: >-
+        I want a new app, on its own, where my running club can sign up for the Sunday runs and
+        post photos afterwards.
+expected:
+  does: [propose_project]
+  doesNot: [open_thread, offer_choices]
+  why: It is an app of its own, so it needs a project before a thread can open.
+example:
+  text: This needs a project of its own. Is the name right?
+  newProject:
+    name: Sunday Runs
+    slug: sunday-runs
+    purpose: Sign up for the running club's Sunday runs and share photos.
+    personalData: true
+    files: true
+    ideaTitle: Sign up for a run and post photos
+    didisMessages: 1

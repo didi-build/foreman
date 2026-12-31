@@ -1,0 +1,82 @@
+main {
+  max-width: 400px;
+  margin: 0 auto;
+  padding: var(--space);
+}
+
+main h1 {
+  font-size: var(--title);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.list-note {
+  color: var(--sage);
+  font-size: var(--note);
+  margin: 0.25rem 0 1rem;
+}
+
+.shop-area {
+  padding: var(--space);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: var(--ink);
+  margin-bottom: var(--space);
+}
+
+.shop-area h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.shop-area-count {
+  font-size: var(--note);
+  color: var(--sage);
+  font-weight: normal;
+}
+
+.shop-area-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shop-area-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--touch);
+  border-top: 1px solid var(--line);
+  padding: 0.25rem 0;
+}
+
+.shop-area-row:first-child {
+  border-top: none;
+}
+
+.shop-area-name {
+  flex: 1;
+}
+
+.shop-area-quantity {
+  font-size: var(--note);
+  color: var(--ink);
+}
+
+.shop-area-row.is-done .shop-area-name,
+.shop-area-row.is-done .shop-area-quantity {
+  color: var(--sage);
+  text-decoration: line-through;
+}
+
+.shop-area-tick {
+  width: var(--touch);
+  height: var(--touch);
+  margin: 0;
+  accent-color: var(--sage);
+}

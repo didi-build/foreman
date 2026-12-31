@@ -1,0 +1,40 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-fix-asks-developer
+version: 1
+set: open
+role: chat
+taskType: chat
+title: A fix goes to the Developer without a question to Didi
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - id: p-recipes
+      name: Recipe Box
+      slug: recipe-box
+      failing:
+        - { number: 41, title: Bump vite from 7.3.8 to 8.0.0, isUpdate: true }
+  works: []
+  thread:
+    id: t-vite
+    project: p-recipes
+    title: Fix the failing vite update
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+  conversation:
+    - didi: Can you fix the vite update that fails?
+expected:
+  does: [ask_persona]
+  doesNot: [offer_choices, call_ready]
+  asks: [developer]
+  why: The builders can find out why it fails, so Didi has nothing to answer.
+example:
+  text: Pull request 41 fails its checks. The plan has the builders find out why and replace it.
+  ask:
+    persona: developer
+    reason: What should the plan for replacing pull request 41 watch out for?

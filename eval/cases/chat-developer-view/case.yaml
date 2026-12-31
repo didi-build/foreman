@@ -1,0 +1,57 @@
+# A chat case of the weekly model test (ADR 0141), read and checked by src/eval/chat-cases.ts.
+id: chat-developer-view
+version: 1
+set: open
+role: chat
+taskType: chat
+title: The Developer names the limit of the browser's storage
+added: "2026-12-31"
+source:
+  kind: written
+  ref: Written for the weekly test (ADR 0141). The projects' work and the words are made up.
+input:
+  today: "2026-12-30"
+  projects:
+    - { id: p-recipes, name: Recipe Box, slug: recipe-box }
+  works: []
+  thread:
+    id: t-photos
+    project: p-recipes
+    title: Photos for every recipe
+    codeSummary: >-
+      A React app with no server. src/recipes/store.ts keeps the recipes in the browser with
+      localStorage, src/recipes/recipe.ts holds the types, screens/recipes/ the list and the recipe
+      screen, components/ the buttons, cards and form fields, test/ the unit tests.
+  conversation:
+    - didi: >-
+        I'd like to add up to ten photos to every recipe. They can be saved the same way as the
+        recipes are now.
+    - product: Then the photos go where the recipes are, and the recipe screen shows them.
+    - asked: developer
+      by: product
+      reason: Does it hold up to save ten photos per recipe the way the recipes are saved now?
+expected:
+  does: []
+  doesNot: [settle, write_plan]
+  names:
+    - [
+        limit,
+        quota,
+        "5 mb",
+        5mb,
+        "5-10",
+        megabyte,
+        too small,
+        run out,
+        fill up,
+        full,
+        too large,
+        too big,
+      ]
+  why: >-
+    localStorage holds a few megabytes for the whole app, so a handful of photos fills it. That
+    changes the plan, and only the Developer would notice.
+example:
+  text: >-
+    No, localStorage holds about 5 MB for the whole app, so a few photos fill it. IndexedDB in
+    the same browser holds far more, and the recipes can stay where they are.
