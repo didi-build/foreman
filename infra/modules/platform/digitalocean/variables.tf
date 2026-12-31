@@ -26,10 +26,16 @@ variable "platform_node_count" {
   default     = 1
 }
 
-variable "agents_node_count" {
-  description = "Nodes in the agents pool (D-194: one)."
+variable "agents_max_nodes" {
+  description = "The most nodes the agents pool may have at once (D-194: one). It has none while idle (D-673)."
   type        = number
   default     = 1
+}
+
+variable "agents_idle_time" {
+  description = "How long the agents pool's node stays once idle (D-673). Longer than the two hours between reconcile passes, which read what finished runs left on it."
+  type        = string
+  default     = "130m"
 }
 
 variable "windmill_node_count" {
