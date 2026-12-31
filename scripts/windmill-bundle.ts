@@ -381,7 +381,7 @@ const RUN_SETTINGS_KEYS = [
 const RESOURCE_KINDS = ["agent", "proxy", "fetch", "repoMap"] as const;
 /**
  * Taken when the file has it, and left out when it does not. Without `browser`, QA's browser pod
- * (ADR 0119 slice 5b) gets the runtime's D-480 sizes; without `builder` (D-674), the Developer's
+ * (ADR 0119 slice 5b) gets the runtime's D-480 sizes; without `builder` (D-676), the Developer's
  * and Designer's agent pod gets `agent`'s.
  */
 const OPTIONAL_RESOURCE_KINDS = ["browser", "builder"] as const;

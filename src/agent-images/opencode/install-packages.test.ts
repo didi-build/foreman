@@ -1,4 +1,4 @@
-// Installing the project's packages before the model starts (D-674, ./install-packages.ts). Unit:
+// Installing the project's packages before the model starts (D-676, ./install-packages.ts). Unit:
 // a temporary work folder and a recorded command; npm itself never runs.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ const install = (code = 0) =>
     },
   });
 
-describe("installing the project's packages (unit: a recorded npm, D-674)", () => {
+describe("installing the project's packages (unit: a recorded npm, D-676)", () => {
   it("installs the lockfile's packages with no script and no credential, and drops npm's cache", async () => {
     writeFileSync(join(workDir, "package-lock.json"), "{}");
     expect(await install()).toEqual({ installed: true });

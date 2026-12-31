@@ -609,7 +609,7 @@ describe("OpenCode command (unit: exact flags, no shell, the spike's switches)",
       OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
       OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
       // A shell command gets 15 minutes, no commit runs the project's hooks, and npm's cache
-      // stays out of the project (D-674).
+      // stays out of the project (D-676).
       OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: "900000",
       HUSKY: "0",
       npm_config_cache: "/tmp/foreman-npm-cache",
@@ -945,7 +945,7 @@ describe("OpenCode result (unit: the tally as the result line, mapped by the run
   });
 });
 
-describe("the report turn (unit: limits, config, command, session and when it runs, D-538, D-674)", () => {
+describe("the report turn (unit: limits, config, command, session and when it runs, D-538, D-676)", () => {
   const designer = { ...settings, role: "designer" as const };
 
   it("holds the main run to one turn fewer, only with two turns or more", () => {
@@ -1166,7 +1166,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
   /** A success run whose final message is `text`. */
   const withFinal = (text: string) =>
     `scenario=success final64=${Buffer.from(text, "utf8").toString("base64")}`;
-  /** The same, when the run's report turn gives no final answer either (D-674). */
+  /** The same, when the run's report turn gives no final answer either (D-676). */
   const withFinalOnly = (text: string) => `${withFinal(text)} report=tool`;
   /** A failed run's error: these runs' work folder is no repository, so nothing could be saved. */
   const failedWith = (text: string) => `${text}; ${SAVED_WORK.notSaved}`;
@@ -2468,7 +2468,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
         expect(github.pulls).toHaveLength(1);
       });
 
-      it("saves a Developer run too (D-674)", async () => {
+      it("saves a Developer run too (D-676)", async () => {
         gitWork();
         writeTask("scenario=success");
         const { code, steps } = await runSteps();
@@ -2491,7 +2491,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
     });
   });
 
-  describe("the report turn and saved work (D-538, D-674)", () => {
+  describe("the report turn and saved work (D-538, D-676)", () => {
     const SAVED_HEAD = "d".repeat(40);
     const SAVED: SaveOutcome = { saved: true, committed: true, head: SAVED_HEAD };
     /** A closing message in OpenCode's own last-step shape: no foreman-report block. */
@@ -2629,7 +2629,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(github.calls.at(-1)?.body).toMatchObject({ title: REPORT_TITLE });
     });
 
-    it("gives a Developer run the same: one turn early, its work saved, and the report turn (D-674)", async () => {
+    it("gives a Developer run the same: one turn early, its work saved, and the report turn (D-676)", async () => {
       env.FOREMAN_ROLE = "developer";
       env.FOREMAN_MAX_TURNS = "7";
       writeTask(`scenario=forever reportfinal64=${b64(REPORT)}`);
@@ -2641,7 +2641,7 @@ describe("OpenCode image (integration: a fake opencode executable, no network)",
       expect(github.calls.at(-1)?.body).toMatchObject({ title: REPORT_TITLE });
     });
 
-    describe("a report of finished work when the run changed nothing (D-674)", () => {
+    describe("a report of finished work when the run changed nothing (D-676)", () => {
       const NOTHING: SaveOutcome = { saved: false, reason: "nothing_to_save" };
 
       it("sends the model back once, in the same session with its tools, and saves what it then did", async () => {

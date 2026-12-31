@@ -153,7 +153,7 @@ describe("a building run (integration: real git, a stand-in for the coding runti
     async () => {
       const cli = runtime({ push: false, message: BUILT });
       const { result, outcome } = await run(recipes, cli);
-      // It was sent back once (D-674).
+      // It was sent back once (D-676).
       expect(result.turns).toBe(2);
       expect(outcome).toMatchObject({ ended: "built", changed: [] });
       expect(outcome && scoreBuild(recipes, outcome).code).toBe("nothing_pushed");
@@ -162,7 +162,7 @@ describe("a building run (integration: real git, a stand-in for the coding runti
   );
 
   it(
-    "counts work the model never pushed, as a real run's work is saved (D-674)",
+    "counts work the model never pushed, as a real run's work is saved (D-676)",
     async () => {
       const cli = runtime({ copy: solution, push: false, message: BUILT });
       const { outcome } = await run(recipes, cli);

@@ -4,7 +4,7 @@
 // The proxy's request ceiling, its rejected-request ceiling and the Job deadline stay as the
 // limits outside the agent's reach (ADR 0106 section 6).
 //
-// A run with two turns or more keeps its last turn for its report (D-538, and D-674 for the
+// A run with two turns or more keeps its last turn for its report (D-538, and D-676 for the
 // Developer): its main OpenCode run is held to one turn fewer, and the turn left is the report turn
 // (./report-turn.ts). The dollar cap is the same for both. A run with one turn is held to it.
 import type { RunTally } from "./events.ts";
@@ -37,7 +37,7 @@ export function limitStop(tally: RunTally, limits: RunLimits): LimitStop | null 
   return null;
 }
 
-/** Whether the run keeps its last turn for its report (D-538, D-674): a run of 2 turns or more. */
+/** Whether the run keeps its last turn for its report (D-538, D-676): a run of 2 turns or more. */
 export function reservesReportTurn(settings: { maxTurns: number }): boolean {
   return settings.maxTurns >= 2;
 }

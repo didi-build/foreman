@@ -40,7 +40,7 @@ export const OPENCODE_SWITCHES: Readonly<Record<string, string>> = {
 };
 
 /**
- * How long OpenCode lets one shell command run when the model names no time (D-674). Its own
+ * How long OpenCode lets one shell command run when the model names no time (D-676). Its own
  * default is 2 minutes, and a project's whole check takes longer than that in a run's pod, so
  * every run that did as it was told had its check cut off. Well below the run's own deadline.
  */
@@ -91,7 +91,7 @@ export function openCodeCommand(
       ...OPENCODE_SWITCHES,
       OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: String(SHELL_COMMAND_TIMEOUT_MS),
       // A project's husky hook runs its whole check on every commit. The model runs that check
-      // itself and CI runs it on the pushed head, as for the wrapper's own commits (D-674).
+      // itself and CI runs it on the pushed head, as for the wrapper's own commits (D-676).
       HUSKY: "0",
       npm_config_cache: npmCacheDir(tmpDir),
     },

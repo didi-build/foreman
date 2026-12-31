@@ -10,10 +10,10 @@
 // task are read. Prompts, keys and tokens are never logged: the result line is the only output,
 // with every credential value removed.
 //
-// Before OpenCode starts, the project's packages are installed (./install-packages.ts, D-674), so
+// Before OpenCode starts, the project's packages are installed (./install-packages.ts, D-676), so
 // the project's own check can run.
 //
-// A run (D-538, and D-674 for the Developer) keeps its last turn for its report: its main OpenCode
+// A run (D-538, and D-676 for the Developer) keeps its last turn for its report: its main OpenCode
 // run is held to one turn fewer (./limits.ts). Once that run ends, however it ended, unless it was stopped from
 // outside, the wrapper commits and pushes the work it left uncommitted or unpushed (./save-work.ts,
 // D-526). Then, when the main run used its turns or ended without a usable report, the wrapper
@@ -75,7 +75,7 @@ export interface OpenCodeImageDeps {
   waitForProxy?: (urlOnProxy: string) => Promise<void>;
   /** The checkout of the run's repository into the work folder (O-134). Tests pass their own. */
   checkout?: (options: CheckoutOptions) => Promise<unknown>;
-  /** Installing the project's packages before the model starts (D-674). Tests pass their own. */
+  /** Installing the project's packages before the model starts (D-676). Tests pass their own. */
   install?: (options: InstallOptions) => Promise<unknown>;
   /** Committing and pushing the work a run left behind (D-526, D-538). Tests pass their own. */
   saveWork?: (options: SaveOptions) => Promise<SaveOutcome>;

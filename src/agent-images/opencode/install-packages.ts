@@ -1,4 +1,4 @@
-// The project's packages, installed by plain code before the model starts (D-674). The checkout has
+// The project's packages, installed by plain code before the model starts (D-676). The checkout has
 // no node_modules, and the instructions tell the model to run the project's check, so that check
 // failed on a missing package before it looked at the work. Some runs then stopped to ask for a
 // decision, and some gave up on the check. Installing is the same step for every project, so it

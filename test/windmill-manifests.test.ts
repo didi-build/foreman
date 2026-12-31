@@ -11,8 +11,12 @@ import {
   windmillObjects,
   type WindmillObject,
 } from "../infra/kubernetes/windmill.ts";
+import { PLATFORM_POOL, platformObjects } from "../infra/kubernetes/platform.ts";
 import { NON_PUBLIC_IPV4 } from "../src/adapters/agent-runtime/kubernetes/manifests.ts";
 
+import { filledSettings } from "./admin-workflows-fixture.ts";
+
+type Quantities = { memory?: string; cpu?: string };
 const objects = windmillObjects({
   databasePort: 5432,
   clusterDns: { namespace: "kube-system", podLabels: { "k8s-app": "kube-dns" } },
@@ -109,38 +113,59 @@ describe("Windmill's database (unit: D-641)", () => {
 });
 
 describe("Windmill's pod (unit: D-640, ADR 0106 section 4)", () => {
-  it("is one server and three workers, each running one job at a time", () => {
+  it("is one server and two workers, each running one job at a time", () => {
     const mode = (name: string) =>
       pod.containers.find((c) => c.name === name)?.env.find((e) => e.name === "MODE");
     expect(pod.containers.map((c) => c.name)).toEqual([
       "server",
       "worker-1",
       "worker-2",
-      "worker-3",
     ]);
     expect(mode("server")).toEqual({ name: "MODE", value: "server" });
-    expect(mode("worker-3")).toEqual({ name: "MODE", value: "worker" });
+    expect(mode("worker-2")).toEqual({ name: "MODE", value: "worker" });
   });
 
-  it("runs on Windmill's node only, past its taint", () => {
-    expect(pod.nodeSelector).toEqual({ "foreman/pool": "windmill" });
-    expect(pod.tolerations).toEqual([
-      {
-        key: WINDMILL_POOL.key,
-        operator: "Equal",
-        value: "windmill",
-        effect: "NoSchedule",
-      },
-    ]);
-  });
-
-  it("asks for less than the 2.5 GiB of memory that a 4 GB node leaves for pods", () => {
-    const asked = containers.map((c) => {
-      const mebibytes = /^(\d+)Mi$/.exec(c.resources.requests.memory)?.[1];
-      expect(mebibytes, c.name).toBeDefined();
-      return Number(mebibytes);
+  it("runs on the platform's server and gives way to the services there (D-675)", () => {
+    expect(WINDMILL_POOL).toEqual(PLATFORM_POOL);
+    expect(pod.nodeSelector).toEqual({ "foreman/pool": "platform" });
+    const priority = only(ofKind("PriorityClass"));
+    expect(pod.priorityClassName).toBe(priority.metadata.name);
+    expect(priority).toMatchObject({
+      value: -10,
+      globalDefault: false,
+      preemptionPolicy: "Never",
     });
-    expect(asked.reduce((a, b) => a + b, 0)).toBeLessThan(2048);
+  });
+
+  it("shares a 4 GB server: it and the services ask for less than its pods may have, and its limits fit in what the services leave", () => {
+    const MEASURED = { server: 3830, inUseWithoutWindmill: 1930 }; // MB, December 28 to 31.
+    const services = platformObjects(filledSettings().platform, []).flatMap((o) =>
+      o.kind === "Deployment" ? o.spec.template.spec.containers : [],
+    );
+    const total = (
+      of: { resources: { requests: Quantities; limits: Quantities } }[],
+      part: "requests" | "limits",
+      kind: "memory" | "cpu",
+    ) =>
+      of
+        .map(({ resources }) => {
+          const [, amount, unit] =
+            /^(\d+)(Mi|m)?$/.exec(resources[part][kind] ?? "") ?? [];
+          expect(amount, `${part} ${kind}`).toBeDefined();
+          return Number(amount) * (kind === "cpu" && unit !== "m" ? 1000 : 1);
+        })
+        .reduce((a, b) => a + b, 0);
+    expect(services).toHaveLength(8);
+    expect(
+      total([...services, ...containers], "requests", "memory"),
+    ).toBeLessThanOrEqual(1536);
+    expect(total(containers, "limits", "memory") * 1.048576).toBeLessThan(
+      MEASURED.server - MEASURED.inUseWithoutWindmill,
+    );
+    // The processor's shares when both want it: the services get four times Windmill's.
+    expect(total(services, "requests", "cpu")).toBe(
+      4 * total(containers, "requests", "cpu"),
+    );
   });
 
   it("pins each image by version and digest, the free edition of Windmill", () => {
@@ -188,7 +213,9 @@ describe("Windmill's namespace (unit: ADR 0136)", () => {
     expect(namespace.metadata.labels).toMatchObject({
       "pod-security.kubernetes.io/enforce": "restricted",
     });
-    for (const o of objects.filter((o) => o.kind !== "Namespace"))
+    for (const o of objects.filter(
+      ({ kind }) => kind !== "Namespace" && kind !== "PriorityClass",
+    ))
       expect(o.metadata).toMatchObject({ namespace: WINDMILL_NAMESPACE });
   });
 

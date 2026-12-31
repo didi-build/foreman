@@ -4,7 +4,7 @@
 // (D-538). It opens no pull request and talks to no GitHub, so the weekly model test runs its
 // building cases through it too (ADR 0141, ../eval/builder.ts).
 //
-// Since D-674 a Developer run gets both as well, and a run that reports finished work while its
+// Since D-676 a Developer run gets both as well, and a run that reports finished work while its
 // branch has nothing new is told so once, in the same session with its tools and within the same
 // limits (`NOTHING_CHANGED_PROMPT`). Why: in December 2026, 24 of the Developer's 44 failed runs
 // ended with a report but no pull request to open, and 15 with no usable report.
@@ -70,7 +70,7 @@ export interface SessionDeps {
   /** The time a retry-after date is measured from. */
   now?: () => Date;
   magicPathEnabled?: boolean;
-  /** Committing and pushing the work a run left behind (D-526, D-538, D-674). */
+  /** Committing and pushing the work a run left behind (D-526, D-538, D-676). */
   saveWork?: (options: SaveOptions) => Promise<SaveOutcome>;
   /** Stops the run when it is given up, as the pod's SIGTERM does. */
   signal?: AbortSignal;

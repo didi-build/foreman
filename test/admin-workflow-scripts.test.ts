@@ -844,7 +844,10 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stdout).toContain(
           "| create | Role | agents-rehearsal | run-watcher |",
         );
-        expect(box.calls().some((c) => c.args[0] === "diff")).toBe(false);
+        // Only the one object outside any namespace can be compared with the cluster.
+        expect(result.stdout).toContain(
+          "| create | PriorityClass | (cluster) | foreman-windmill |",
+        );
       });
 
       it("reports no change when the cluster already holds the same objects", () => {
@@ -3263,7 +3266,7 @@ describe.skipIf(process.platform === "win32")(
           pods: {
             "foreman-platform/state-api-1": { nodeName: "node-platform" },
             "foreman-platform/github-receiver-1": { nodeName: "node-agents" },
-            "foreman-windmill/windmill-1": { nodeName: "node-platform" },
+            "foreman-windmill/windmill-1": { nodeName: "node-agents" },
           },
         });
         const result = run(box, "platform-checks.sh", [manifestsFile(box), "pools"]);
@@ -3278,7 +3281,7 @@ describe.skipIf(process.platform === "win32")(
           "| pod `foreman-platform/github-receiver-1` runs on the platform pool | platform | agents | **FAILED** |",
         );
         expect(result.stdout).toContain(
-          "| pod `foreman-windmill/windmill-1` runs on the windmill pool | windmill | platform | **FAILED** |",
+          "| pod `foreman-windmill/windmill-1` runs on the platform pool | platform | agents | **FAILED** |",
         );
       });
     });

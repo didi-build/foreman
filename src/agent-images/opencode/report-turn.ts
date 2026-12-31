@@ -1,4 +1,4 @@
-// A run's report turn (D-538 for the Designer, D-674 for the Developer): plain code keeps the run's last turn for its report. The
+// A run's report turn (D-538 for the Designer, D-676 for the Developer): plain code keeps the run's last turn for its report. The
 // main OpenCode run is held to one turn fewer (./limits.ts). When it ends at that limit, or ends
 // with a final answer whose report is not usable, the wrapper gives the model one more turn in the
 // same OpenCode session, with every tool denied, and the fixed prompt below on stdin. Why: a

@@ -41,7 +41,7 @@ import {
 } from "./bot-files.ts";
 import { PERSONAS_DIR, readPersonas } from "./personas.ts";
 
-/** D-196's tools and, since D-674, the everyday commands. Never one that prints the environment. */
+/** D-196's tools and, since D-676, the everyday commands. Never one that prints the environment. */
 const BUILDER_TOOLS = [
   ...["Read", "Edit", "Write", "Glob", "Grep"],
   ...`git npm npx node cat cd cp cut date diff echo find grep head ls mkdir mv printf pwd rm sed

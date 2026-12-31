@@ -7,7 +7,7 @@
 # never a pod's log, a node's address or a row of the database.
 set -euo pipefail
 namespace="foreman-windmill"
-workers=3
+workers=2
 max_disk_percent=80
 failures=0
 

@@ -1206,7 +1206,7 @@ describe("QA's browser pod (unit: the sealed pod, ADR 0119 slice 5b, D-476)", ()
     expect(set.job.spec.template.spec.containers[0]?.resources).toEqual(sized);
   });
 
-  it("gives a builder's agent pod resources.builder when it is set, and no other role's (D-674)", () => {
+  it("gives a builder's agent pod resources.builder when it is set, and no other role's (D-676)", () => {
     const builder = {
       requests: { cpu: "250m", memory: "512Mi", "ephemeral-storage": "1Gi" },
       limits: { cpu: "2", memory: "2Gi", "ephemeral-storage": "2Gi" },

@@ -94,7 +94,7 @@ export interface KubernetesRunSettings {
      */
     browser?: Resources;
     /**
-     * The Developer's and Designer's agent pod (D-674), which runs the project's own checks and so
+     * The Developer's and Designer's agent pod (D-676), which runs the project's own checks and so
      * needs more than a pod that only calls a model. Absent, it gets `agent`'s.
      */
     builder?: Resources;

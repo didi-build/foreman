@@ -47,7 +47,7 @@ task_limits:
     max_usd: 0.01
 
 # D-196. Run with every other tool denied.
-# The commands after npm came with D-674: each refused command costs a turn, and models reach for
+# The commands after npm came with D-676: each refused command costs a turn, and models reach for
 # these whatever the instructions say. npm could already run anything (`npm exec`), so they open
 # nothing new: the egress proxy is the wall (D-196). No command that prints the environment.
 allowed_tools:
