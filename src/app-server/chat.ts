@@ -122,7 +122,7 @@ export function createChat(options: ChatOptions): Chat {
       return {
         instructions: instructions.main,
         conversation: chatTranscript(events),
-        turn: mainTurn(workspace, proposalLines(events, chat.projectTaps)),
+        turn: mainTurn(workspace, proposalLines(events, chat.projectTaps), events),
         form: MAIN_FORM,
         read: (answer) =>
           readMainForm(answer, {

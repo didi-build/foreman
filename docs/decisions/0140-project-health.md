@@ -1,6 +1,6 @@
 # 0140. Project health on the Work page
 
-- **Status:** the look and the place are Didi's, 2026-12-30 (D-662). How it is read (D-662, D-663) is the implementing agent's; merging its pull request accepts it.
+- **Status:** the look and the place are Didi's, 2026-12-30 (D-662). How it is read (D-662, D-663) and how a fix starts (D-664, D-665) is the implementing agent's; merging its pull request accepts it.
 - **Date:** 2026-12-30
 - **Related:** D-127, D-299, D-348, D-365, D-381, D-649, [ADR 0113](./0113-github-evidence-ingestion.md), [ADR 0126](./0126-app-server.md), [ADR 0132](./0132-insights-graphs.md)
 
@@ -32,10 +32,18 @@ Version updates wait on GitHub, some with failed checks, and nothing in the app 
 4. **The runner App may read two more things (D-663):** "Dependabot alerts" and "Code scanning alerts". Each read has its own token for one repository and that one permission. GitHub refuses the token until Didi accepts the permission, which reads as off, as does a repository where GitHub does not look.
 5. **A project that cannot be read keeps its last row,** and the pass names it under `problems`. The others go on.
 
+6. **"Fix it", or asking for a fix in words, opens a thread in that project (D-664).** On 2026-12-31 the main chat answered Didi's tap with "I can't fix anything from here": its instructions let it open threads for new ideas only, and it was told nothing about what is broken.
+   - The main chat and the threads now read what is broken on GitHub, from the same row as the tiles.
+   - In the thread the Developer gives a view and Product writes the plan without asking Didi anything. "Build it" starts it, as for any plan, so nothing is spent on a build before Didi's tap.
+   - The builders bring a failing pull request's changes into their own branch and open one that replaces it. They push to no branch but their own, and no check is weakened.
+   - Rejected: starting the build from "Fix it" itself. It would skip the plan and its approval, which every build has.
+   - Rejected: a separate route for the button. A fix that Didi types has to work too, and one way is enough.
+7. **Plain code keeps the chat from standing still and from miscounting (D-665).** The model is given the complete, counted list of what needs Didi, and Didi's newest message again after the lists. A turn of Product that only promises a next step is refused, and the model tries again.
+
 ## Constraints
 
 - No new write permission, no new key and no new cost. The repositories are public, so GitHub's scans are free (D-348).
-- Nothing starts, merges or fixes anything by itself.
+- Nothing is built, merged or fixed without Didi's "Build it".
 - CodeQL does not read Dart, so it does not cover most of the Android app.
 
 ## How success is judged
