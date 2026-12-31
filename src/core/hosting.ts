@@ -1,5 +1,5 @@
-// What hosting really costs and how busy the servers are (ADR 0132, D-649, D-650). The daily check calls
-// `saveHosting`, which stores the provider's bill for this month and the last, and how much memory
+// What hosting really costs and how busy the servers are (ADR 0132, D-649, D-650). The daily check and
+// the reconcile flow call `saveHosting`, which stores the provider's bill for this month and the last, and how much memory
 // and processor time each server used. The provider is behind a port
 // (src/adapters/hosting/digitalocean.ts).
 import { APP_SERVERS } from "./app-servers.ts";

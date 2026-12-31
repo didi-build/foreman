@@ -434,7 +434,7 @@ describe("the bundle job's manifest (integration: esbuild on the real entries, D
     expect(runSettings).toMatchObject({
       terminationGracePeriodSeconds: 30,
       ttlSecondsAfterFinished: 3 * 60 * 60,
-      repoMapMaxMinutes: 5,
+      repoMapMaxMinutes: 12,
       workspace: { size: "1Gi", storageClassName: "do-block-storage" },
     });
   });

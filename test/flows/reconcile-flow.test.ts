@@ -48,6 +48,18 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
     expect((await run(f.deps)).executions).toMatchObject({ count: 800, alert: true });
   });
 
+  it("stores the servers' use in dry run too, and goes on when it cannot (D-672)", async () => {
+    const { f } = await withRelease();
+    await run(f.deps);
+    const days = await f.store.listServerUseDays("2000-01-01");
+    expect(days.at(-1)).toMatchObject({ server: "platform", hosts: ["1"] });
+
+    f.hostingControl.fail = true;
+    expect((await run(f.deps)).problems).toEqual([
+      "the servers' use: DigitalOcean answered 503",
+    ]);
+  });
+
   it("reads the projects' health in dry run too, and goes on when it cannot (D-662)", async () => {
     const { f } = await withRelease();
     const saved: string[] = [];
@@ -149,7 +161,7 @@ describe("reconcile flow (flow: fake adapters, build plan M3.1)", () => {
       addOnlyApplies: { jobsSince: notUsed },
       modelEval: unusedModelEval(),
       modelBill: { read: () => Promise.reject(new Error("this flow reads no bill")) },
-      hosting: { bills: notUsed, servers: notUsed, samples: notUsed },
+      hosting: { bills: async () => [], servers: async () => [], samples: notUsed },
       repositoryHealth: healthyRepositories(),
       tasks: { taskFor: notUsed },
       appAnswers: { waiting: async () => [] },
@@ -213,7 +225,7 @@ function stagingFlowDeps(t: Awaited<ReturnType<typeof setupStaging>>): FlowDeps 
     addOnlyApplies: { jobsSince: notUsed },
     modelEval: unusedModelEval(),
     modelBill: { read: () => Promise.reject(new Error("this flow reads no bill")) },
-    hosting: { bills: notUsed, servers: notUsed, samples: notUsed },
+    hosting: { bills: async () => [], servers: async () => [], samples: notUsed },
     repositoryHealth: healthyRepositories(),
     tasks: { taskFor: notUsed },
     appAnswers: { waiting: async () => [] },
