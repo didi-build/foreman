@@ -17,7 +17,7 @@ import {
   FIRST_ROUTING_POLICY,
   DEEPSEEK_FLASH,
   DEEPSEEK_PRO,
-  deepSeekProRunPrice,
+  deepSeekFlashRunPrice,
   DESIGNER_MINIMAX_ROUTING_POLICY,
   firstRunPrice,
   KIMI,
@@ -147,7 +147,7 @@ describe("the first policy (ADR 0114 section 5, D-185, D-186)", () => {
   });
 });
 
-describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040, 0041, 0045, 0050 and 0054, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551, D-566, D-595, D-609)", () => {
+describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039, 0040, 0041, 0045, 0050, 0054 and 0068, D-324, D-421, O-150, D-425, D-451, D-452, D-525, D-527, D-531, D-551, D-566, D-595, D-609, D-666)", () => {
   const seeded = (
     role: AgentRole,
     taskType: string,
@@ -166,7 +166,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
   const versions = {
     failFast: false,
     onCapacity: "wait",
-    policyVersion: "2026-12-28.1",
+    policyVersion: "2026-12-31.1",
     catalogVersion: "2026-12-06.1",
   };
 
@@ -234,7 +234,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
       { bot: "designer" as const, model: MINIMAX, modelFamily: "minimax" },
     ];
     expect(routed(chooseRoute(seeded("qa", "qa:review", after)))).toMatchObject({
-      model: DEEPSEEK_PRO,
+      model: DEEPSEEK_FLASH,
       family: "deepseek",
     });
   });
@@ -243,16 +243,16 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
     ["qa", "qa:review"],
     ["council", "council"],
   ] as const)(
-    "routes %s (%s) to DeepSeek V4 Pro on DeepInfra at Flex, which passes every hard rule",
+    "routes %s (%s) to DeepSeek V4.1 Flash on DeepInfra at Flex, which passes every hard rule",
     (role, taskType) => {
       expect(routed(chooseRoute(seeded(role, taskType)))).toEqual({
         taskType,
         provider: "deepinfra",
-        model: DEEPSEEK_PRO,
+        model: DEEPSEEK_FLASH,
         family: "deepseek",
         tier: "flex",
         ...versions,
-        price: deepSeekProRunPrice(),
+        price: deepSeekFlashRunPrice(),
       });
     },
   );
@@ -335,7 +335,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
     ]);
   });
 
-  it("routes QA after Qwen3 Coder Developer and Designer runs and a Sonnet close run to DeepSeek V4 Pro: another family", () => {
+  it("routes QA after Qwen3 Coder Developer and Designer runs and a Sonnet close run to DeepSeek V4.1 Flash: another family", () => {
     const choice = chooseRoute(
       seeded("qa", "qa:review", [
         developerRun(QWEN_CODER, "qwen"),
@@ -343,13 +343,13 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
         developerRun("claude-sonnet-5-5", "claude"),
       ]),
     );
-    expect(routed(choice)).toMatchObject({ model: DEEPSEEK_PRO, family: "deepseek" });
+    expect(routed(choice)).toMatchObject({ model: DEEPSEEK_FLASH, family: "deepseek" });
   });
 
   // Under model id independence the second would have been admitted (D-452).
   it.each([
-    ["DeepSeek V4 Pro, the same model", DEEPSEEK_PRO],
-    ["DeepSeek V4.1 Flash, another model id", DEEPSEEK_FLASH],
+    ["DeepSeek V4.1 Flash, the same model", DEEPSEEK_FLASH],
+    ["DeepSeek V4 Pro, another model id", DEEPSEEK_PRO],
   ])(
     "refuses QA after a Developer run of the deepseek family on %s, by family",
     (_, model) => {
@@ -363,7 +363,7 @@ describe("the seeded policy (migrations 0019, 0024, 0025, 0026, 0029, 0038, 0039
           {
             index: 0,
             provider: "deepinfra",
-            model: DEEPSEEK_PRO,
+            model: DEEPSEEK_FLASH,
             tier: "flex",
             failed: [
               {

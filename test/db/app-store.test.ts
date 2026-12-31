@@ -800,8 +800,8 @@ describe.skipIf(!adminUrl)(
         },
       ]);
       expect(team.modelsInUse).toEqual([
-        { job: "council", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
-        { job: "qa", model: "deepseek-ai/DeepSeek-V4-Pro-0813" },
+        { job: "council", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
+        { job: "qa", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" },
         { job: "triage", model: "moonshotai/Kimi-K2.6" },
       ]);
       const of = (

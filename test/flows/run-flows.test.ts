@@ -36,7 +36,7 @@ import { run as reconcileFlow } from "../../flows/reconcile.ts";
 import { visualApprovalTopic } from "../../src/core/guards/design.ts";
 import { QA_REMOVED_OPTIONS_LINE } from "../../src/core/task-input.ts";
 import { optionScreenshotPayload } from "../../src/core/visual-comparison.ts";
-import { DEEPSEEK_PRO, QWEN_CODER } from "../../src/core/routing-testing.ts";
+import { DEEPSEEK_FLASH, QWEN_CODER } from "../../src/core/routing-testing.ts";
 import { hashRunToken } from "../../src/core/run-tokens.ts";
 import type { Store } from "../../src/core/store.ts";
 import { REPO } from "../reconcile-fixture.ts";
@@ -302,10 +302,10 @@ describe("dispatch flow (flow: fake adapters, build plan M3.1 and M3.2)", () => 
     expect(f.tasksFor[0]?.input).toContain(
       "```diff\n@@ -0,0 +1 @@\n+export const ok = true;\n```",
     );
-    // QA's seeded route is DeepSeek V4 Pro on DeepInfra (migration 0026, D-425).
+    // QA's seeded route is DeepSeek V4.1 Flash on DeepInfra (migration 0068, D-666).
     expect(f.runtime.started).toMatchObject([
       {
-        task: { model: DEEPSEEK_PRO, provider: "deepinfra" },
+        task: { model: DEEPSEEK_FLASH, provider: "deepinfra" },
         limits: f.deps.limits.qa,
       },
     ]);
