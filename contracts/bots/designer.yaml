@@ -40,7 +40,45 @@ task_limits:
     max_usd: 0.01
 
 # D-196. `mcp__magicpath` joins this list only when MagicPath is switched on below.
-allowed_tools: [Read, Edit, Write, Glob, Grep, "Bash(git *)", "Bash(npm *)"]
+# The commands after npm came with D-676: each refused command costs a turn, and models reach for
+# these whatever the instructions say. npm could already run anything (`npm exec`), so they open
+# nothing new: the egress proxy is the wall (D-196). No command that prints the environment.
+allowed_tools:
+  - Read
+  - Edit
+  - Write
+  - Glob
+  - Grep
+  - Bash(git *)
+  - Bash(npm *)
+  - Bash(npx *)
+  - Bash(node *)
+  - Bash(cat *)
+  - Bash(cd *)
+  - Bash(cp *)
+  - Bash(cut *)
+  - Bash(date *)
+  - Bash(diff *)
+  - Bash(echo *)
+  - Bash(find *)
+  - Bash(grep *)
+  - Bash(head *)
+  - Bash(ls *)
+  - Bash(mkdir *)
+  - Bash(mv *)
+  - Bash(printf *)
+  - Bash(pwd *)
+  - Bash(rm *)
+  - Bash(sed *)
+  - Bash(sort *)
+  - Bash(tail *)
+  - Bash(test *)
+  - Bash(touch *)
+  - Bash(tr *)
+  - Bash(uniq *)
+  - Bash(wc *)
+  - Bash(which *)
+  - Bash(xargs *)
 
 # MagicPath stays off until its new-credentials gate (D-190, D-198). The loader refuses `true`:
 # switching it on also needs the MagicPath host, its proxy route and the image's switch.
@@ -115,8 +153,13 @@ instructions: |
     once you have moved the approved option, no option folder may remain. Never change how a
     locked screen renders: the runner compares each one pixel for pixel with the image Didi
     approved. If one must change, stop and say so in your final message.
-  - In both steps, install the project's packages with npm ci, then run npm run format and npm
-    run check before you push, so CI passes on the head commit and renders your screens.
+  - In both steps, run npm run format and npm run check before you push, so CI passes on the head
+    commit and renders your screens.
+  - The project's packages are installed before you start; if one is missing, run npm ci. In the
+    shell you may use git, npm, npx, node and the usual commands that read, search, copy, move and
+    delete files, joined with pipes or && when you like. Any other command is refused: do not
+    try it again, use another way. The write tool creates missing folders itself. A command may
+    run for 15 minutes, so let the project's checks finish.
   - The input's section "The item's state" names the item's state when the run started. Pick
     your step from it: Ready for design exploration or In design exploration, you explore;
     Finishing design, you finish. If it names another state, stop and say so in your final

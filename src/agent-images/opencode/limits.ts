@@ -4,11 +4,9 @@
 // The proxy's request ceiling, its rejected-request ceiling and the Job deadline stay as the
 // limits outside the agent's reach (ADR 0106 section 6).
 //
-// A Designer run with two turns or more keeps its last turn for its report (D-538): its main
-// OpenCode run is held to one turn fewer, and the turn left is the report turn (./report-turn.ts).
-// The dollar cap is the same for both. A Developer run, and a Designer run with one turn, are held
-// to the run's whole turn limit, as before.
-import type { AgentRole } from "../../adapters/agent-runtime/runtime.ts";
+// A run with two turns or more keeps its last turn for its report (D-538, and D-676 for the
+// Developer): its main OpenCode run is held to one turn fewer, and the turn left is the report turn
+// (./report-turn.ts). The dollar cap is the same for both. A run with one turn is held to it.
 import type { RunTally } from "./events.ts";
 
 export interface RunLimits {
@@ -39,17 +37,13 @@ export function limitStop(tally: RunTally, limits: RunLimits): LimitStop | null 
   return null;
 }
 
-/** Whether the run keeps its last turn for its report (D-538): a Designer run of 2 turns or more. */
-export function reservesReportTurn(settings: {
-  role: AgentRole;
-  maxTurns: number;
-}): boolean {
-  return settings.role === "designer" && settings.maxTurns >= 2;
+/** Whether the run keeps its last turn for its report (D-538, D-676): a run of 2 turns or more. */
+export function reservesReportTurn(settings: { maxTurns: number }): boolean {
+  return settings.maxTurns >= 2;
 }
 
 /** The limits the main OpenCode run is held to: one turn fewer when the report turn is kept. */
 export function mainRunLimits(settings: {
-  role: AgentRole;
   maxTurns: number;
   maxUsd: number;
 }): RunLimits {

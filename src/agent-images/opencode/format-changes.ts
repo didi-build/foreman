@@ -31,6 +31,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { passedThrough } from "../shared/environment.ts";
+import { npmCacheDir } from "./command.ts";
 import { execGit, type GitRunner } from "./repo-checkout.ts";
 
 /** The commit's message, fixed. */
@@ -117,7 +118,7 @@ export async function formatChangedFiles(
     HOME: workDir,
     GIT_TERMINAL_PROMPT: "0",
     GIT_CONFIG_NOSYSTEM: "1",
-    npm_config_cache: join(tmpDir, "foreman-npm-cache"),
+    npm_config_cache: npmCacheDir(tmpDir),
     // A project's husky hooks run its whole check on every commit; CI runs that check on the
     // pushed head, so the format commit does not run it again (husky reads HUSKY=0).
     HUSKY: "0",

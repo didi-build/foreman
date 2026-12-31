@@ -10,14 +10,17 @@
 // task are read. Prompts, keys and tokens are never logged: the result line is the only output,
 // with every credential value removed.
 //
-// A Designer run (D-538) keeps its last turn for its report: its main OpenCode run is held to one
-// turn fewer (./limits.ts). Once that run ends, however it ended, unless it was stopped from
+// Before OpenCode starts, the project's packages are installed (./install-packages.ts, D-676), so
+// the project's own check can run.
+//
+// A run (D-538, and D-676 for the Developer) keeps its last turn for its report: its main OpenCode
+// run is held to one turn fewer (./limits.ts). Once that run ends, however it ended, unless it was stopped from
 // outside, the wrapper commits and pushes the work it left uncommitted or unpushed (./save-work.ts,
 // D-526). Then, when the main run used its turns or ended without a usable report, the wrapper
 // gives the model one more turn in the same session with every tool denied (./report-turn.ts), and
-// only then finishes the run. A Designer run that does not end in success or `needs_decision` ends
+// only then finishes the run. A run that does not end in success or `needs_decision` ends
 // its error with one fixed sentence that says where its work is: saved at the pushed commit,
-// nothing changed, or not saved. The Developer's run is unchanged.
+// nothing changed, or not saved.
 //
 // A task that lists context tools (ADR 0119 slice 3c) gets the local MCP server `foreman` in its
 // config: OpenCode starts ./context-mcp.ts with this Node and the listed tools, and the server
@@ -48,6 +51,7 @@ import { checkoutRepository, type CheckoutOptions } from "./repo-checkout.ts";
 import { finishRun } from "./finish.ts";
 import { formatChangedFiles, headSha, type FormatOptions } from "./format-changes.ts";
 import { removeUnpickedOptions, type RemoveOptions } from "./unpicked-options.ts";
+import { installPackages, type InstallOptions } from "./install-packages.ts";
 import { savedWorkSentence, type SaveOptions, type SaveOutcome } from "./save-work.ts";
 import { proxiedGitHub, type SecureTunnel } from "./github.ts";
 import type { StopClock } from "./process.ts";
@@ -71,7 +75,9 @@ export interface OpenCodeImageDeps {
   waitForProxy?: (urlOnProxy: string) => Promise<void>;
   /** The checkout of the run's repository into the work folder (O-134). Tests pass their own. */
   checkout?: (options: CheckoutOptions) => Promise<unknown>;
-  /** Committing and pushing the work a Designer run left behind (D-526, D-538). Tests pass their own. */
+  /** Installing the project's packages before the model starts (D-676). Tests pass their own. */
+  install?: (options: InstallOptions) => Promise<unknown>;
+  /** Committing and pushing the work a run left behind (D-526, D-538). Tests pass their own. */
   saveWork?: (options: SaveOptions) => Promise<SaveOutcome>;
   /** Formatting the run's changed files before the pull request (D-507). Tests pass their own. */
   format?: (options: FormatOptions) => Promise<unknown>;
@@ -130,6 +136,11 @@ export async function runOpenCodeImage(
     // on the branch here or before (D-515, D-547, D-548).
     const startSha = await headSha(settings.workDir, env);
     const tmpDir = env.TMPDIR ?? "/tmp";
+    await (deps.install ?? installPackages)({
+      workDir: settings.workDir,
+      env,
+      tmpDir,
+    });
     const {
       result: ran,
       saveRan,
@@ -178,7 +189,7 @@ export async function runOpenCodeImage(
         }
       },
     });
-    // Where the work of a Designer run that did not succeed is, in one fixed sentence (D-538).
+    // Where the work of a run that did not succeed is, in one fixed sentence (D-538).
     if (saveRan && result.status !== "success" && result.status !== "needs_decision") {
       result = {
         ...result,
