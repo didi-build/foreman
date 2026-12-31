@@ -34,6 +34,8 @@ const NEW_PROJECT = {
   didisMessages: 2,
 };
 
+const WORKS = ["w1", "w2", "w3", "w4", "w5", "w6", "w7"];
+
 describe("Product's turn in the main chat", () => {
   const read = (form: unknown) =>
     readMainForm(typeof form === "string" ? form : JSON.stringify(form), {
@@ -45,7 +47,7 @@ describe("Product's turn in the main chat", () => {
       ),
       projectIds: new Set(["p1"]),
       projectSlugs: new Set(["notes"]),
-      workIds: new Set(["w1", "w2"]),
+      workIds: new Set(WORKS),
     });
   const product = { kind: "persona", persona: "product", seen: 4 };
 
@@ -61,6 +63,11 @@ describe("Product's turn in the main chat", () => {
         ],
       },
     });
+  });
+
+  it("shows the first five cards of an answer that names more", () => {
+    const reading = read({ text: "Seven things.", works: WORKS });
+    expect(reading).toHaveProperty("result.entries.length", 5);
   });
 
   it("opens a thread in a project that exists", () => {
@@ -207,11 +214,29 @@ describe("a persona's turn in a thread", () => {
   } as const;
 
   it("adds a message and changes no plan", () => {
-    expect(read({ text: "Hello" })).toEqual({
+    expect(read({ text: "For whom?" })).toEqual({
       result: {
-        entries: [{ kind: "persona", persona: "product", text: "Hello", seen: 4 }],
+        entries: [{ kind: "persona", persona: "product", text: "For whom?", seen: 4 }],
       },
     });
+  });
+
+  it("does not leave a thread with nothing that comes next", () => {
+    const words = { text: "I will ask the Developer." };
+    const problem = expect.stringContaining("nothing comes next") as string;
+    expect(read(words)).toEqual({ problem });
+    expect(read({ ...words, plan: DRAFT })).toEqual({ problem });
+    expect(read(words, { events: chatEvents(didi()) })).toEqual({ problem });
+    // The last turn cannot ask anyone, and an answer to Didi may be only that.
+    expect(read(words, { turn: { speaker: "product", last: true } })).toHaveProperty(
+      "result",
+    );
+    const answering = chatEvents(
+      didi(),
+      said("product", 1, "For whom?"),
+      didi("Later"),
+    );
+    expect(read(words, { events: answering })).toHaveProperty("result");
   });
 
   it("asks another persona with a reason", () => {
@@ -237,7 +262,7 @@ describe("a persona's turn in a thread", () => {
 
   it("names the work a plan waits for, each once, and leaves none out", () => {
     const planned = (waitsOn?: string[]) =>
-      read({ text: "Here.", plan: { ...DRAFT, waitsOn } });
+      read({ text: "Is it right?", plan: { ...DRAFT, waitsOn } });
     expect(planned(["w1", "w2", "w1"])).toMatchObject({
       result: { plan: { draft: { waitsOn: ["w1", "w2"] } } },
     });
@@ -276,7 +301,7 @@ describe("a persona's turn in a thread", () => {
       ...NO_PLAN,
       settled: [{ persona: "product", text: "On the phone" }],
     };
-    const form = { text: "Fine.", settled: ["1. On the phone", "2. Offline too"] };
+    const form = { text: "For whom?", settled: ["1. On the phone", "2. Offline too"] };
     expect(read(form, { plan })).toHaveProperty("result.plan.settled", [
       { persona: "product", text: "On the phone" },
       { persona: "product", text: "Offline too" },
@@ -297,7 +322,7 @@ describe("a persona's turn in a thread", () => {
     expect(read({ text: "Yes.", ready: true }, { plan })).not.toHaveProperty(
       "result.plan",
     );
-    expect(read({ text: "Wait." }, { plan })).toHaveProperty(
+    expect(read({ text: "Wait?" }, { plan })).toHaveProperty(
       "result.plan.ready",
       false,
     );

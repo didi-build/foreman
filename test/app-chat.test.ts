@@ -370,7 +370,7 @@ describe("a thread", () => {
     answer = async (request) => {
       if (conversationOf(request).includes("And on the web")) return { text: "Both." };
       await first.until;
-      return { text: "On the phone." };
+      return { text: "On the phone?" };
     };
     await send("t1", "Search on the phone");
     await expect.poll(() => requests.length).toBe(1);
@@ -378,19 +378,19 @@ describe("a thread", () => {
     first.release();
     await chat.settled();
     expect(inShort(await shown("t1")).slice(2)).toEqual([
-      "product: On the phone.",
+      "product: On the phone?",
       "product: Both.",
     ]);
   });
 
   it("is picked up again after a restart, with the persona whose turn it was", async () => {
     store.put("t1", "p1", didi(), said("product", 1), asked("quality", "product", 1));
-    answer = (request) => ({ text: `I am ${speaker(request)}.` });
+    answer = (request) => ({ text: `Is this ${speaker(request)}?` });
     await chat.resume();
     await chat.settled();
     expect(inShort(await shown("t1")).slice(-2)).toEqual([
-      "quality: I am Quality.",
-      "product: I am Product.",
+      "quality: Is this Quality?",
+      "product: Is this Product?",
     ]);
   });
 });
