@@ -69,7 +69,7 @@ export type EvalReason = keyof typeof SCORE_CODES | keyof typeof RUN_REASONS;
 /** The most runs one result holds: cases times the plan's entries that cover them. */
 export const MAX_RUNS = 300;
 /** The most entries a plan has (src/agent-images/eval/plan.ts). */
-export const MAX_PLAN_ENTRIES = 8;
+export const MAX_PLAN_ENTRIES = 12;
 /** The most files of QA's findings a run's facts name. */
 export const MAX_FINDING_PATHS = 5;
 /** A file named in the facts: plain path parts, none `.` or `..`, at most 200 characters. */

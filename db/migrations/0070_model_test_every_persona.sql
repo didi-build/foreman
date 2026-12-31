@@ -9,6 +9,13 @@ alter table factory.model_eval_results drop constraint model_eval_results_role_c
 alter table factory.model_eval_results add constraint model_eval_results_role_check
   check (role in ('qa', 'triage', 'council', 'chat', 'developer', 'platform', 'designer'));
 
+-- Seven jobs name more models than three did.
+alter table factory.model_eval_jobs drop constraint model_eval_jobs_plan_check;
+alter table factory.model_eval_jobs add constraint model_eval_jobs_plan_check check (
+  jsonb_typeof(plan) = 'array' and jsonb_array_length(plan) between 1 and 12
+  and octet_length(plan::text) <= 16384
+);
+
 -- A job's choices stay the open models the weekly test tests for it, so each new job has none until
 -- the setting names it.
 create or replace function factory.app_model_choices()

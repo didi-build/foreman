@@ -97,7 +97,7 @@ export type EvalRejection = (typeof EVAL_REJECTIONS)[number];
 /** The bounds of the result (the test job's own). */
 export const EVAL_RESULT_BOUNDS = {
   maxRuns: 300,
-  maxPlanEntries: 8,
+  maxPlanEntries: 12,
   maxFindingPaths: 5,
   maxItemCount: 1000,
   /** A Council discussion's cast in the facts: every persona but the chair (ADR 0119 slice 6e). */

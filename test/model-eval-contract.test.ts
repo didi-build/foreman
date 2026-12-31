@@ -392,10 +392,10 @@ const EDITS: [string, Edit][] = [
     (r) => ((r.totals as Record<string, unknown>).skipped = 1),
   ],
   [
-    "nine model totals",
+    "thirteen model totals",
     (r) =>
       ((r.totals as Record<string, unknown>).models = Array.from(
-        { length: 9 },
+        { length: 13 },
         () => ((r.totals as Record<string, unknown>).models as unknown[])[0],
       )),
   ],

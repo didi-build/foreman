@@ -102,7 +102,7 @@ export const DEFAULT_PASSES_PER_WEEK = 1;
 export const MAX_PASSES_PER_WEEK = 7;
 
 /** The most entries a plan has, as the test job takes it (src/agent-images/eval/result.ts). */
-export const MAX_PLAN_ENTRIES = 8;
+export const MAX_PLAN_ENTRIES = 12;
 /** The most runs one Job makes, as the test job takes it. */
 export const EVAL_MAX_RUNS = 300;
 /** One run per case and model each week, as the test job runs them (`RUNS_PER_CASE`). */

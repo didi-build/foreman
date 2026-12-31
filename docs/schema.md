@@ -559,7 +559,7 @@ One row per weekly model test Job (ADR 0117, D-430, D-432, O-156), written by th
 | baseline         | boolean          | Whether the plan holds Claude's baseline                                                                                                                      |
 | cap_usd          | numeric          | The weekly cap the Job was given                                                                                                                              |
 | spent_before_usd | numeric          | What earlier Jobs of the week had spent, as the Job was told                                                                                                  |
-| plan             | jsonb            | The plan: each entry's model, provider, tier, catalog price, roles and baseline flag, at most 8 entries. No secret                                            |
+| plan             | jsonb            | The plan: each entry's model, provider, tier, catalog price, roles and baseline flag, at most 12 entries since migration 0070. No secret                      |
 | recorded_by      | text             | `runner:weekly-model-test`                                                                                                                                    |
 | ended_at         | timestamptz null | Set once, with `outcome`                                                                                                                                      |
 | outcome          | text null        | `finished` (its result was read, checked and stored) or `failed`                                                                                              |
