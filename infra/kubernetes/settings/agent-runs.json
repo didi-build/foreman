@@ -35,8 +35,8 @@
     "terminationGracePeriodSeconds": 30,
     "ttlSecondsAfterFinished": 10800,
     "proxyDeadlineMarginSeconds": 120,
-    "fetchMaxMinutes": 10,
-    "repoMapMaxMinutes": 5,
+    "fetchMaxMinutes": 15,
+    "repoMapMaxMinutes": 12,
     "workspace": { "size": "1Gi", "storageClassName": "do-block-storage" }
   }
 }

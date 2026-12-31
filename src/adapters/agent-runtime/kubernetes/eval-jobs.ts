@@ -9,16 +9,17 @@
 //    path; it reaches nothing else (no CONNECT host, no state API). Its request ceiling, 429
 //    allowance and the Job's deadline cover the whole week (src/core/model-eval.ts `evalSizing`).
 //    The keys go only into the Secret the proxy reads, never into the Job's environment.
-// 2. `collect` reads the Job without waiting: the weekly flow fires once a day and reads the
-//    Job's result the day after it starts, so no Windmill run waits on it (O-156). Once the Job
+// 2. `collect` reads the Job without waiting: the weekly flow fires every two hours and
+//    reads the Job's result once it has ended, so no Windmill run waits on it (O-156). Once the Job
 //    has ended, or is still running past its bound, its key Secret and its proxy go first. Then
 //    it reads the result line from the pod's log, at most `EVAL_RESULT_LOG_BYTES`, with
 //    `parseAgentResult`, and checks it (src/core/model-eval-result.ts).
 // 3. `remove` deletes every object of the Job, whatever is left, Jobs first. The flow calls it
-//    once it has stored what `collect` read, so a failed write reads the Job again the next day.
+//    once it has stored what `collect` read, so a failed write reads the Job again on the next.
 //
-// A finished Job is kept three days, not the run settings' three hours, so the next daily fire
-// still finds it and its log. Nothing here logs, and errors name a step, never a key or a value
+// A finished Job is kept three days, not the run settings' three hours, so a flow
+// that failed for a day still finds the Job. Its log lasts only as long as its server, which goes
+// once it has been idle for longer than two hours (D-672). Nothing here logs, and errors name a step, never a key or a value
 // from the Job.
 import { secretEnvName } from "../../../service-kit/config.ts";
 import { parseProviders } from "../../../egress-proxy/providers.ts";
@@ -82,7 +83,7 @@ export class EvalJobError extends Error {
   }
 }
 
-/** How long Kubernetes keeps a finished test Job: three days, so a daily read finds it. */
+/** How long Kubernetes keeps a finished test Job: three days, so a late read still finds it. */
 export const EVAL_TTL_SECONDS = 3 * 86_400;
 /** The result is the last line; a few lines before it are allowed for. */
 const LOG_TAIL_LINES = 5;

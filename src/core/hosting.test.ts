@@ -135,6 +135,25 @@ describe("reading DigitalOcean (unit)", () => {
     ]);
   });
 
+  it("keeps every server of a day on which one came and went twice, read every two hours (D-672)", async () => {
+    const f = setup("2026-12-28T11:00:00Z");
+    f.add("1", "platform-a", "2026-12-01T00:00:00Z");
+    f.add("2", "agents-a", "2026-12-28T08:00:00Z");
+    await f.save();
+    f.remove("2", "2026-12-28T12:30:00Z");
+    f.setNow("2026-12-28T13:00:00Z");
+    await f.save();
+    f.add("3", "agents-b", "2026-12-28T14:00:00Z");
+    f.setNow("2026-12-28T17:00:00Z");
+    await f.save();
+    f.remove("3", "2026-12-28T18:30:00Z");
+    f.setNow("2026-12-29T11:00:00Z");
+    expect(await f.save()).toBeNull();
+    const days = await f.store.listServerUseDays("2026-12-28");
+    const agents = days.filter(({ server }) => server === "agents");
+    expect(agents).toMatchObject([{ day: "2026-12-28", hosts: ["2", "3"] }]);
+  });
+
   it("keeps the whole day when a server was replaced after the last reading (D-650)", async () => {
     const f = setup("2026-12-26T11:00:00Z");
     f.add("1", "platform-a", "2026-12-01T00:00:00Z");

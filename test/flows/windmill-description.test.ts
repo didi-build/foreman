@@ -736,12 +736,12 @@ describe("the daily check flow (unit: repo guard, M4.4, O-91)", () => {
       timezone: "America/Toronto",
     });
     // Reconcile every 2 hours (about 360 runs in a 30-day month) plus one daily check (30), one
-    // daily scan (30, O-92) and the weekly model test's daily read (30, O-156) leaves most of the
+    // daily scan (30, O-92) and the weekly model test's reads (360, O-156, D-672) leaves most of the
     // 1,000 for event-triggered runs and the nightly backup (D-164).
     const monthly = description.flows
       .filter((f) => f.schedule)
       .reduce((sum, f) => sum + (30 * 24 * 60) / (f.schedule?.every_minutes ?? 1), 0);
-    expect(monthly).toBe(360 + 30 + 30 + 30);
+    expect(monthly).toBe(360 + 30 + 30 + 360);
   });
 });
 
@@ -766,22 +766,16 @@ describe("the scan flow (unit: repo guard, D-299, D-300, O-92)", () => {
 describe("the weekly model test flow (unit: repo guard, D-432, D-433, O-156)", () => {
   const flow = description.flows.find((f) => f.name === "weekly_model_test");
 
-  it("runs once a day at a quiet odd minute in UTC, outside 9 am to noon US Eastern, before the daily check", () => {
+  it("runs every two hours at an odd minute, as often as the reconcile pass (D-672)", () => {
     expect(flow?.path).toBe(WEEKLY_MODEL_TEST_FLOW_PATH);
     expect(flow?.entry).toBe("flows/weekly-model-test.ts");
     expect(flow?.trigger).toBe("schedule");
     expect(flow?.job_token_scopes).toEqual([READ_VARIABLES_SCOPE]);
     expect(flow?.schedule).toEqual({
-      every_minutes: 24 * 60,
-      cron: "0 17 7 * * *",
+      every_minutes: 2 * 60,
+      cron: "0 17 1-23/2 * * *",
       timezone: "UTC",
     });
-    const [, minute, hour] = (flow?.schedule?.cron ?? "").split(" ").map(Number);
-    expect(minute === 0 || minute === 30).toBe(false);
-    // 9 am to noon US Eastern is 13:00 to 17:00 UTC, daylight saving included.
-    expect((hour as number) >= 13 && (hour as number) < 17).toBe(false);
-    // Before the daily check at 06:00 Toronto (10:00 or 11:00 UTC).
-    expect(hour as number).toBeLessThan(10);
   });
 
   it("reads its two keys at their own paths under the flows' folder, which its scope covers (D-433)", () => {
