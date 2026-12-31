@@ -1,6 +1,7 @@
 // Foreman's own Windmill, each night (ADR 0136, D-644). Unit, repo guard: what the workflow runs and
-// holds. Integration: windmill-check.sh, windmill-setup.sh and windmill-copy.sh with bash, the real
-// jq and a fake kubectl, the last two against a small fake Windmill. The clean-up's SQL
+// holds. Integration: windmill-check.sh, server-memory.sh, windmill-setup.sh, windmill-copy.sh and
+// windmill-load.sh with bash, the real jq and a fake kubectl, the last three against a small fake
+// Windmill. The clean-up's SQL
 // runs against a real database in test/db/windmill-trim.test.ts.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -49,9 +50,9 @@ describe("the nightly upkeep workflow (unit: repo guard)", () => {
 
   it("runs every night or by hand, from main only, with read access to the repository", () => {
     expect(Object.keys(wf.on)).toEqual(["schedule", "workflow_dispatch"]);
-    expect(Object.keys(wf.jobs)).toEqual(["upkeep", "setup", "copy"]);
+    expect(Object.keys(wf.jobs)).toEqual(["upkeep", "setup", "copy", "load"]);
     expect(job.if).toBe(
-      "github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud",
+      "github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud && !inputs.try_load",
     );
     expect(job.environment).toBe("platform");
     expect(wf.permissions).toEqual({});
@@ -179,6 +180,106 @@ describe("the copy job (unit: repo guard, D-648)", () => {
   });
 });
 
+describe("the busy test (unit: repo guard, D-675)", () => {
+  const { setup, load } = wf.jobs as Record<"setup" | "load", (typeof wf.jobs)[string]>;
+
+  it("runs only when Didi starts it by hand with try_load, and reaches the cluster as the login job does", () => {
+    expect(load.if).toBe(setup.if.replace("set_login", "try_load"));
+    expect(wf.on.workflow_dispatch).toMatchObject({
+      inputs: { try_load: { type: "boolean", default: false } },
+    });
+    expect([0, 1, 2, 5].map((i) => load.steps[i])).toEqual(
+      [0, 1, 2, 4].map((i) => setup.steps[i]),
+    );
+  });
+
+  it("gives the password to the one step that starts the jobs, and keeps its log out of the summary", () => {
+    expect(load.steps[3]).toMatchObject({
+      env: { CHAT_URL: "https://foreman.didi.build/api/app/session" },
+      run: "set -euo pipefail\n.github/scripts/windmill-load.sh\n",
+    });
+    expect(JSON.stringify(load.steps[4])).not.toContain("secrets.");
+  });
+});
+
+describe("server-memory.sh (integration: bash, jq, a fake kubectl)", () => {
+  const root = mkdtempSync(join(tmpdir(), "server-memory-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const container = (name: string, memory: string, cpu: string, extra = {}) => ({
+    name,
+    resources: { requests: { memory, cpu } },
+    ...extra,
+  });
+  const files = {
+    nodes: { items: [{ metadata: { name: "secret-node-1" } }] },
+    node: { status: { allocatable: { memory: "2621440Ki", cpu: "1900m" } } },
+    pods: {
+      items: [
+        {
+          metadata: { namespace: "kube-system" },
+          spec: { containers: [container("cilium-agent", "300Mi", "0.3")] },
+        },
+        {
+          metadata: { namespace: "foreman-windmill" },
+          spec: {
+            initContainers: [
+              container("postgres", "128Mi", "50m", { restartPolicy: "Always" }),
+              container("once", "999Mi", "1"),
+            ],
+            containers: [container("server", "128Mi", "50m")],
+          },
+        },
+      ],
+    },
+    summary: {
+      node: { memory: { workingSetBytes: 2 ** 30 }, cpu: { usageNanoCores: 2e8 } },
+      pods: [
+        {
+          podRef: { namespace: "foreman-platform", name: "app-server-abc" },
+          containers: [{ name: "app-server", memory: { workingSetBytes: 83886080 } }],
+        },
+        {
+          podRef: { namespace: "kube-system" },
+          containers: [{ name: "cilium-agent", memory: { workingSetBytes: 1 } }],
+        },
+      ],
+    },
+  };
+  for (const [name, value] of Object.entries(files))
+    writeFileSync(join(root, name), JSON.stringify(value));
+  writeFileSync(
+    join(root, "kubectl"),
+    [
+      "#!/usr/bin/env bash",
+      `cd ${root}`,
+      'case "$*" in',
+      '  "get nodes "*) cat nodes ;;',
+      '  "get node "*) cat node ;;',
+      '  "get pods "*) cat pods ;;',
+      '  "get --raw /api/v1/nodes/secret-node-1/proxy/stats/summary") cat summary ;;',
+      "  *) exit 3 ;;",
+      "esac",
+    ].join("\n"),
+  );
+  chmodSync(join(root, "kubectl"), 0o755);
+
+  it("shows what is kept for whom and what each of our services uses, and never names the server", () => {
+    const { status, stdout, stderr } = spawnSync(
+      resolve(".github/scripts/server-memory.sh"),
+      [],
+      { encoding: "utf8", env: { PATH: `${root}:${process.env.PATH ?? ""}` } },
+    );
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(stdout).toContain("| for pods in all | 2560 | 1900 |");
+    expect(stdout).toContain("| kept for the system's own pods | 300 | 300 |");
+    expect(stdout).toContain("| kept for Foreman and Windmill | 256 | 100 |");
+    expect(stdout).toContain("| in use on the whole server now | 1024 | 200 |");
+    expect(stdout).toContain("| app-server | 80 |");
+    expect(stdout).not.toMatch(/secret-node|cilium/);
+  });
+});
+
 describe("windmill-check.sh (integration: bash, jq, a fake kubectl)", () => {
   const root = mkdtempSync(join(tmpdir(), "windmill-check-"));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -233,7 +334,7 @@ describe("windmill-check.sh (integration: bash, jq, a fake kubectl)", () => {
     const { status, stdout } = check(0, String(WINDMILL.workers), "7%");
     expect(stdout).not.toContain("FAILED");
     expect(stdout).toContain(
-      "| workers that answered in the last minute | 3 or more | 3 | ok |",
+      "| workers that answered in the last minute | 2 or more | 2 | ok |",
     );
     expect(stdout).toContain("| the disk in use | at most 80% | 7% | ok |");
     expect(status).toBe(0);
@@ -250,7 +351,7 @@ describe("windmill-check.sh (integration: bash, jq, a fake kubectl)", () => {
   });
 
   it.each([
-    ["a worker is missing", "2", "7%", "| 3 or more | 2 | **FAILED** |"],
+    ["a worker is missing", "1", "7%", "| 2 or more | 1 | **FAILED** |"],
     ["the database does not answer", "", "7%", "| no answer | **FAILED** |"],
     ["the disk is nearly full", "3", "81%", "| 81% | **FAILED** |"],
     ["the disk cannot be read", "3", "", "| no answer | **FAILED** |"],
@@ -537,4 +638,99 @@ describe("windmill-copy.sh (integration: bash, jq, curl, a fake Windmill Cloud a
     expect(changed.status).toBe(1);
     expect(changed.stderr).toContain("does not read back as it was written");
   });
+});
+
+describe("windmill-load.sh (integration: bash, jq, curl, a fake Windmill and app on localhost)", () => {
+  const root = mkdtempSync(join(tmpdir(), "windmill-load-"));
+  const jobs = 6;
+  let started = 0;
+  let asked = 0;
+  let slow = false;
+  let failing = false;
+  const script = (name: string, ...lines: string[]) => {
+    writeFileSync(join(root, name), ["#!/usr/bin/env bash", ...lines, ""].join("\n"));
+    chmodSync(join(root, name), 0o755);
+  };
+  // The port-forward only has to stay up; `sleep` is faked, so it cannot use it.
+  script(
+    "kubectl",
+    'if [ "$1" = port-forward ]; then exec tail -f /dev/null; fi',
+    `echo '{"items":[{"metadata":{"namespace":"foreman-platform"},"status":{"containerStatuses":[{"restartCount":2}]}}]}'`,
+  );
+  script("sleep", "exit 0");
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      const path = request.url ?? "";
+      const answer = (status: number, value = "") =>
+        response.writeHead(status).end(value);
+      if (path === "/chat")
+        return void setTimeout(() => answer(401), slow && started > 0 ? 450 : 0);
+      if (path === "/api/version" || path === "/api/auth/logout") return answer(200);
+      if (path === "/api/auth/login") return answer(200, "made-up-session");
+      if (path === "/api/w/foreman/jobs/run/preview")
+        return answer(201, `job-${++started}`);
+      if (path.startsWith("/api/w/foreman/jobs_u/get/job-")) {
+        // The first round finds two running, as Windmill's two workers do; then all have ended.
+        const first = ++asked <= jobs;
+        return answer(
+          200,
+          JSON.stringify(
+            first
+              ? { type: "QueuedJob", running: asked <= 2 }
+              : { type: "CompletedJob", success: !failing, mem_peak: 332800 },
+          ),
+        );
+      }
+      return answer(404);
+    });
+  });
+  beforeAll(() => new Promise<void>((done) => server.listen(18000, "127.0.0.1", done)));
+  afterAll(async () => {
+    await new Promise((done) => server.close(done));
+    rmSync(root, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    started = asked = 0;
+    slow = failing = false;
+  });
+  const load = () =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const child = spawn(resolve(".github/scripts/windmill-load.sh"), [], {
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          WINDMILL_ADMIN_PASSWORD: "made-up-password-0123456789",
+          WINDMILL_WORKSPACE: "foreman",
+          CHAT_URL: "http://127.0.0.1:18000/chat",
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+      child.on("close", (status) => done({ status, stdout, stderr }));
+    });
+
+  it("passes when the app answers as fast as before, and counts the jobs that ran at once", async () => {
+    const { status, stdout, stderr } = await load();
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(stdout).toContain("| requests | 40 | 20 |");
+    expect(stdout).toContain(
+      "6 of 6 made-up jobs succeeded, at most 2 at once, each with up to 325 MiB. New restarts: 0.",
+    );
+  });
+
+  it("fails when the app gets slower, or when a job fails", async () => {
+    slow = true;
+    const slower = await load();
+    expect(slower.status).toBe(1);
+    expect(slower.stderr).toContain("The chat got slower");
+    slow = false;
+    started = asked = 0;
+    failing = true;
+    const failed = await load();
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("Not every made-up job succeeded.");
+  }, 40_000);
 });

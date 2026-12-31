@@ -24,6 +24,9 @@ name: Windmill upkeep
 # copies the values the flows read from Windmill Cloud, so nobody copies keys by hand. Only a run
 # Didi started may do that. It goes away with Windmill Cloud.
 #
+# Started by hand with `try_load`, the job `load` runs instead (windmill-load.sh, D-675): it runs heavy
+# made-up jobs and times the app's service, which shares Windmill's server, before and meanwhile.
+#
 # When a run fails, GitHub emails whoever last changed the schedule.
 
 on:
@@ -39,6 +42,10 @@ on:
         description: "Copy the flows' values from Windmill Cloud, instead of the nightly upkeep"
         type: boolean
         default: false
+      try_load:
+        description: "Test that a busy Windmill does not slow the chat, instead of the nightly upkeep"
+        type: boolean
+        default: false
 
 concurrency:
   group: windmill-upkeep
@@ -52,7 +59,7 @@ env:
 jobs:
   upkeep:
     name: windmill-upkeep
-    if: github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud
+    if: github.ref == 'refs/heads/main' && !inputs.set_login && !inputs.copy_from_cloud && !inputs.try_load
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: platform
@@ -79,6 +86,10 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/windmill-check.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Show what the server has left
+        run: |
+          set -euo pipefail
+          .github/scripts/server-memory.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install age at a pinned version
         run: |
           set -euo pipefail
@@ -201,6 +212,50 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/windmill-copy.sh
+      - name: Remove the credential
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig"
+
+  load:
+    name: windmill-load
+    if: github.ref == 'refs/heads/main' && inputs.try_load && github.actor == 'DiademShoukralla'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: platform
+    permissions:
+      contents: read
+    env:
+      CREDENTIAL_SECONDS: "900"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Install kubectl and doctl at pinned versions
+        run: |
+          set -euo pipefail
+          .github/scripts/install-cluster-tools.sh
+      - name: Fetch a short-lived cluster credential
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/scripts/cluster-credential.sh
+      - name: Run heavy made-up jobs and time the app's service meanwhile
+        env:
+          WINDMILL_ADMIN_PASSWORD: ${{ secrets.WINDMILL_ADMIN_PASSWORD }}
+          WINDMILL_WORKSPACE: foreman
+          CHAT_URL: https://foreman.didi.build/api/app/session
+        run: |
+          set -euo pipefail
+          .github/scripts/windmill-load.sh
+      - name: Show what the server has left
+        if: always()
+        run: |
+          set -euo pipefail
+          .github/scripts/server-memory.sh
       - name: Remove the credential
         if: always()
         run: |

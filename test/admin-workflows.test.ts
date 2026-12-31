@@ -1657,6 +1657,7 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
       "run",
       "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
       "run",
+      "run",
     ]);
     expect(isMigrationsWait(deploy.steps[1] as Step)).toBe(true);
     expect(deploy.steps[0]?.with).toEqual({
@@ -1691,11 +1692,27 @@ describe("the Windmill deploy workflow (unit: D-371, O-123)", () => {
       WINDMILL_DEPLOY_TOKEN: "${{ secrets.WINDMILL_DEPLOY_TOKEN }}",
       WINDMILL_FORM_USERNAME: "${{ vars.WINDMILL_FORM_USERNAME }}",
     });
+    // Then the same upload to Foreman's own Windmill, with its own token and paused schedules, and
+    // a report of its own (D-674).
+    expect(deploy.steps[4]?.env).toEqual({
+      WINDMILL_DEPLOY_TOKEN: "${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}",
+      WINDMILL_FORM_USERNAME: "admin",
+      WINDMILL_HOST: "windmill.didi.build",
+      SCHEDULES: "off",
+    });
+    // Until Didi has made that token, the step says so and ends well.
+    const own = deploy.steps[4]?.run ?? "";
+    const guard = /if \[ -z "\$WINDMILL_DEPLOY_TOKEN" \]; then\n.*\n\s*exit 0\nfi\n/;
+    expect(own).toMatch(guard);
+    expect(own.replace(guard, "")).toBe(
+      deploy.steps[3]?.run?.replace("windmill-deploy.md", "windmill-own-deploy.md"),
+    );
     expect(raw.match(/\$\{\{[^}]*vars\.[^}]*\}\}/g)).toEqual([
       "${{ vars.WINDMILL_FORM_USERNAME }}",
     ]);
     expect(raw.match(/\$\{\{[^}]*secrets\.[^}]*\}\}/g)).toEqual([
       "${{ secrets.WINDMILL_DEPLOY_TOKEN }}",
+      "${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}",
     ]);
     for (const name of readdirSync(".github/workflows")) {
       if (join(".github/workflows", name) === WORKFLOWS.windmill) continue;
