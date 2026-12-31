@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { AGENTS_POOL } from "../src/adapters/agent-runtime/kubernetes/manifests.ts";
 import { APP_ROUTES } from "../src/app-server/handler.ts";
@@ -107,7 +108,7 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     );
   });
 
-  it("has a platform, an agents and a Windmill pool, one 2 vCPU / 4 GB node each", () => {
+  it("has a platform and a Windmill pool of one 2 vCPU / 4 GB node, and an agents pool of at most one", () => {
     expect(only(doCode, /variable\s+"node_size"/)).toMatch(
       /default\s*=\s*"s-2vcpu-4gb"/,
     );
@@ -129,7 +130,36 @@ describe("DigitalOcean cluster module (unit: ADR 0106 section 1, D-193, D-194)",
     expect(windmill).toMatch(/size\s*=\s*var\.node_size/);
     expect(stackCode).toMatch(/windmill_node_count\s*=\s*1\b/);
     expect(stackCode).toMatch(/platform_node_count\s*=\s*1\b/);
-    expect(stackCode).toMatch(/agents_node_count\s*=\s*1\b/);
+    expect(stackCode).toMatch(/agents_max_nodes\s*=\s*1\b/);
+  });
+
+  it("has an agents' server only while there is work, and keeps it past the next reconcile pass (D-673)", () => {
+    const agents = only(
+      doCode,
+      /resource\s+"digitalocean_kubernetes_node_pool"\s+"agents"/,
+    );
+    expect(agents).toMatch(/auto_scale\s*=\s*true/);
+    expect(agents).toMatch(/min_nodes\s*=\s*0\b/);
+    expect(agents).toMatch(/max_nodes\s*=\s*var\.agents_max_nodes/);
+    expect(agents).not.toMatch(/node_count/);
+    // The chat's server and Windmill's never scale.
+    expect(only(cluster, /node_pool/)).toMatch(/auto_scale\s*=\s*false/);
+
+    expect(only(cluster, /cluster_autoscaler_configuration/)).toMatch(
+      /scale_down_unneeded_time\s*=\s*var\.agents_idle_time/,
+    );
+    expect(only(cluster, /cluster_autoscaler_configuration/)).toMatch(
+      /scale_down_utilization_threshold\s*=\s*0\.5\b/,
+    );
+    const idle = only(doCode, /variable\s+"agents_idle_time"/);
+    const minutes = Number(/default\s*=\s*"(\d+)m"/.exec(idle)?.[1]);
+    const { flows } = parse(readFileSync("flows/windmill.yaml", "utf8")) as {
+      flows: { name: string; schedule?: { every_minutes: number } }[];
+    };
+    for (const name of ["reconcile", "weekly_model_test"]) {
+      const every = flows.find((f) => f.name === name)?.schedule?.every_minutes;
+      expect(minutes, name).toBeGreaterThan(every ?? Infinity);
+    }
   });
 
   it("labels and taints the agents pool exactly as the runtime adapter's pods expect", () => {

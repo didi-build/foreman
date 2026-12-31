@@ -49,7 +49,7 @@ export const APP_SERVERS: readonly AppServer[] = [
   {
     id: "agents",
     name: "Agents server",
-    detail: "Works only while a run is going, and is paid for all month.",
+    detail: "On only while there is agent work, and paid for only then.",
     ...SIZE,
     runs: [
       { name: "Agent runs", detail: "Developer, Quality, Designer and the others" },

@@ -37,8 +37,8 @@ describe("the servers in Insights", () => {
     expect(windmill?.runs.map(({ name }) => name)).toEqual([...names]);
   });
 
-  it("names one server for each node", () => {
-    const pools = [...stack.matchAll(/^ +(\w+)_node_count += (\d+)$/gm)];
+  it("names one server for each node, the agents' included, which is there only while there is work (D-673)", () => {
+    const pools = [...stack.matchAll(/^ +(\w+)_(?:node_count|max_nodes) += (\d+)$/gm)];
     expect(pools.map(([, pool, count]) => [pool, count])).toEqual(
       APP_SERVERS.map(({ id }) => [id, "1"]),
     );

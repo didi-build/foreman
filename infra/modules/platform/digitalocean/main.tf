@@ -25,6 +25,15 @@ resource "digitalocean_kubernetes_cluster" "this" {
   # life short. It is never an output: the admin kubeconfig is Didi's only (D-188).
   kubeconfig_expire_seconds = var.kubeconfig_expire_seconds
 
+  # How long the agents pool's server stays after its last run (D-673). The threshold is the
+  # autoscaler's own default, half of a server reserved, written out so that a missing value is
+  # never sent as 0, which would keep the server forever. A running pod keeps its server, since the
+  # pool has no other to move it to.
+  cluster_autoscaler_configuration {
+    scale_down_unneeded_time         = var.agents_idle_time
+    scale_down_utilization_threshold = 0.5
+  }
+
   maintenance_policy {
     day        = var.maintenance_day
     start_time = var.maintenance_start_time
@@ -55,12 +64,16 @@ resource "digitalocean_kubernetes_cluster" "this" {
 }
 
 # The agents pool: agent pods only. Tainted so nothing without the toleration schedules there.
+# It has a server only while there is work: DigitalOcean starts one when a pod waits for the pool and
+# removes it once it has been idle for `agents_idle_time` (D-673). No node_count: the count is
+# DigitalOcean's to change, and an apply must not undo it.
 resource "digitalocean_kubernetes_node_pool" "agents" {
   cluster_id = digitalocean_kubernetes_cluster.this.id
   name       = "agents"
   size       = var.node_size
-  node_count = var.agents_node_count
-  auto_scale = false
+  auto_scale = true
+  min_nodes  = 0
+  max_nodes  = var.agents_max_nodes
 
   labels = {
     "foreman/pool" = "agents"

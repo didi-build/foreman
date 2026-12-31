@@ -8,6 +8,7 @@
 - **Updated 2026-11-24** (ADR 0119 slice 5b, D-476, D-480, O-175): QA's browser pod, a pod of its own in QA's review run with no egress at all, reached only by the run's agent pod, holding no credential and only the site's zip (sections 2, 4 and 5). No run asks for it yet.
 - **Updated 2026-11-25** (ADR 0119 slice 5e, D-196, D-476 to D-479): QA's bot file declares the browser, so a QA review whose head has a checked site gets the browser pod, and QA's row reaches its tool port (section 3).
 - **Updated 2026-12-31** (D-672): nothing relies any more on an agents' server that is always there. What a finished pod leaves in its log is read within two hours, and the short Jobs' time limits cover a server's start.
+- **Amended by D-673** (2026-12-31): the agents pool has a server only while there is agent work, at most one, removed after 130 idle minutes.
 - **Date:** 2026-10-30
 - **Related:** O-03, [build plan M3.2](../build-plan.md#m32-dispatch-adapters-and-runs), `docs/architecture/technical-architecture.md` sections 2.8, 2.10, 4, 6 and 7, D-120, D-141, D-142, D-143, D-156, D-158, D-159, D-164, D-165, D-172, D-178, D-180, D-193, N-29, [ADR 0102](./0102-state-api-hosting-and-agent-auth.md), [ADR 0107](./0107-agent-dispatch-adapters.md), [ADR 0110](./0110-infrastructure-as-code.md), [ADR 0111](./0111-kubernetes-ready-conventions.md), [ADR 0112](./0112-qa-runtime-github-access-and-independence.md), [ADR 0113](./0113-github-evidence-ingestion.md), [M0.2 spike record](../spikes/m0.2-agent-dispatch.md)
 
