@@ -12,7 +12,8 @@
 # rbac:    `kubectl auth can-i` as the run watcher and as the runner, the runbook's list.
 # network: default deny holds: a probe pod with no allow policy, in the platform namespace and in
 #          each agent namespace, reaches neither cluster DNS, a public address on 443, nor the API
-#          server. It lands on its own pool.
+#          server. It lands on its own pool, or on the platform's while the agents pool has no node
+#          (D-677).
 # pools:   platform pods and Windmill's run on platform nodes, agent pods on agent
 #          nodes, and agent nodes carry the NoSchedule taint.
 # all:     the four, then windmill-check.sh: Foreman's own Windmill works (ADR 0136).
@@ -167,6 +168,17 @@ node_pool() {
   kubectl get node "$1" --output json | jq -r --arg k "$pool_key" '.metadata.labels[$k] // ""'
 }
 
+# The pool to probe an agent namespace on. The agents pool has a node only while there is agent work
+# (D-673), and a probe that waits for it would start a paid server at every deploy. The policy holds
+# for the namespace on every node, so the platform's node answers for it meanwhile (D-677).
+agent_probe_pool() {
+  kubectl get nodes --output json | jq -r --arg k "$pool_key" 'if any(.items[];
+      .metadata.labels[$k] == "agents"
+      and .spec.unschedulable != true
+      and all(.spec.taints[]?; .key != "ToBeDeletedByClusterAutoscaler"))
+    then "agents" else "platform" end'
+}
+
 probe() {
   local ns="$1" pool="$2" image="$3" targets="$4" phase="" waited=0 node
   probed_namespaces+=("$ns")
@@ -245,8 +257,10 @@ network() {
   fi
   targets="$(jq -c '[{ host: "1.1.1.1", port: 443 }] + .' <<<"$api")"
   probe "$platform_ns" platform "$image" "$targets"
+  local agents_on
+  agents_on="$(agent_probe_pool)"
   for ns in "${agent_namespaces[@]+"${agent_namespaces[@]}"}"; do
-    probe "$ns" agents "$image" "$targets"
+    probe "$ns" "$agents_on" "$image" "$targets"
   done
 }
 

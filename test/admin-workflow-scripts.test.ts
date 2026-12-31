@@ -3188,6 +3188,58 @@ describe.skipIf(process.platform === "win32")(
         expect(created[1]?.spec.tolerations).toHaveLength(1);
       });
 
+      it.each([
+        ["has no node", [nodes[0]]],
+        [
+          "has only a node that is going away",
+          [
+            nodes[0],
+            {
+              ...nodes[1],
+              spec: {
+                taints: [
+                  { key: "foreman/pool", value: "agents", effect: "NoSchedule" },
+                  { key: "ToBeDeletedByClusterAutoscaler", effect: "NoSchedule" },
+                ],
+              },
+            },
+          ],
+        ],
+      ])(
+        "probes an agent namespace on the platform's node while the agents pool %s, so that a deploy starts no server (D-677)",
+        (_, present) => {
+          const box = sandbox({
+            nodes: present,
+            pods: {
+              "foreman-platform/default-deny-probe": {
+                phase: "Succeeded",
+                nodeName: "node-platform",
+              },
+              "agents-rehearsal/default-deny-probe": {
+                phase: "Succeeded",
+                nodeName: "node-platform",
+              },
+            },
+          });
+          const result = run(box, "platform-checks.sh", [
+            manifestsFile(box),
+            "network",
+          ]);
+          expect(result.stdout).not.toContain("FAILED");
+          expect(result.status).toBe(0);
+          const created = box.readState().created as {
+            metadata: { namespace: string };
+            spec: { nodeSelector: Record<string, string> };
+          }[];
+          expect(
+            created.map((p) => [p.metadata.namespace, p.spec.nodeSelector]),
+          ).toEqual([
+            ["foreman-platform", { "foreman/pool": "platform" }],
+            ["agents-rehearsal", { "foreman/pool": "platform" }],
+          ]);
+        },
+      );
+
       it("fails when a probe reaches something, or lands on the wrong pool", () => {
         const box = sandbox({
           nodes,
