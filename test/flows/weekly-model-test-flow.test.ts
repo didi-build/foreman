@@ -86,6 +86,7 @@ describe("the weekly model test flow (flow: fake Job port, D-432, D-433, O-156)"
       started: null,
       notStarted: IMAGE_NOT_PINNED,
       leftOut: [],
+      resting: [],
     });
     expect(f.modelEval.started).toEqual([]);
     expect(f.modelEval.keyReads).toEqual([]);

@@ -1,6 +1,6 @@
 # 0141. The weekly model test covers every persona
 
-- **Status:** the scope and the question it answers are Didi's, 2026-12-31 (D-668). How it is built (D-669, D-670) is the implementing agent's; merging its pull request accepts it. What it may cost each week waits for Didi: until then the setting `model_eval` names only the first three jobs.
+- **Status:** the scope and the question it answers are Didi's, 2026-12-31 (D-668). How it is built (D-669, D-670) is the implementing agent's; merging its pull request accepts it. Didi decided the same day which models run when (D-671), which costs less than the test before it.
 - **Date:** 2026-12-31
 - **Related:** D-158, D-204, D-222, D-427, D-428, D-554, D-555, D-667, [ADR 0106](./0106-agent-execution-environment.md), [ADR 0114](./0114-model-evaluation-routing-and-tiers.md), [ADR 0117](./0117-weekly-model-test-set.md), [ADR 0128](./0128-live-planning.md), [ADR 0132](./0132-insights-graphs.md), [ADR 0138](./0138-platform-persona.md)
 
@@ -10,6 +10,8 @@
 - A chat test is one message in a made-up conversation. A building test is a small made-up project with one task, and the tests we wrote decide whether the work is right.
 - No model judges another one.
 - It answers your question with one number: what one job done right costs, with the failed tries paid for.
+- Every week it tests the model in use and the cheaper ones, once a month the dearer ones, and it stops testing a model that keeps losing to a cheaper one.
+- It costs about 8 USD a month instead of about 15, before Claude's monthly comparison.
 
 ## Context
 
@@ -33,6 +35,16 @@ ADR 0117 tests QA's review, Triage and the Council. It left the Developer for la
 6. **Didi can change these jobs' models in the app once they are tested (D-667, migration 0070).** The builders never get a model of the family that reviews their work, and the reviewer never one of theirs (D-158).
 7. **The new jobs start with open cases only.** D-554 has the holdout written in a pull request of its own, by a run that changes nothing the set reads. Until then a change of model for these jobs rests on the open cases, and says so.
 8. **A report right after a reasoning mark counts (D-670).** The trial below showed MiniMax M3 writing `</mm:think>` in front of its report, which made good work count as failed, in real runs too.
+
+9. **The test picks its models for each job (D-671).** Didi, 2026-12-31: the week compares "the current model and cheaper models", a monthly test "compares more expensive models", and "if consistently a cheaper one is better than a more expensive one, we don't need to retest the more expensive one each time". So for each job (`src/core/model-eval-pick.ts`):
+   - the model in use, and each model whose runs cost no more than its runs, are tested every week;
+   - a model whose runs cost more is tested in the first week that starts in a month;
+   - a model with no full test yet is tested in the next week, to see where it belongs;
+   - a model rests when one and the same cheaper model got at least as many right in each of its last three tests. The model in use never rests.
+   - A test counts only when it holds today's cases at today's prices. So a new case, an edited one or a new price tests a resting model again, and a new version of a model starts fresh. The runner reads half a year of results, so a model that rests longer is tested once more then.
+   - Costs are the measured ones. Rejected: the catalog's price per token, which misses how much a model reads and writes to do the job.
+   - "Three tests" and "half a year" are the implementing agent's choice.
+10. **Which models it picks from (migration 0071).** For every job Kimi K2.6, MiMo V2.6 Pro and GLM 5.3 Flash; DeepSeek V4.1 Flash for the reviews, the plans, the Council and the chat, not the builders, whose work it reviews; Qwen3 Coder and MiniMax M3 for the builders. DeepSeek V4 Pro stays only for the chat, which runs on it: the weeks before D-666 answered the question for the other three jobs. GLM 5.4 is left out after the trial below.
 
 ## The trial
 
@@ -60,7 +72,7 @@ On 2026-12-31 each job ran on up to six models at DeepInfra's Standard price, th
 
 ## Constraints
 
-- Nothing new runs on a schedule, and nothing new is spent, before Didi approves the weekly cost. The cap of 10 USD a week stays.
+- The new plan may not cost more than the one before it. The cap of 10 USD a week stays.
 - Results hold fixed codes, counts and answers, never a word a model wrote.
 - The code a model wrote runs in the Job's own container, which holds no credential and reaches only the test's proxy. The checks get no address and a minute each.
 

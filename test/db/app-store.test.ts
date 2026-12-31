@@ -35,6 +35,7 @@ import {
   ROUTING_SETTINGS,
   type RoutingPolicy,
 } from "../../src/core/routing.ts";
+import { MIGRATED_MODEL_EVAL } from "../../src/core/routing-testing.ts";
 import type { Json } from "../../src/core/store.ts";
 import { adminUrl, createTestDatabase, dropTestDatabase } from "./database.ts";
 
@@ -937,6 +938,7 @@ describe.skipIf(!adminUrl)(
       const PRO = "deepseek-ai/DeepSeek-V4-Pro-0813";
       const FLASH = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
       const KIMI = "moonshotai/Kimi-K2.6";
+      let original: Record<string, Json>;
       let settings: Record<string, Json>;
 
       const readSettings = async (): Promise<Record<string, Json>> =>
@@ -968,11 +970,14 @@ describe.skipIf(!adminUrl)(
       };
 
       beforeEach(async () => {
+        original = await readSettings();
+        // The three jobs that 0069 was written for; the others have tests of their own below.
+        await setSetting("model_eval", MIGRATED_MODEL_EVAL);
         settings = await readSettings();
       });
       afterEach(async () => {
         for (const key of ["model_routing_policy", "model_catalog", "model_eval"])
-          await setSetting(key, settings[key]!);
+          await setSetting(key, original[key]!);
       });
 
       it("may be any model that the weekly test tests for that job", async () => {

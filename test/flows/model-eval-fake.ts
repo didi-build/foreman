@@ -12,18 +12,18 @@ import type {
 
 /** The test set's cases as the bundle holds them today (eval/cases/). */
 export const FAKE_EVAL_CASES: EvalCaseRef[] = [
-  { id: "council-answer-in-plan", role: "council" },
-  { id: "council-product-decision", role: "council" },
-  { id: "qa-format-duration-fake-key", role: "qa" },
-  { id: "qa-format-duration-pass", role: "qa" },
-  { id: "qa-slugify-pass", role: "qa" },
-  { id: "qa-slugify-skipped-test", role: "qa" },
-  { id: "qa-truncate-off-by-one", role: "qa" },
-  { id: "qa-truncate-pass", role: "qa" },
-  { id: "qa-truncate-readme-change", role: "qa" },
-  { id: "triage-helper-then-page", role: "triage" },
-  { id: "triage-slugify-plan", role: "triage" },
-  { id: "triage-truncate-plan", role: "triage" },
+  { id: "council-answer-in-plan", role: "council", version: 1 },
+  { id: "council-product-decision", role: "council", version: 1 },
+  { id: "qa-format-duration-fake-key", role: "qa", version: 1 },
+  { id: "qa-format-duration-pass", role: "qa", version: 1 },
+  { id: "qa-slugify-pass", role: "qa", version: 1 },
+  { id: "qa-slugify-skipped-test", role: "qa", version: 1 },
+  { id: "qa-truncate-off-by-one", role: "qa", version: 1 },
+  { id: "qa-truncate-pass", role: "qa", version: 1 },
+  { id: "qa-truncate-readme-change", role: "qa", version: 1 },
+  { id: "triage-helper-then-page", role: "triage", version: 1 },
+  { id: "triage-slugify-plan", role: "triage", version: 1 },
+  { id: "triage-truncate-plan", role: "triage", version: 1 },
 ];
 
 export interface FakeModelEval extends ModelEvalPorts {

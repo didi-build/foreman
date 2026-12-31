@@ -435,14 +435,43 @@ export const MINIMAX_ENTRY = {
   priceReadOn: "2026-12-06",
 };
 
+/** The model catalog as migration 0039 leaves it (D-527): MiniMax M3 added, a new version. */
+export const MINIMAX_MODEL_CATALOG = {
+  version: "2026-12-06.1",
+  models: { ...NEMOTRON_MODEL_CATALOG.models, [MINIMAX]: MINIMAX_ENTRY },
+} satisfies Json;
+
+export const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
+export const GLM_FLASH = "zai-org/GLM-5.3-Flash";
+
+/** What migration 0071 adds for the weekly test (D-671): DeepInfra lists no Flex rate for either. */
+const standardOnly = (
+  family: string,
+  standard: { input: number; cachedInput: number; output: number },
+) => ({
+  provider: "deepinfra",
+  family,
+  tiers: ["standard"],
+  pricePerMTok: { standard },
+  maxOutputTokens: 16384,
+  resold: false,
+  priceSource:
+    "DeepInfra public model list (api.deepinfra.com/models/list): input and output prices and the cached input rate",
+  priceReadOn: "2026-12-31",
+});
+
 /**
- * The model catalog as migration 0039 leaves it (D-527): MiniMax M3 added, a new version. This is
- * what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
+ * The model catalog as migration 0071 leaves it (D-671): MiMo V2.6 Pro and GLM 5.3 Flash added, a
+ * new version. This is what a migrated store holds, so the tests seed it; test/db/runs.test.ts and
  * test/db/schema.test.ts check it is equal.
  */
 export const SEEDED_MODEL_CATALOG = {
-  version: "2026-12-06.1",
-  models: { ...NEMOTRON_MODEL_CATALOG.models, [MINIMAX]: MINIMAX_ENTRY },
+  version: "2026-12-31.1",
+  models: {
+    ...MINIMAX_MODEL_CATALOG.models,
+    [MIMO]: standardOnly("mimo", { input: 0.387, cachedInput: 0.00324, output: 0.783 }),
+    [GLM_FLASH]: standardOnly("glm", { input: 0.15, cachedInput: 0.03, output: 0.5 }),
+  },
 } satisfies Json;
 
 /** The `model_eval` setting migration 0027 seeds (D-204, D-429, D-433). */
@@ -471,6 +500,37 @@ export const SEEDED_MODEL_EVAL = {
 export const MIGRATED_MODEL_EVAL = {
   ...SEEDED_MODEL_EVAL,
   passesPerWeek: 3,
+} satisfies Json;
+
+const EVERY_JOB = [
+  "qa",
+  "triage",
+  "council",
+  "chat",
+  "developer",
+  "platform",
+  "designer",
+];
+
+/** The `model_eval` setting after migration 0071: every job's models (D-671). */
+export const EVERY_JOB_MODEL_EVAL = {
+  ...MIGRATED_MODEL_EVAL,
+  weekly: (
+    [
+      [DEEPSEEK_PRO, "flex", ["chat"]],
+      [DEEPSEEK_FLASH, "flex", ["qa", "triage", "council", "chat"]],
+      [KIMI, "flex", EVERY_JOB],
+      [MIMO, "standard", EVERY_JOB],
+      [GLM_FLASH, "standard", EVERY_JOB],
+      [QWEN_CODER, "flex", ["developer", "platform"]],
+      [MINIMAX, "flex", ["developer", "platform", "designer"]],
+    ] as const
+  ).map(([model, tier, roles]) => ({
+    model,
+    provider: "deepinfra",
+    tier,
+    roles: [...roles],
+  })),
 } satisfies Json;
 
 /**

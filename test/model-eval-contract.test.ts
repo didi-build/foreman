@@ -545,7 +545,9 @@ describe("the runner's plan, sizes and cases against the image's (unit: O-155, O
   it("counts the runs the job makes, over the set's real cases", () => {
     const cases = loadCases();
     const refs = readEvalCaseList();
-    expect(refs).toEqual(cases.map((c) => ({ id: c.id, role: c.role })));
+    expect(refs).toEqual(
+      cases.map((c) => ({ id: c.id, role: c.role, version: c.version })),
+    );
     for (const baseline of [false, true]) {
       const { entries } = weekPlan(settings, catalog, baseline);
       const plan = parsePlan(JSON.stringify(jobPlan(entries)));

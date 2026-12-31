@@ -25,6 +25,7 @@ import {
   JOB_FAILURE_TEXT,
   LEFT_OUT_TEXT,
   MODEL_EVAL_SETTING,
+  modelsInUse,
   NOT_STARTED_TEXT,
   parseModelEvalSettings,
   planWeekStart,
@@ -34,6 +35,7 @@ import {
   type EvalCaseRef,
   type EvalJobCollect,
   type EvalJobs,
+  type EvalRole,
   type JobFailure,
 } from "../../src/core/model-eval.ts";
 import {
@@ -41,7 +43,11 @@ import {
   checkResultOfJob,
   resultRows,
 } from "../../src/core/model-eval-result.ts";
-import { parseModelCatalog, ROUTING_SETTINGS } from "../../src/core/routing.ts";
+import {
+  parseModelCatalog,
+  parseRoutingPolicy,
+  ROUTING_SETTINGS,
+} from "../../src/core/routing.ts";
 import { runCapacityLimits } from "../../src/core/runs.ts";
 import type { ModelEvalJob } from "../../src/core/store.ts";
 import type { FlowDeps } from "./compose.ts";
@@ -53,8 +59,11 @@ export const WEEKLY_MODEL_TEST_FLOW_PATH = "f/foreman/weekly_model_test";
 export const MODEL_EVAL_RECORDED_BY = "runner:weekly-model-test";
 /** How long past its deadline the pass still waits for a Job to end before it stops it. */
 export const EVAL_COLLECT_MARGIN_MINUTES = 30;
-/** How many weeks back the pass reads: the summary's 8 weeks, and every day of this month. */
-export const EVAL_HISTORY_WEEKS = 9;
+/**
+ * How many weeks back the pass reads: half a year, so a model tested once a month has the results
+ * that let it rest (D-671). One that rests longer has none left, and is tested once more.
+ */
+export const EVAL_HISTORY_WEEKS = 26;
 
 export const IMAGE_NOT_PINNED =
   "the weekly test job's image is not pinned yet (runSettings.evalImage is empty), so no Job starts";
@@ -96,6 +105,8 @@ export interface WeeklyModelTestResult {
   notStarted: string | null;
   /** Models left out of the plan, each with why. */
   leftOut: { model: string; provider: string; reason: string }[];
+  /** The jobs each model rests from, since a cheaper one keeps doing as well (D-671). */
+  resting: { model: string; role: EvalRole }[];
 }
 
 const ended = (
@@ -186,6 +197,7 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
     started: null,
     notStarted: null,
     leftOut: [],
+    resting: [],
   };
   const open = (await store.listModelEvalJobs({ sinceWeek: since, open: true })).filter(
     (j) => j.end === null,
@@ -209,7 +221,11 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
     (await store.getSetting(ROUTING_SETTINGS.catalog))?.value,
     problems,
   );
-  if (!settings || !catalog) {
+  const policy = parseRoutingPolicy(
+    (await store.getSetting(ROUTING_SETTINGS.policy))?.value,
+    problems,
+  );
+  if (!settings || !catalog || !policy) {
     return notStarted(`the settings cannot be used: ${problems.join("; ")}`);
   }
   let cases: EvalCaseRef[];
@@ -231,6 +247,7 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
     cases,
     limits: (role) => evalLimits(role, deps.limits, deps.taskLimits),
     capacity,
+    inUse: modelsInUse(policy),
     jobs,
     results: await store.listModelEvalResults(jobs.map((j) => j.id)),
   });
@@ -240,6 +257,7 @@ export async function weeklyModelTest(deps: FlowDeps): Promise<WeeklyModelTestRe
     reason: LEFT_OUT_TEXT[l.reason],
   }));
   if (!decision.start) return notStarted(NOT_STARTED_TEXT[decision.reason]);
+  result.resting = decision.resting;
   if (!(await modelEval.jobs.imagePinned())) return notStarted(IMAGE_NOT_PINNED);
 
   // Only the keys this week's plan needs, each from its own path (D-433).
