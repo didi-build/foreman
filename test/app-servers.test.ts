@@ -13,28 +13,17 @@ const read = (path: string): string => readFileSync(path, "utf8");
 const stack = read("infra/stacks/factory/main.tf");
 
 describe("the servers in Insights", () => {
-  it("lists every service on the platform server", () => {
-    const services = platformObjects(filledSettings().platform, [])
+  it("lists every service on the platform server, Foreman's own Windmill too (D-675)", () => {
+    const { platform: settings } = filledSettings();
+    const { clusterDns } = settings;
+    const services = [
+      ...platformObjects(settings, []),
+      ...windmillObjects({ databasePort: 5432, clusterDns, connector: clusterDns }),
+    ]
       .filter(({ kind }) => kind === "Deployment")
       .map(({ metadata }) => metadata.name);
     const platform = APP_SERVERS.find(({ id }) => id === "platform");
     expect(platform?.runs.map(({ name }) => name).sort()).toEqual(services.sort());
-  });
-
-  it("lists every part of Windmill on its server (D-640)", () => {
-    const { clusterDns } = filledSettings().platform;
-    const parts = windmillObjects({
-      databasePort: 5432,
-      clusterDns,
-      connector: clusterDns,
-    }).flatMap((o) =>
-      o.kind === "Deployment"
-        ? [...o.spec.template.spec.initContainers, ...o.spec.template.spec.containers]
-        : [],
-    );
-    const names = new Set(parts.map(({ name }) => name.replace(/-\d+$/, "")));
-    const windmill = APP_SERVERS.find(({ id }) => id === "windmill");
-    expect(windmill?.runs.map(({ name }) => name)).toEqual([...names]);
   });
 
   it("names one server for each node, the agents' included, which is there only while there is work (D-673)", () => {

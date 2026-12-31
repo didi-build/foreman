@@ -38,12 +38,6 @@ variable "agents_idle_time" {
   default     = "130m"
 }
 
-variable "windmill_node_count" {
-  description = "Nodes in the Windmill pool (D-640: one)."
-  type        = number
-  default     = 1
-}
-
 variable "auto_upgrade" {
   description = "Let DigitalOcean apply patch upgrades in the maintenance window."
   type        = bool

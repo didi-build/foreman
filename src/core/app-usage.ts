@@ -95,7 +95,7 @@ const FIXED_BILLS: readonly AppFixedBill[] = [
   {
     id: "digitalocean",
     name: "DigitalOcean",
-    detail: "three servers and a disk",
+    detail: "two servers and a disk",
     usdPerMonth: APP_SERVERS.reduce(
       (sum, { usdPerMonth }) => sum + usdPerMonth,
       WINDMILL_DISK_USD,
