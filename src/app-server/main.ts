@@ -86,6 +86,7 @@ const service = await startService({
     }),
     chat,
     readChat: (id) => chatStore.readChat(id),
+    readDrawingPage: (messageId) => chatStore.readDrawingPage(messageId),
     teamGuide: readTeamGuide(),
     ownerAccountId: config.ownerAccountId,
     origin: config.origin,

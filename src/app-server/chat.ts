@@ -25,6 +25,7 @@ import {
   type ChatFailure,
   type NextTurn,
 } from "../core/chat.ts";
+import type { DrawingPick } from "../core/drawings.ts";
 import { projectRecords } from "../core/project-records.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import type { AskModel } from "./chat-model.ts";
@@ -52,6 +53,8 @@ export interface Chat {
   resume(): Promise<void>;
   say(chatId: string, id: string, text: string): Promise<boolean>;
   tryAgain(chatId: string, id: string): Promise<boolean>;
+  /** Keeps Didi's pick on a drawing, which the thread then answers (ADR 0142). */
+  pick(chatId: string, id: string, pick: DrawingPick): Promise<BuildTap>;
   /** Keeps Didi's tap on "Build it", then tells the runner. */
   build(chatId: string, planVersion: number, hash: string): Promise<BuildTap>;
   /** Starts a kept build without what it waits for, then tells the runner. False for no such build. */
@@ -232,6 +235,12 @@ export function createChat(options: ChatOptions): Chat {
     },
     say: (chatId, id, text) => add(chatId, { kind: "didi", id, text }),
     tryAgain: (chatId, id) => add(chatId, { kind: "retry", id }),
+    async pick(chatId, id, pick) {
+      const kept = await store.addPick(chatId, id, pick, now());
+      if (kept === "added") announce();
+      if (kept === "added" || kept === "repeated") work(chatId);
+      return kept;
+    },
     async build(chatId, planVersion, hash) {
       const tap = await store.addBuild(chatId, { planVersion, hash }, now());
       if (tap === "added") announce();

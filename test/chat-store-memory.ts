@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import type { ChatCall, ChatStore } from "../src/adapters/store-postgres/chat-store.ts";
 import type { ChatRecord } from "../src/core/app-chats.ts";
+import { pickMessage } from "../src/core/drawings.ts";
 import { chatPlanHash, MAIN_CHAT, NO_PLAN, type ChatEntry } from "../src/core/chat.ts";
 import {
   firstThreadEntry,
@@ -18,6 +19,8 @@ export interface MemoryChatStore extends ChatStore {
   chats: Map<string, ChatRecord>;
   /** The same for every project. */
   records: ProjectRecords;
+  /** The drawings' pages, by message. */
+  pages: Map<string, string>;
   calls: (ChatCall & { chatId: string })[];
   /** A conversation as it was before the service started. */
   put(id: string, projectId: string | null, ...entries: ChatEntry[]): void;
@@ -30,6 +33,7 @@ export function createMemoryChatStore(
   const chats = new Map<string, ChatRecord>();
   const calls: MemoryChatStore["calls"] = [];
   const records: ProjectRecords = { summary: null, accepted: [], returned: [] };
+  const pages: MemoryChatStore["pages"] = new Map();
   let seq = 0;
 
   function add(chatId: string, id: string, entry: ChatEntry, at: Date): void {
@@ -55,6 +59,7 @@ export function createMemoryChatStore(
 
   return {
     chats,
+    pages,
     records,
     calls,
     put,
@@ -67,6 +72,17 @@ export function createMemoryChatStore(
       add(chatId, id, entry, at);
       return "added";
     },
+    async addPick(chatId, id, pick, at) {
+      const chat = chats.get(chatId);
+      if (chat === undefined) return "unknown";
+      if (chat.events.some((event) => event.id === id)) return "repeated";
+      const message = pickMessage(chat.events, pick);
+      if (typeof message === "string") return message;
+      if (chat.build !== null) return "stale";
+      add(chatId, id, { kind: "didi", ...message, pick }, at);
+      return "added";
+    },
+    readDrawingPage: async (messageId) => pages.get(messageId) ?? null,
     async addTurn(chatId, { entries, plan, thread, call }, at) {
       const chat = chats.get(chatId)!;
       for (const entry of entries) add(chatId, randomUUID(), entry, at);

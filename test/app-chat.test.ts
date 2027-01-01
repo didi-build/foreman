@@ -203,6 +203,7 @@ async function start(): Promise<void> {
       passkeys: {} as Passkeys,
       chat,
       readChat: (id) => store.readChat(id),
+      readDrawingPage: (messageId) => store.readDrawingPage(messageId),
       teamGuide: readTeamGuide(),
       ownerAccountId: "1",
       origin: ORIGIN,
@@ -429,6 +430,69 @@ describe("what a thread knows of its project", () => {
     await send(MAIN_CHAT, "Hello");
     await chat.settled();
     expect(conversationOf(requests[0]!)).not.toContain("project_records");
+  });
+});
+
+describe("a drawing (ADR 0142)", () => {
+  const DRAWN = {
+    ...said("designer", 1, "Shape it."),
+    card: {
+      kind: "drawing" as const,
+      drawing: {
+        title: "Health",
+        height: 260,
+        parts: [{ name: "Loudest", choices: ["Sentence", "Tile"], first: 0 }],
+      },
+    },
+  };
+  let messageId: string;
+  beforeEach(() => {
+    store.put("t1", "p1", didi("Health"), DRAWN);
+    messageId = store.chats.get("t1")!.events.at(-1)!.id;
+    store.pages.set(messageId, "<p>The picture</p>");
+  });
+  const pick = (choices: unknown, over: object = {}, init: RequestInit = {}) =>
+    post(
+      "/drawings/pick",
+      { chatId: "t1", id: randomUUID(), messageId, choices, ...over },
+      init,
+    );
+
+  it("sends its picture inside a JSON answer, framed", async () => {
+    const answered = await call(`/drawings?chatId=t1&messageId=${messageId}`);
+    expect(answered.headers.get("content-type")).toContain("application/json");
+    const { frame } = (await answered.json()) as { frame: string };
+    expect(frame).toContain("content-security-policy");
+    expect(frame).toContain("<p>The picture</p>");
+    for (const other of [`chatId=main&messageId=${messageId}`, "chatId=t1&messageId=x"])
+      expect((await call(`/drawings?${other}`)).status).toBe(404);
+  });
+
+  it("takes Didi's pick as a message, once, and the thread answers it", async () => {
+    const id = randomUUID();
+    expect((await pick([1], { id })).status).toBe(204);
+    expect((await pick([1], { id })).status).toBe(204);
+    await chat.settled();
+    expect(await shown("t1")).toMatchObject([
+      { text: "Health" },
+      { text: "Shape it.", card: { kind: "drawing", picked: [1], replaced: false } },
+      { kind: "didi", text: "My pick for “Health”:\nLoudest: Tile" },
+      { persona: "product", text: "Hello." },
+    ]);
+  });
+
+  it("answers for a pick that does not fit, and for an older drawing", async () => {
+    expect((await pick([2])).status).toBe(404);
+    expect((await pick("1")).status).toBe(400);
+    store.put("t1", "p1", didi("Health"), DRAWN, DRAWN);
+    messageId = store.chats.get("t1")!.events[1]!.id;
+    expect((await pick([1])).status).toBe(409);
+  });
+
+  it("needs a session", async () => {
+    const headers = { authorization: "Bearer bad", origin: ORIGIN };
+    expect((await call("/drawings", { headers })).status).toBe(401);
+    expect((await pick([1], {}, { headers })).status).toBe(401);
   });
 });
 

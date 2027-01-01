@@ -157,7 +157,7 @@ export const APP_SERVER = {
   podLabels: { app: "app-server" },
   /** The tunnel's path pattern for this Service: exactly its routes (src/app-server/handler.ts). */
   tunnelPath:
-    "^/api/app/(session|workspace|messages(/try-again)?|works/(build|start-anyway)|projects/create|team-guide|requests/answer|closures|settings|models|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
+    "^/api/app/(session|workspace|messages(/try-again)?|drawings(/pick)?|works/(build|start-anyway)|projects/create|team-guide|requests/answer|closures|settings|models|sign-out|passkeys(/(options|remove))?|sign-in/(google(/callback)?|android(/session)?|passkey(/options)?))$",
 } as const;
 
 /**

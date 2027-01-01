@@ -3,6 +3,7 @@
 // between tags that no text inside can close.
 import type { AppHealth, AppWork, AppWorkspace } from "./app-workspace.ts";
 import type { ChatEvent, ChatPlan, NextTurn } from "./chat.ts";
+import { drawingLine } from "./drawings.ts";
 import type { ProjectProposal } from "./project-proposals.ts";
 import { PERSONA_NAMES, type PersonaId } from "./personas.ts";
 
@@ -41,7 +42,9 @@ function lineOf(event: ChatEvent): string[] {
             ? ["[card of the costs]"]
             : event.card?.kind === "newProject"
               ? [proposalCard(event.card.proposal)]
-              : [];
+              : event.card?.kind === "drawing"
+                ? [drawingLine(event.card.drawing)]
+                : [];
       const text = [...(event.text === "" ? [] : [event.text]), ...card].join("\n");
       // Apart from the text, or a model starts to write its choices into its own text.
       return [

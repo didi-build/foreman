@@ -12,6 +12,7 @@ import { modelChange } from "../core/app-models.ts";
 import { settingChange } from "../core/app-settings.ts";
 import { appWorkspace } from "../core/app-workspace.ts";
 import { UUID } from "../core/plans.ts";
+import { drawingFrame, isDrawing } from "../core/drawings.ts";
 import type { TeamGuide } from "../core/team-guide.ts";
 import type { Logger } from "../service-kit/logger.ts";
 import {
@@ -59,6 +60,8 @@ export const APP_ROUTES = [
   "GET /api/app/messages",
   "POST /api/app/messages",
   "POST /api/app/messages/try-again",
+  "GET /api/app/drawings",
+  "POST /api/app/drawings/pick",
   "POST /api/app/works/build",
   "POST /api/app/works/start-anyway",
   "POST /api/app/projects/create",
@@ -123,6 +126,7 @@ export interface AppHandlerOptions {
     Chat,
     | "say"
     | "tryAgain"
+    | "pick"
     | "build"
     | "startAnyway"
     | "createProject"
@@ -131,6 +135,8 @@ export interface AppHandlerOptions {
   >;
   /** A whole conversation, for the messages before the newest ones. */
   readChat(id: string): Promise<ChatRecord | null>;
+  /** The page of the drawing in a message, as its model wrote it. */
+  readDrawingPage(messageId: string): Promise<string | null>;
   /** Who is on the team and how it works (ADR 0137). It only changes with a new image. */
   teamGuide: TeamGuide;
   /** The one Google account that may sign in. */
@@ -202,6 +208,7 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     passkeys,
     chat,
     readChat,
+    readDrawingPage,
     teamGuide,
     ownerAccountId,
     origin,
@@ -478,6 +485,44 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
   const tryAgain: Route = (request, response) =>
     addToChat(request, response, (chatId, id) => chat.tryAgain(chatId, id));
 
+  /**
+   * The picture of a drawing, for a closed frame (ADR 0142). It goes out as a field of a JSON answer
+   * and never as a page, so nothing in it can run on the app's own address.
+   */
+  const showDrawing: Route = async (request, response) => {
+    const query = queryOf(request.url);
+    const messageId = query.get("messageId") ?? "";
+    const record = UUID.test(messageId)
+      ? await readChat(query.get("chatId") ?? "")
+      : null;
+    const drawing = record?.events.filter(isDrawing).find(({ id }) => id === messageId);
+    const page = drawing === undefined ? null : await readDrawingPage(messageId);
+    if (drawing === undefined || page === null)
+      sendJson(response, 404, { error: "no such drawing" });
+    else sendJson(response, 200, { frame: drawingFrame(page, drawing.card.drawing) });
+  };
+
+  /** Didi's choices on a drawing. The thread gets them as a message of Didi's. */
+  const pickDrawing: Route = async (request, response) => {
+    const { chatId, id, messageId, choices } = await readFields(request);
+    if (
+      typeof chatId !== "string" ||
+      typeof id !== "string" ||
+      !UUID.test(id) ||
+      typeof messageId !== "string" ||
+      !Array.isArray(choices) ||
+      !choices.every((choice): choice is number => Number.isInteger(choice))
+    ) {
+      sendJson(response, 400, { error: "not a pick" });
+      return;
+    }
+    const kept = await chat.pick(chatId, id, { messageId, choices });
+    if (kept === "unknown") sendJson(response, 404, { error: "no such drawing" });
+    else if (kept === "stale")
+      sendJson(response, 409, { error: "the drawing changed" });
+    else sendNothing(response);
+  };
+
   /** "Build it": approves exactly the plan the app shows (ADR 0129). */
   const buildWork: Route = async (request, response) => {
     const { workId, version, hash } = await readFields(request);
@@ -632,6 +677,8 @@ export function createAppHandler(options: AppHandlerOptions): RequestHandler {
     "GET /api/app/messages": signedIn(olderMessages),
     "POST /api/app/messages": signedIn(sendMessage),
     "POST /api/app/messages/try-again": signedIn(tryAgain),
+    "GET /api/app/drawings": signedIn(showDrawing),
+    "POST /api/app/drawings/pick": signedIn(pickDrawing),
     "POST /api/app/works/build": signedIn(buildWork),
     "POST /api/app/works/start-anyway": signedIn(startAnyway),
     "POST /api/app/projects/create": signedIn(createProject),
