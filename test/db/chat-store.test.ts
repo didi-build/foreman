@@ -1,6 +1,8 @@
 // Seam: the app's chats against Postgres (ADR 0128, migration 0049), connected as the factory_app
 // role. Rows can be added and never changed. Made-up data only.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -15,7 +17,7 @@ import {
   applyMigrations,
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
-import type { Drawing } from "../../src/core/drawings.ts";
+import { isDrawing, pageProblem, type Drawing } from "../../src/core/drawings.ts";
 import { asked, said } from "../../src/core/chat-testing.ts";
 import { createProjectTaps } from "../../src/adapters/store-postgres/project-taps.ts";
 import { createProjectSummaries } from "../../src/adapters/store-postgres/project-summaries.ts";
@@ -152,6 +154,33 @@ describe.skipIf(!adminUrl)(
         { hash: chatPlanHash(plan) },
         { hash: chatPlanHash(next) },
       ]);
+    });
+
+    it("opens one thread with the first drawing, where there is a foreman-app (migration 0072)", async () => {
+      const migration = readFileSync("db/migrations/0072_first_drawing.sql", "utf8");
+      const threads = async () =>
+        (await store.listChatIds()).filter((id) => id !== MAIN_CHAT && id !== thread);
+      const before = await threads();
+      await owner.query(migration);
+      expect(await threads()).toEqual(before);
+      await owner.query(
+        `insert into factory.projects (id, slug, name, repo, created_at)
+         values ($1, 'foreman-app', 'Foreman App', 'example/foreman-app', $2)`,
+        [randomUUID(), AT],
+      );
+      await owner.query(migration);
+      await owner.query(migration);
+      const added = (await threads()).filter((id) => !before.includes(id));
+      expect(added).toHaveLength(1);
+      const events = (await store.readChat(added[0]!))?.events ?? [];
+      expect(events).toHaveLength(1);
+      expect(events.filter(isDrawing)[0]?.card.drawing.parts).toHaveLength(3);
+      const page = (await store.readDrawingPage(events[0]!.id)) ?? "";
+      expect(page).toContain("Form trial needs a fix.");
+      expect(pageProblem(page)).toBeNull();
+      const choices = [2, 1, 0];
+      const pick = { messageId: events[0]!.id, choices };
+      expect(await store.addPick(added[0]!, randomUUID(), pick, AT)).toBe("added");
     });
 
     it("keeps a drawing's page out of the conversation, and a pick beside its words", async () => {
