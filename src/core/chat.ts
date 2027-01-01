@@ -8,6 +8,7 @@
 // persona is writing comes after `seen`, so it is answered even though the reply lands behind it.
 import { createHash } from "node:crypto";
 
+import type { Drawing, DrawingPick } from "./drawings.ts";
 import type { PersonaId } from "./personas.ts";
 import type { ProjectProposal } from "./project-proposals.ts";
 import { canonicalJson } from "./routing.ts";
@@ -19,7 +20,9 @@ export type ChatCard =
   | { kind: "work"; workId: string }
   | { kind: "cost" }
   /** A project for Didi to create (ADR 0139). Only in the main chat. */
-  | { kind: "newProject"; proposal: ProjectProposal };
+  | { kind: "newProject"; proposal: ProjectProposal }
+  /** A live picture for Didi to shape (ADR 0142). Only in a thread. Its page is read apart. */
+  | { kind: "drawing"; drawing: Drawing };
 
 export interface ChatChoices {
   options: string[];
@@ -32,7 +35,8 @@ export type ChatFailure =
   "unreachable" | "refused" | "no_model" | "unusable" | "too_long";
 
 export type ChatEntry =
-  | { kind: "didi"; text: string }
+  /** `pick`: what Didi chose on a drawing. The text says the same. */
+  | { kind: "didi"; text: string; pick?: DrawingPick }
   /** Didi asked for an answer again after a failed one. */
   | { kind: "retry" }
   | {

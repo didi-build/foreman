@@ -12,6 +12,7 @@ import {
   type ChatFailure,
   type ChatPlan,
 } from "./chat.ts";
+import { appDrawingCard, isDrawing, type AppDrawingCard } from "./drawings.ts";
 import type { PersonaId } from "./personas.ts";
 import {
   appProjectCard,
@@ -45,7 +46,10 @@ export interface ChatRecord {
 }
 
 /** A card as the app gets it. */
-export type AppCard = Exclude<ChatCard, { kind: "newProject" }> | AppProjectCard;
+export type AppCard =
+  | Exclude<ChatCard, { kind: "newProject" | "drawing" }>
+  | AppProjectCard
+  | AppDrawingCard;
 
 /** The newest messages the app gets of each conversation. It asks for older ones when needed. */
 export const NEWEST_MESSAGES = 60;
@@ -90,9 +94,11 @@ export function appMessages(
         const { persona, text, choices, seq } = event;
         const card = isProposal(event)
           ? appProjectCard(event, events, projectTaps)
-          : event.card?.kind === "newProject"
-            ? undefined
-            : event.card;
+          : isDrawing(event)
+            ? appDrawingCard(event, events)
+            : event.card?.kind === "newProject" || event.card?.kind === "drawing"
+              ? undefined
+              : event.card;
         return [
           {
             kind: "persona",

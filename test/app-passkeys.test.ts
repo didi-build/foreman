@@ -92,6 +92,7 @@ beforeAll(async () => {
       chat: {
         say: noChat,
         tryAgain: noChat,
+        pick: noChat,
         build: noChat,
         startAnyway: noChat,
         createProject: noChat,
@@ -99,6 +100,7 @@ beforeAll(async () => {
         changed: noChat,
       },
       readChat: noChat,
+      readDrawingPage: noChat,
       teamGuide: readTeamGuide(),
       ownerAccountId: "1",
       origin: ORIGIN,

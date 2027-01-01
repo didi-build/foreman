@@ -389,14 +389,14 @@ The conversations of Foreman's app (ADR 0128, D-593). All five are append-only. 
 
 `chat_messages`: what happened in a conversation, in order.
 
-| Column  | Type          | Notes                                                                                                                                                                      |
-| ------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| id      | uuid pk       | For Didi's own, made by the app, so sending one twice stores it once                                                                                                       |
-| chat_id | text fk       | `chats`                                                                                                                                                                    |
-| seq     | bigint unique | The order. Each write takes the conversation's advisory lock first, so none appears behind one already read                                                                |
-| kind    | text          | `didi`, `persona`, `asked` (a persona was asked to speak), `failed` (a turn gave no answer), `retry` (Didi asked again)                                                    |
-| body    | jsonb         | The rest of the entry: the text, choices or card, the persona, the reason or the failure's fixed code, and `seen`, the last event the persona had read when it was written |
-| at      | timestamptz   |                                                                                                                                                                            |
+| Column  | Type          | Notes                                                                                                                                                                                                                                                            |
+| ------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id      | uuid pk       | For Didi's own, made by the app, so sending one twice stores it once                                                                                                                                                                                             |
+| chat_id | text fk       | `chats`                                                                                                                                                                                                                                                          |
+| seq     | bigint unique | The order. Each write takes the conversation's advisory lock first, so none appears behind one already read                                                                                                                                                      |
+| kind    | text          | `didi`, `persona`, `asked` (a persona was asked to speak), `failed` (a turn gave no answer), `retry` (Didi asked again)                                                                                                                                          |
+| body    | jsonb         | The rest of the entry: the text, choices or card, the persona, the reason or the failure's fixed code, and `seen`, the last event the persona had read when it was written. A drawing's card also holds its `page`, and Didi's pick on one its `pick` (ADR 0142) |
+| at      | timestamptz   |                                                                                                                                                                                                                                                                  |
 
 `chat_plans`: each version of a thread's plan card, whole. `chat_id` and `version` are its key, `content` holds what was settled, the draft and whether it is ready, and `hash` is the SHA-256 that "Build it" names.
 

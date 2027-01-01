@@ -13,6 +13,7 @@ import {
   type ChatEvent,
   type ChatPlan,
 } from "../../core/chat.ts";
+import { pickMessage, type DrawingPick } from "../../core/drawings.ts";
 import type { PersonaId } from "../../core/personas.ts";
 import {
   firstThreadEntry,
@@ -74,6 +75,13 @@ export interface ChatStore {
     entry: { kind: "didi"; id: string; text: string } | { kind: "retry"; id: string },
     at: Date,
   ): Promise<"added" | "repeated" | "unknown">;
+  /**
+   * Keeps Didi's pick on a drawing as a message of Didi's (ADR 0142). `stale`: a newer drawing took
+   * its place, or the plan is being built.
+   */
+  addPick(chatId: string, id: string, pick: DrawingPick, at: Date): Promise<BuildTap>;
+  /** The page of the drawing in a message, as its model wrote it. */
+  readDrawingPage(messageId: string): Promise<string | null>;
   /** Adds what a turn wrote. A plan written while Didi tapped "Build it" is left out. */
   addTurn(chatId: string, turn: ChatTurn, at: Date): Promise<void>;
   /** Keeps Didi's tap on "Build it", when it names the newest plan and that plan is ready. */
@@ -122,7 +130,9 @@ export async function readChats(
     kind: ChatEntry["kind"];
     body: Record<string, unknown>;
   }>(
-    `select chat_id as "chatId", id, seq::float8 as seq, at, kind, body
+    // A drawing's page is long, and only its frame needs it.
+    `select chat_id as "chatId", id, seq::float8 as seq, at, kind,
+            body #- '{card,page}' as body
      from factory.chat_messages where chat_id = any($1) order by seq`,
     [ids],
   );
@@ -245,6 +255,27 @@ export function createChatStore(pool: pg.Pool): ChatStore {
         if (known.rowCount === 0) return "unknown";
         return (await addEvent(client, chatId, id, entry, at)) ? "added" : "repeated";
       }),
+
+    addPick: (chatId, id, pick, at) =>
+      inTransaction(chatId, async (client) => {
+        const chat = (await readChats(client, chatId))[0];
+        if (chat === undefined) return "unknown";
+        if (chat.events.some((event) => event.id === id)) return "repeated";
+        const message = pickMessage(chat.events, pick);
+        if (typeof message === "string") return message;
+        if (chat.build !== null) return "stale";
+        await addEvent(client, chatId, id, { kind: "didi", ...message, pick }, at);
+        return "added";
+      }),
+
+    async readDrawingPage(messageId) {
+      const { rows } = await pool.query<{ page: string }>(
+        `select body->'card'->>'page' as page from factory.chat_messages
+         where id = $1 and kind = 'persona' and body->'card'->>'kind' = 'drawing'`,
+        [messageId],
+      );
+      return rows[0]?.page ?? null;
+    },
 
     addTurn: (chatId, { entries, plan, thread, call }, at) =>
       inTransaction(chatId, async (client) => {

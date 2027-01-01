@@ -15,6 +15,7 @@ import {
   applyMigrations,
   readMigrations,
 } from "../../src/adapters/store-postgres/migrate.ts";
+import type { Drawing } from "../../src/core/drawings.ts";
 import { asked, said } from "../../src/core/chat-testing.ts";
 import { createProjectTaps } from "../../src/adapters/store-postgres/project-taps.ts";
 import { createProjectSummaries } from "../../src/adapters/store-postgres/project-summaries.ts";
@@ -151,6 +152,45 @@ describe.skipIf(!adminUrl)(
         { hash: chatPlanHash(plan) },
         { hash: chatPlanHash(next) },
       ]);
+    });
+
+    it("keeps a drawing's page out of the conversation, and a pick beside its words", async () => {
+      const drawing: Drawing = {
+        title: "Health",
+        height: 260,
+        parts: [{ name: "Loudest", choices: ["Sentence", "Tile"], first: 0 }],
+      };
+      const messageId = randomUUID();
+      const body = {
+        persona: "designer",
+        text: "Shape it.",
+        seen: 1,
+        card: { kind: "drawing", drawing, page: "<p>The picture</p>" },
+      };
+      await owner.query(
+        `insert into factory.chat_messages (id, chat_id, kind, body, at)
+         values ($1, $2, 'persona', $3, $4)`,
+        [messageId, thread, JSON.stringify(body), AT],
+      );
+      expect((await store.readChat(thread))?.events.at(-1)).toMatchObject({
+        card: { kind: "drawing", drawing },
+      });
+      expect(JSON.stringify(await store.readChat(thread))).not.toContain("picture");
+      expect(await store.readDrawingPage(messageId)).toBe("<p>The picture</p>");
+      expect(await store.readDrawingPage(randomUUID())).toBeNull();
+
+      const pick = { messageId, choices: [1] };
+      const id = randomUUID();
+      expect(await store.addPick(thread, id, pick, AT)).toBe("added");
+      expect(await store.addPick(thread, id, pick, AT)).toBe("repeated");
+      expect((await store.readChat(thread))?.events.at(-1)).toMatchObject({
+        kind: "didi",
+        text: "My pick for “Health”:\nLoudest: Tile",
+        pick,
+      });
+      expect(
+        await store.addPick(thread, randomUUID(), { ...pick, choices: [5] }, AT),
+      ).toBe("unknown");
     });
 
     it("stores nothing of a turn when one part of it cannot be stored", async () => {
