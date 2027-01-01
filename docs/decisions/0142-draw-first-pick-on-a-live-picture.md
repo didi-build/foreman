@@ -40,27 +40,30 @@ What the trial taught:
 
 ## Decision
 
-1. **A design item starts with Draw (D-678).** The track becomes Ready for design exploration, Drawing, Waiting for Didi's pick, Building the pick, Waiting for Didi's look, then Finishing design and the rest of ADR 0120 as it is.
-   - Draw makes one working page for one screen: the large picture, and 2 to 4 parts with 2 or 3 choices each. The choices differ in structure, such as what comes first, and not only in colour.
-   - Didi picks a combination, adds words if needed, or asks for another round. Each new round waits for Didi's tap.
+1. **The drawing comes while the plan is talked through, before "Build it" (D-678).** When an idea changes a screen, the Designer puts a drawing in its thread. The picks are part of the plan that Didi then approves. So the tap on the plan covers the design too, and no new state waits for Didi.
+   - A drawing is one large picture of one screen, and 1 to 4 parts with 2 or 3 choices each. The choices differ in structure, such as what comes first, and not only in colour.
+   - Didi picks a combination, writes what else should be different, or asks for another round. Each new round waits for Didi.
    - The Designer then builds that combination once, as real components and screens. Capture takes exactly one option instead of two (amends D-543).
    - Didi sees the built screen beside the drawing. "Looks right" is the visual approval of ADR 0120, and only the built screen is locked, pixel for pixel. A drawing is never a baseline and nothing is compared with it by machine.
    - A fix inside an existing screen, with existing parts, skips Draw. Product suggests the size on the plan, and Didi can change it before "Build it".
    - Rejected: three separate drawings. Didi asked to put the design together, not to choose between finished ones.
+   - Rejected: a drawing step after "Build it", with states of its own. Didi would approve a plan without having seen the screen, and then wait and tap again.
    - Rejected: building every combination as real components. That is the cost this ADR removes.
-2. **Drawing is a job of its own, and it cannot touch code (D-679).** Plain code gives the model the item, the project's design brief, its tokens and basic parts as CSS, and pictures of the screens around it. The model answers with one HTML page. Plain code opens the page in a browser, taps every combination, and sends the faults and the pictures back to the model once.
+2. **Drawing is a job of its own, and it cannot touch code (D-679).** Plain code gives the model the item, the project's design brief, its tokens and basic parts as CSS, and pictures of the screens around it. The model answers with one page of HTML and CSS that holds every choice, and no script. Plain code opens the page in a browser, taps every combination, and sends the faults and the pictures back to the model once.
    - The job has no shell, no checkout and no GitHub token. It needs the model's endpoint and a browser.
-   - It checks that every choice changes the picture, that nothing is cut off in any combination, that the picture stays in sight while picking, that no colour or font is the page's own, that controls are at least 44 pixels high, and that it works in light and dark.
-   - A page that still fails after its second version goes to the Council as any failed run does. Didi never gets a page with a known fault.
+   - It checks that every choice changes the picture, that nothing is cut off in any combination, that no colour or font is the page's own, and that it works in light and dark.
+   - A page that still fails after its second version is not shown. The Designer says so in the thread, and Didi can ask for another try.
    - Rejected: the coding runtime (OpenCode). Its image has no browser, and a drawing needs no repository.
 3. **MiMo V2.6 Pro draws (D-680).** Draw gets its own task type and its own route, on the standard tier, since MiMo has no Flex. Its output limit is 48,000 tokens, and its calls are streamed.
    - The Designer's model for building does not change here. The weekly test decides on that one (ADR 0141), and Didi switches it in Insights.
    - Draw joins the weekly test later, with cases of its own.
-4. **The page is stored by the runner and shown in a closed frame (D-681).** A model wrote it, so the app treats it as untrusted.
-   - The runner keeps the page as evidence on the item. The app's service sends it with the request, because the service holds no GitHub key.
-   - The app shows it in a frame without the app's origin, session or storage. A content policy allows only what is inside the page: no network, no links out, no forms.
-   - The page can tell the app one thing: which choice is picked for each part. The app checks it against the list that the runner stored, and shows the pick in its own words on its own button. So a page cannot approve anything.
-   - Didi's answer is stored as the choices and Didi's words, through the route of ADR 0131. The Designer's build gets both, and a picture of that combination.
+4. **The app draws the choices itself, and the page only shows the picture (D-681).** A model wrote the page, so it is untrusted and gets nothing to do.
+   - The names of the parts and choices are data on the chat message. The app shows them as its own buttons, in its own look, under the picture, and the picture stays in place.
+   - On a tap the app tells the frame which choice is on, as `data-part-1="2"` on the page's root. The page's CSS shows the matching design. `data-theme` is `light` or `dark` in the same way.
+   - The frame has no origin, session or storage of the app's. A content policy allows only what is inside the page and one script, which is ours: no script of the model's, no network, no forms. The frame takes no taps, and nothing it sends is read.
+   - The service wraps the page and sends it as JSON to a signed-in app. It never serves it as a page on the app's own address.
+   - Didi's pick is a message of Didi's in the thread, with the picked choices beside its text. The service writes it from the stored names, after it has checked them.
+   - Rejected: a page with its own buttons, as in the trial. It needs scripts that a model wrote, and each drawing would look different to use.
 
 ## Constraints
 
@@ -68,30 +71,30 @@ What the trial taught:
 - No new key and no new server. Draw runs in the agents' pool.
 - The checks are plain code. The browser stays behind an adapter, and `src/core/` has no clock and no randomness (D-162).
 - A drawing uses the project's own tokens. A project without a tokens file cannot use Draw yet and keeps today's track.
-- The wording for the model and the new states need Didi's yes in their own pull requests, as ADR 0120 has it.
+- The wording for the model needs Didi's yes in its own pull request, as ADR 0120 has it.
 
 ## Order of the work
 
 Each is its own pull request, or one per repository.
 
-1. **The live picture in the app.** The thread shows a stored page in the closed frame, and Didi's pick comes back as an answer. Tried with the page from the trial.
-2. **The Draw job.** MiMo draws a screen of the Foreman app, which has a brief and tokens, and it arrives in the thread.
+1. **The live picture in the app.** The thread shows a stored drawing in the closed frame, and Didi's pick comes back as a message. Tried with the health view from the trial, which a migration puts in a thread of its own.
+2. **The Draw job.** MiMo draws a screen of the Foreman app, which has a brief and tokens, and it arrives in the thread when the Designer asks for it.
 3. **Tokens in the template.** One tokens file per project, a script that turns it into CSS and Dart, and a check that refuses a typed-in colour. Then Form trial.
-4. **Build one.** The new states in the contract, capture of one option, and Didi's look at the built screen next to the drawing. Until this is live, items stay on ADR 0120's two options.
+4. **Build one.** The pick goes to the Designer with the plan, capture takes one option, and Didi's look at the built screen next to the drawing. Until this is live, items stay on ADR 0120's two options.
 5. **Look.** A new project gets its brief, tokens and basic parts from one pick.
 6. **Flutter.** The Designer can build for the Foreman app itself.
 
 ## How success is judged
 
 - Didi picks a design on the phone without opening GitHub or a computer.
-- One Form trial screen goes from idea to merged with two taps on the design.
+- One Form trial screen goes from idea to merged with two taps, "Build it" and "Looks right".
 - A drawing costs at most 0.15 USD and is in the thread within 15 minutes, not counting the start of a server.
-- A page that tries to load something, read the app's session or send another answer than its choices gets nowhere, shown by a test for each.
+- A page that tries to load something, read the app's session or run a script of its own gets nowhere, shown by a test for each.
 
 ## Consequences
 
 - Easier: Didi shapes the design before it costs a build, and the Designer builds one thing and not two.
-- Harder: two taps on a design in place of one, and a new kind of job with a browser in it.
+- Harder: a new kind of job with a browser in it, and a planning thread that waits about 10 minutes for its drawing.
 - Different: the drawing and the built screen can differ. That is meant: the drawing settles the direction, and the lock holds the build.
 
 ## What changes for earlier decisions
@@ -107,5 +110,4 @@ Each is its own pull request, or one per repository.
 ## Open points
 
 - The trial is one screen and one try per model. If MiMo's drawings disappoint in use, Kimi K3.1 Pro is the next choice, at about ten times the price. That needs Didi's yes.
-- On the phone, the closed frame is a web view inside the Flutter app. Whether it can be closed as tightly there as in the browser is checked first, in step 1.
 - How a drawing handles a flow of several screens is not decided. The first version draws one screen.
