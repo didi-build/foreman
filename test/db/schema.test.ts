@@ -57,6 +57,7 @@ import {
   MIMO,
   SEEDED_MODEL_EVAL,
   MIGRATED_MODEL_EVAL,
+  NO_BASELINE_MODEL_EVAL,
   SEEDED_OUTPUT_TOKEN_NEEDS,
   SEEDED_ROUTING_POLICY,
   TRIAGE_STANDARD_ROUTING_POLICY,
@@ -1260,16 +1261,13 @@ describe.skipIf(!adminUrl)(
         );
         expect(seeded.ok, seeded.err).toBe(true);
         expect(JSON.parse(seeded.out)).toEqual(SEEDED_MODEL_EVAL);
-        // And 0071 every job's models (D-671).
-        expect(evalSetting()).toEqual(EVERY_JOB_MODEL_EVAL);
+        // And 0071 every job's models (D-671), and 0073 took the baseline out (D-685).
+        expect(evalSetting()).toEqual(NO_BASELINE_MODEL_EVAL);
         const problems: string[] = [];
         const read = parseModelEvalSettings(evalSetting(), problems);
         expect(problems).toEqual([]);
         expect(read?.capUsd).toBe(10);
-        expect(read?.keyPaths).toEqual({
-          deepinfra: "eval/models/deepinfra",
-          anthropic: "eval/models/anthropic",
-        });
+        expect(read?.keyPaths).toEqual({ deepinfra: "eval/models/deepinfra" });
       });
 
       it("adds the two models to the catalog at the prices read on 2026-11-19, under a new version, and routes nothing to them", () => {
@@ -1368,7 +1366,7 @@ describe.skipIf(!adminUrl)(
           ).toEqual(catalog.models[KIMI]);
         } finally {
           sql(
-            `update factory.settings set value = '${JSON.stringify(EVERY_JOB_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
+            `update factory.settings set value = '${JSON.stringify(NO_BASELINE_MODEL_EVAL)}'::jsonb, updated_by = 'migration', updated_at = ${AT} where key = 'model_eval';`,
           );
           setByHand("model_catalog", before.model_catalog ?? null);
         }
@@ -1402,7 +1400,7 @@ describe.skipIf(!adminUrl)(
       it("changes nothing when it runs again, and keeps an operator's own number of passes", () => {
         try {
           expect(migrate()).not.toContain("NOTICE");
-          expect(evalSetting()).toEqual(EVERY_JOB_MODEL_EVAL);
+          expect(evalSetting()).toEqual(NO_BASELINE_MODEL_EVAL);
           setEval({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
           migrate();
           expect(evalSetting()).toEqual({ ...SEEDED_MODEL_EVAL, passesPerWeek: 2 });
@@ -1410,7 +1408,7 @@ describe.skipIf(!adminUrl)(
           migrate();
           expect(evalSetting()).toEqual(MIGRATED_MODEL_EVAL);
         } finally {
-          setEval(EVERY_JOB_MODEL_EVAL);
+          setEval(NO_BASELINE_MODEL_EVAL);
         }
       });
     });
@@ -1455,7 +1453,7 @@ describe.skipIf(!adminUrl)(
           expect(migrate()).not.toContain("NOTICE");
           expect(evalSetting()).toEqual(moved);
         } finally {
-          setEval(EVERY_JOB_MODEL_EVAL);
+          setEval(NO_BASELINE_MODEL_EVAL);
         }
       });
 
@@ -1479,8 +1477,60 @@ describe.skipIf(!adminUrl)(
           expect(evalSetting()).toEqual(own);
           expect(settings().model_catalog).toEqual(priced);
         } finally {
-          setEval(EVERY_JOB_MODEL_EVAL);
+          setEval(NO_BASELINE_MODEL_EVAL);
           setByHand("model_catalog", before);
+        }
+      });
+    });
+
+    describe("no Claude baseline in the weekly model test (migration 0073, D-685)", () => {
+      const evalSetting = (): Json =>
+        JSON.parse(
+          sql("select value::text from factory.settings where key = 'model_eval';").out,
+        ) as Json;
+      const setEval = (value: Json): void => {
+        const set = sql(
+          `update factory.settings set value = '${JSON.stringify(value)}'::jsonb, updated_by = 'didi', updated_at = ${AT} where key = 'model_eval';`,
+        );
+        expect(set.ok, set.err).toBe(true);
+      };
+      const migrate = (): string => {
+        const again = sql(
+          readFileSync("db/migrations/0073_model_test_without_claude.sql", "utf8"),
+        );
+        expect(again.ok, again.err).toBe(true);
+        return again.err;
+      };
+
+      it("plans a month's first pass that needs only DeepInfra's key", () => {
+        const problems: string[] = [];
+        const setting = parseModelEvalSettings(evalSetting(), problems);
+        const catalog = parseModelCatalog(settings().model_catalog, problems);
+        expect(problems).toEqual([]);
+        if (!setting || !catalog) throw new Error("a setting cannot be read");
+        const { entries } = weekPlan(setting, catalog, true);
+        expect(new Set(entries.map(({ provider }) => provider))).toEqual(
+          new Set(["deepinfra"]),
+        );
+      });
+
+      it("takes out only the baseline, changes nothing again, and keeps an operator's own", () => {
+        const own = {
+          ...EVERY_JOB_MODEL_EVAL,
+          baseline: EVERY_JOB_MODEL_EVAL.baseline.slice(1),
+        };
+        try {
+          setEval({ ...EVERY_JOB_MODEL_EVAL, capUsd: 5 });
+          expect(migrate()).not.toContain("NOTICE");
+          const moved = { ...NO_BASELINE_MODEL_EVAL, capUsd: 5 };
+          expect(evalSetting()).toEqual(moved);
+          expect(migrate()).not.toContain("NOTICE");
+          expect(evalSetting()).toEqual(moved);
+          setEval(own);
+          expect(migrate()).toContain("0073 left model_eval.baseline as it is");
+          expect(evalSetting()).toEqual(own);
+        } finally {
+          setEval(NO_BASELINE_MODEL_EVAL);
         }
       });
     });

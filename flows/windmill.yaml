@@ -591,7 +591,7 @@ resources:
       windmill_path: f/foreman/eval/models/deepinfra
       written_by: Didi, by hand (first-hosting runbook step 17)
     - path: eval/models/anthropic
-      holds: The weekly model test's Anthropic key (D-433), a copy of the project key; read only in a week with Claude's baseline
+      holds: The weekly model test's Anthropic key (D-433), a copy of the project key; read only in a week with Claude's baseline, which the setting has had none of since D-685, so it need not exist
       windmill_path: f/foreman/eval/models/anthropic
       written_by: Didi, by hand (first-hosting runbook step 17)
     - path: digitalocean/read

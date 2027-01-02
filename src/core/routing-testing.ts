@@ -534,6 +534,16 @@ export const EVERY_JOB_MODEL_EVAL = {
 } satisfies Json;
 
 /**
+ * The `model_eval` setting after migration 0073: no Claude baseline and no Anthropic key path
+ * (D-685). This is what a migrated store holds.
+ */
+export const NO_BASELINE_MODEL_EVAL = {
+  ...EVERY_JOB_MODEL_EVAL,
+  baseline: [],
+  keyPaths: { deepinfra: "eval/models/deepinfra" },
+} satisfies Json;
+
+/**
  * The output needs as migration 0019 leaves the first ones (D-324): the close task types need
  * what their role's own task type needs.
  */
