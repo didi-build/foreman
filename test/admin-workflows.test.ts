@@ -289,6 +289,7 @@ describe("the admin workflows (unit: repo guard, D-339, D-340, O-105)", () => {
       [`${WORKFLOWS.platform}#add-only-apply`]: "platform-add-project",
       [`${WORKFLOWS.platform}#cluster-secrets`]: "platform",
       [`${WORKFLOWS.platform}#runner-token`]: "platform",
+      [`${WORKFLOWS.platform}#runner-token-revoke`]: "platform",
       [`${WORKFLOWS.database}#migrate`]: "database",
       [`${WORKFLOWS.windmill}#bundle`]: null,
       [`${WORKFLOWS.windmill}#deploy`]: "windmill",
@@ -469,6 +470,7 @@ describe("the platform workflow (unit: D-339, D-340)", () => {
       "add-only-apply",
       "cluster-secrets",
       "runner-token",
+      "runner-token-revoke",
     ]);
     for (const [id, job] of credentialJobs) {
       // The apply fetches its credential after the wait for the migrations (D-606).
@@ -546,6 +548,7 @@ describe("the platform workflow (unit: D-339, D-340)", () => {
       "add-only-apply",
       "cluster-secrets",
       "runner-token",
+      "runner-token-revoke",
     ]);
     // The job outputs: the project list's commit, whether the plan found a change, and the
     // add-only check's answer and projects (D-378). None is read from the cluster.
@@ -1211,6 +1214,37 @@ describe("the cluster Secrets job (unit: D-339, runbook steps 9, 10 and 15)", ()
     );
     expect(script("cluster-secrets.sh")).toContain('--from-file="$key=/dev/stdin"');
     expect(script("cluster-secrets.sh")).not.toMatch(/--from-literal|--from-env-file/);
+  });
+});
+
+describe("the runner token revoke job (unit: D-682)", () => {
+  const wf = workflow(WORKFLOWS.platform);
+  const job = wf.jobs["runner-token-revoke"] as Job;
+
+  it("runs only when Didi starts it by hand on main with its own box, never beside the job that writes the token, and waits for no other job", () => {
+    for (const condition of [
+      "github.ref == 'refs/heads/main'",
+      "github.event_name == 'workflow_dispatch'",
+      "github.actor == 'DiademShoukralla'",
+      "inputs.runner_token_revoke",
+      "!inputs.runner_token",
+    ])
+      expect(job.if).toContain(condition);
+    expect(job.if).not.toContain("||");
+    expect(job.needs).toBeUndefined();
+    expect(wf.on.workflow_dispatch?.inputs).toMatchObject({
+      runner_token_revoke: { type: "boolean", default: false },
+    });
+  });
+
+  it("holds no Windmill token, and deletes the very Secret the runner token job makes", () => {
+    expect(JSON.stringify(job)).not.toContain("WINDMILL");
+    const names = (name: string) =>
+      ["namespace", "token_secret"].map(
+        (key) => new RegExp(`^${key}="([^"]+)"$`, "m").exec(script(name))?.[1],
+      );
+    expect(names("runner-token-revoke.sh")).toEqual(names("runner-token.sh"));
+    expect(names("runner-token-revoke.sh")).not.toContain(undefined);
   });
 });
 

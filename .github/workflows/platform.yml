@@ -42,6 +42,9 @@ name: Platform
 #   credential, into Windmill's variables (the token a secret variable) with a Windmill token
 #   limited to writing exactly those three variables (D-352, D-370, O-110, O-120). Nothing it
 #   writes is printed.
+# - `runner-token-revoke` (environment `platform`): only when Didi starts it by hand with
+#   `runner_token_revoke`, deletes that Secret, so the cluster refuses the token at once (D-682).
+#   It waits for no other job, so a leaked token can be closed while the plan or the apply fails.
 #
 # Each job that reaches the cluster fetches its own short-lived admin credential with the
 # DigitalOcean token (D-340), valid for the job's own time limit, and removes it at its end.
@@ -72,6 +75,10 @@ on:
         default: false
       runner_token:
         description: "Also write the runner's cluster token into Windmill"
+        type: boolean
+        default: false
+      runner_token_revoke:
+        description: "Revoke the runner's cluster token: no agent run starts until a new one is written"
         type: boolean
         default: false
 
@@ -499,6 +506,41 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/runner-token.sh
+      - name: Remove the credential
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/kubeconfig"
+
+  runner-token-revoke:
+    name: runner-token-revoke
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'DiademShoukralla' && inputs.runner_token_revoke && !inputs.runner_token }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: platform
+    permissions:
+      contents: read
+    env:
+      CREDENTIAL_SECONDS: "600"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Install kubectl and doctl at pinned versions
+        run: |
+          set -euo pipefail
+          .github/scripts/install-cluster-tools.sh
+      - name: Fetch a short-lived cluster credential
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/scripts/cluster-credential.sh
+      - name: Revoke the runner's cluster token
+        run: |
+          set -euo pipefail
+          .github/scripts/runner-token-revoke.sh
       - name: Remove the credential
         if: always()
         run: |
