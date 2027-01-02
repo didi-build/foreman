@@ -46,6 +46,8 @@ A trial with Windmill 1.921.2 on 2026-12-28 showed that the free edition does al
    - Rejected: switching over first and combining later. Windmill would then move while Foreman depends on it.
    - Rejected: a small server for the chat only. It would not be cheaper, and the limits above protect the chat on the shared one.
 
+10. **The switch-over is one change (D-684).** The settings file names windmill.didi.build, so the services, the deploy and the runner's token job all use it, and the second upload of decision 8 ends. Every key is new and put into our own Windmill by hand, so the copy of decision 7 is never run. Before the merge: the folder, the flows' secrets and ids, and the six tokens with the first hosting runbook's scopes are in place, and the schedules on Windmill Cloud are paused. The deploy then creates the schedules switched on. After it, Didi starts the Platform workflow with `cluster_secrets` and `runner_token`. Windmill Cloud is not kept for two quiet weeks: without working keys it could not take over.
+
 ## Constraints
 
 - The free edition only. Nothing may depend on a paid feature.

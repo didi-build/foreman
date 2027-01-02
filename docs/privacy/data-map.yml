@@ -152,8 +152,8 @@ other_items:
       the operator's own words where a result quotes them (approval answers, Didi's notes in the
       held-items list). No end-user personal data: agents work from synthetic data (D-154).
     purpose: Running the factory's flows, and the operator reading what each run did.
-    storage: Windmill Cloud (region to confirm at first hosting)
-    processors: [Windmill]
+    storage: Foreman's own Windmill, on DigitalOcean in Toronto (ADR 0136)
+    processors: [DigitalOcean]
     retention: >-
       Windmill's job retention for the workspace's plan; to confirm at first hosting.
     who_can_see: operator, members of the Windmill workspace

@@ -18,9 +18,6 @@ name: Windmill deploy
 #   and prints paths and statuses only. The token can write
 #   scripts and schedules under `f/foreman/` and exactly the plain value paths, and no secret
 #   variable, resource, flow, job, user or workspace (first-hosting runbook step 15).
-#   Then, until the switch-over, it uploads the same to Foreman's own Windmill, with the schedules
-#   paused, so both hold the same scripts (ADR 0136, D-674). That one has a token of its own with
-#   the same limits, WINDMILL_OWN_DEPLOY_TOKEN, and there Didi's username is `admin`.
 #
 # It starts on a push to main that changes what the flows use, or by hand. One run at a
 # time: a newer run waits until the older one is finished, and a newer waiting run replaces an
@@ -136,26 +133,6 @@ jobs:
           set -euo pipefail
           # The report holds paths and statuses only; the script's own output, with its mask, stays in the log.
           export REPORT="$RUNNER_TEMP/windmill-deploy.md"
-          status=0
-          .github/scripts/windmill-deploy.sh "$RUNNER_TEMP/windmill-deploy" || status=$?
-          if [ -f "$REPORT" ]; then
-            tee -a "$GITHUB_STEP_SUMMARY" <"$REPORT"
-          fi
-          exit "$status"
-      - name: Upload the same to Foreman's own Windmill, with its schedules paused (D-674)
-        env:
-          WINDMILL_DEPLOY_TOKEN: ${{ secrets.WINDMILL_OWN_DEPLOY_TOKEN }}
-          WINDMILL_FORM_USERNAME: admin
-          WINDMILL_HOST: windmill.didi.build
-          SCHEDULES: "off"
-        run: |
-          set -euo pipefail
-          if [ -z "$WINDMILL_DEPLOY_TOKEN" ]; then
-            echo "::notice::Not uploaded to our own Windmill: WINDMILL_OWN_DEPLOY_TOKEN is not set yet."
-            exit 0
-          fi
-          # The report holds paths and statuses only; the script's own output, with its mask, stays in the log.
-          export REPORT="$RUNNER_TEMP/windmill-own-deploy.md"
           status=0
           .github/scripts/windmill-deploy.sh "$RUNNER_TEMP/windmill-deploy" || status=$?
           if [ -f "$REPORT" ]; then
