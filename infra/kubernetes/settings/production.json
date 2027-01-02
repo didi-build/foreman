@@ -42,7 +42,7 @@
         "limits": { "cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi" }
       }
     },
-    "windmill": { "host": "app.windmill.dev", "workspace": "foreman" },
+    "windmill": { "host": "windmill.didi.build", "workspace": "foreman" },
     "app": {
       "host": "foreman.didi.build",
       "androidCertificate": "2C:58:3E:06:C0:48:61:CD:FB:01:CD:1C:BC:C3:33:38:A9:CD:4B:D5:F1:A4:65:0F:10:BB:02:E0:58:6B:F3:22"
