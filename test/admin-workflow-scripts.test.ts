@@ -1363,6 +1363,33 @@ describe.skipIf(process.platform === "win32")(
       });
     });
 
+    describe("runner-token-revoke.sh", () => {
+      const held = { "foreman-runner-token": { object: {}, polls: 0 } };
+      const GONE =
+        "The runner's cluster token is revoked: the Secret foreman-runner/foreman-runner-token is gone.\n";
+
+      it("deletes the token's Secret, and passes again once it is gone", () => {
+        const box = sandbox({ tokenSecrets: held });
+        for (const attempt of ["first", "second"]) {
+          const result = run(box, "runner-token-revoke.sh");
+          expect(result.stderr).toBe("");
+          expect(result.status, attempt).toBe(0);
+          expect(result.stdout, attempt).toBe(GONE);
+          expect(box.readState().tokenSecrets).toEqual({});
+        }
+      });
+
+      it("fails when the Secret is still there after the delete", () => {
+        const box = sandbox({ tokenSecrets: held, keepDeletedSecrets: true });
+        const result = run(box, "runner-token-revoke.sh");
+        expect(result.status).toBe(1);
+        expect(result.stdout).not.toContain("revoked");
+        expect(result.stderr).toContain(
+          "is still there, so the old token may still work",
+        );
+      });
+    });
+
     describe("runner-token.sh", () => {
       const WINDMILL_TOKEN = "test-only-windmill-variables-token-0001";
       const RUNNER_TOKEN = "test-only-runner-head.test-only-runner-body.test-only-sig";

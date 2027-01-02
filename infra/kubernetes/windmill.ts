@@ -53,9 +53,9 @@ export const WINDMILL = {
   workers: 2,
   /** The image's own non-root user. */
   user: 1000,
-  /** Windmill 1.921.2, the free edition, index digest read from GitHub's registry on 2026-12-28. */
+  /** Windmill 1.924.3, the free edition, index digest read from GitHub's registry on 2027-01-02. */
   image:
-    "ghcr.io/windmill-labs/windmill:1.921.2@sha256:8e5f7d515353679478129acd030b3f883890948c7d6241304a8953e750976440",
+    "ghcr.io/windmill-labs/windmill:1.924.3@sha256:cc8ce0e6d062c2861763036df172e918c4f0c6694314acee33bb23b1cb6cd295",
 } as const;
 
 export const WINDMILL_DATABASE = {

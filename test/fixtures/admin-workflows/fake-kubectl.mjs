@@ -9,7 +9,8 @@
 //   kubeconfigToken, kubeconfigServer, kubeconfigCaData: the credential's token, server URL and
 //   certificate-authority-data, endpointSlices: the `kubernetes` Service's EndpointSlice list,
 //   serviceAccounts: ["<ns>/<name>"], tokenSecrets: {name: {object, polls}} as applied,
-//   runnerToken: the token the cluster fills a token Secret with, after tokenFillAfterPolls reads }
+//   runnerToken: the token the cluster fills a token Secret with, after tokenFillAfterPolls reads,
+//   keepDeletedSecrets: true for a cluster that keeps a token Secret it was told to delete }
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -159,6 +160,15 @@ function main() {
     save();
     if (state.runnerToken && secret.polls > (state.tokenFillAfterPolls ?? 0))
       out(Buffer.from(state.runnerToken).toString("base64"));
+    return 0;
+  }
+  if (verb === "delete" && kind === "secret") {
+    if (!state.keepDeletedSecrets) delete state.tokenSecrets?.[name];
+    save();
+    return 0;
+  }
+  if (verb === "get" && kind === "secret" && flag("--output") === "name") {
+    if (state.tokenSecrets?.[name]) out(`secret/${name}\n`);
     return 0;
   }
   if (verb === "get" && kind === "endpointslices") {
